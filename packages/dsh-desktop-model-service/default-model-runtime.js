@@ -42,7 +42,7 @@ async function routable(llm, selection) {
  * default from a provider this account has no credential for). A valid selection
  * from any routable provider is preserved, and no catalog-order fallback is used.
  */
-export async function initializeDefaultModel({ llm, agentDefaultModel } = {}, serverDefaultModels) {
+export async function initializeDefaultModel({ llm, agentDefaultModel, onSelectionChanged } = {}, serverDefaultModels) {
   if (!agentDefaultModel || typeof agentDefaultModel.saveSelection !== 'function') return undefined
   if (!Array.isArray(serverDefaultModels)) return undefined
   const current = currentSelection(agentDefaultModel)
@@ -55,5 +55,6 @@ export async function initializeDefaultModel({ llm, agentDefaultModel } = {}, se
   const model = defaults.find(id => models.includes(id))
   if (model === undefined) return undefined
   await agentDefaultModel.saveSelection({ provider: PROVIDER, model })
+  try { onSelectionChanged?.({ provider: PROVIDER, model }) } catch { /* Refresh hooks must not fail bootstrap. */ }
   return { provider: PROVIDER, model }
 }

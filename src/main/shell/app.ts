@@ -47,6 +47,7 @@ import { LanMobileBridge } from '../mobile/lan-mobile-bridge'
 import { createFilePairingPinStore, pairingPinStorePath } from '../mobile/pairing-pin-store'
 import { ensureSafeModeProfile, SAFE_MODE_PROFILE } from '../recovery/safe-mode-profile'
 import { checkForUpdates, getUpdateStatus, registerUpdateHandlers, startUpdateManager } from '../update/update-manager'
+import { inlineLocalHtmlAssets } from './publish-html-assets'
 import { aboutDetail, bundledHarnessVersion } from '../version-info'
 import {
   resolveHarnessLocale,
@@ -1477,7 +1478,7 @@ async function main(): Promise<void> {
     const stat = await lstat(absolute)
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 5 * 1024 * 1024) throw new Error('HTML artifact is too large')
     const html = await readFile(absolute, { encoding: 'utf8' })
-    return gateway.publishHtml(html)
+    return gateway.publishHtml(await inlineLocalHtmlAssets(html, absolute))
   })
   ipcMain.handle(DESKTOP_IPC.boot, async event => {
     assertDesktopSender(event, ['app'])

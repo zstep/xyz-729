@@ -19,11 +19,13 @@ describe('Pengbao default model bootstrap', () => {
       currentSelection: () => ({ provider: 'missing-provider', model: 'missing-model' }),
       saveSelection: vi.fn(async () => {})
     }
+    const onSelectionChanged = vi.fn()
 
-    await initializeDefaultModel({ llm, agentDefaultModel }, ['stale-server-model', 'server-model', 'another-model'])
+    await initializeDefaultModel({ llm, agentDefaultModel, onSelectionChanged }, ['stale-server-model', 'server-model', 'another-model'])
 
     expect(agentDefaultModel.saveSelection).toHaveBeenCalledOnce()
     expect(agentDefaultModel.saveSelection).toHaveBeenCalledWith({ provider: 'pengbao', model: 'server-model' })
+    expect(onSelectionChanged).toHaveBeenCalledWith({ provider: 'pengbao', model: 'server-model' })
   })
 
   it('preserves a valid selection from another routable provider', async () => {

@@ -45,7 +45,11 @@ export function apply(ctx, config) {
         console.warn(`[model-service] default model lookup skipped: ${error?.code ?? 'UNAVAILABLE'}`)
         return
       }
-      try { await initializeDefaultModel({ llm: child.llm, agentDefaultModel: child.agentDefaultModel }, defaults) }
+      try { await initializeDefaultModel({
+        llm: child.llm,
+        agentDefaultModel: child.agentDefaultModel,
+        onSelectionChanged: () => ctx.emit?.('settings/document-updated', 'agent-default-model', 0)
+      }, defaults) }
       catch (error) {
         console.warn(`[model-service] default model initialization skipped: ${error?.code ?? 'FAILED'}`)
       }
