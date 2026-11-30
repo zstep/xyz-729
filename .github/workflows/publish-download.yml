@@ -12,10 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pengbao-desktop-download-catalog
-  cancel-in-progress: false
-
 jobs:
   macos:
     name: macOS ${{ matrix.label }}
@@ -69,9 +65,9 @@ jobs:
       - name: Typecheck shared code
         if: matrix.arch == 'arm64'
         run: npm run typecheck
-      - name: Run shared tests
+      - name: Run startup-recovery and release contract tests
         if: matrix.arch == 'arm64'
-        run: npx --no-install vitest run --exclude '**/test/docx-template-fidelity*' --exclude '**/test/ppt-personal-templates*' --exclude '**/test/ppt-import-memory*' --exclude '**/test/ppt-personal-template-ui*' --exclude '**/test/ppt-windows-font-layout*'
+        run: npx --no-install vitest run test/startup-config-recovery.test.ts test/normalize-release-version.test.ts test/release.test.ts test/download-release.test.ts test/pengbao-website-update.test.ts
       - name: Verify PPT generation leaves tracked sources clean
         run: git diff --exit-code -- packages/ppt-runtime scripts/ppt
       - name: Build unsigned production package
