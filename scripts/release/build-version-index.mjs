@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-const SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
+const SEMVER = /^\d+\.\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?$/
 
 function comparePrerelease(a, b) {
   if (a === b) return 0
@@ -36,8 +36,8 @@ function comparePrerelease(a, b) {
 function compare(a, b) {
   const pa = a.split('-')[0].split('.').map(Number)
   const pb = b.split('-')[0].split('.').map(Number)
-  for (let i = 0; i < 3; i += 1) {
-    if (pa[i] !== pb[i]) return pa[i] - pb[i]
+  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i += 1) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0)
   }
   const preA = a.includes('-') ? a.slice(a.indexOf('-') + 1) : ''
   const preB = b.includes('-') ? b.slice(b.indexOf('-') + 1) : ''

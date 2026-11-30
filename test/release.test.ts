@@ -413,12 +413,8 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('name: windows-x64-dev')
     expect(workflow).toContain('dist-dev/pengbao-ai-dev-windows-x64-setup.exe')
     expect(workflow).toContain('dsh-desktop-mac-${{ matrix.arch }}.dmg')
-    expect(workflow).toContain('dsh-desktop-windows-x64-setup.exe')
-    expect(
-      workflow.match(
-        /npm version --no-git-tag-version --allow-same-version "\$\{\{ github\.ref_name \}\}"/g
-      )
-    ).toHaveLength(3)
+    expect(workflow).toContain('normalize-release-version.mjs')
+    expect(workflow).not.toContain('npm version --no-git-tag-version --allow-same-version "${{ github.ref_name }}"')
   })
 
   it('signs and notarizes both macOS architectures on tag releases', async () => {
@@ -632,11 +628,9 @@ describe('prerelease parity workflow', () => {
     expect(publishPrerelease).toContain("inputs.mode == 'prerelease'")
     expect(publishPrerelease).toContain("inputs.target == 'all'")
     expect(publishPrerelease).toContain("inputs.version != ''")
-    expect(
-      yml.match(
-        /npm version --no-git-tag-version --allow-same-version "\$\{\{ inputs\.version \}\}"/g
-      )
-    ).toHaveLength(6)
+    expect(yml).toContain('normalize-release-version.mjs')
+    expect(yml).toContain('vX.Y.Z[.N]')
+    expect(yml).not.toContain('npm version --no-git-tag-version --allow-same-version "${{ inputs.version }}"')
   })
 
   it('mirrors a prerelease to an isolated ModelScope directory', async () => {

@@ -82,7 +82,7 @@ def main() -> int:
     parser.add_argument("--build-id", default="", help="immutable build/run identifier in artifact filenames")
     parser.add_argument("--source-sha", default="", help="source revision recorded in the catalog")
     args = parser.parse_args()
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?", args.version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[1-9][0-9]*)?(?:[-+][A-Za-z0-9.-]+)?", args.version):
         parser.error("version must be a safe non-v semver")
     if args.build_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", args.build_id):
         parser.error("build-id must contain only letters, digits, dots and hyphens")

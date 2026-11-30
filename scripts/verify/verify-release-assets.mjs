@@ -116,7 +116,7 @@ export async function verifyReleaseAssets(releaseDir, version, options = {}) {
 
 async function main() {
   const [releaseDir, version] = process.argv.slice(2)
-  if (!releaseDir || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version ?? '')) {
+  if (!releaseDir || /^\d+\.\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?$/.test(version ?? '') === false) {
     throw new Error('Usage: node scripts/verify/verify-release-assets.mjs <release-dir> <semver>')
   }
   await verifyReleaseAssets(releaseDir, version)

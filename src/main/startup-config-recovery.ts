@@ -31,7 +31,7 @@ export async function recoverStartupConfiguration(ops: ConfigRecoveryOperations)
     if (problem.kind === 'yaml-format' && problem.repair === 'reset-patch' && problem.path.endsWith('.patch.yml')) {
       try {
         await ops.stop()
-        const backup = await repairStartupConfig(ops.dshHome, problem)
+        const backup = await repairStartupConfig(ops.dshHome, problem, ops.profile)
         changed = true
         ops.note(`[desktop] configuration recovery reset corrupt patch to an empty list; backup: ${backup}`)
         continue
@@ -42,7 +42,7 @@ export async function recoverStartupConfiguration(ops: ConfigRecoveryOperations)
     if (problem.kind === 'legacy-workflow' && problem.repair) {
       try {
         await ops.stop()
-        const backup = await repairStartupConfig(ops.dshHome, problem)
+        const backup = await repairStartupConfig(ops.dshHome, problem, ops.profile)
         changed = true
         ops.note(`[desktop] configuration recovery auto-migrated legacy-workflow to workflow-ptc; backup: ${backup}`)
         continue
@@ -81,7 +81,7 @@ export async function recoverStartupConfiguration(ops: ConfigRecoveryOperations)
       await ops.stop()
       let backup: string
       if (action === 'repair') {
-        backup = await repairStartupConfig(ops.dshHome, problem)
+        backup = await repairStartupConfig(ops.dshHome, problem, ops.profile)
       } else {
         const selected = await ops.selectFile({
           title: zh ? '选择修正文件或有效备份' : 'Select a Corrected File or Valid Backup',
@@ -89,7 +89,7 @@ export async function recoverStartupConfiguration(ops: ConfigRecoveryOperations)
         })
         const path = selected.filePaths[0]
         if (selected.canceled || !path) continue
-        backup = await importStartupConfig(ops.dshHome, problem.path, await readFile(path, 'utf8'))
+        backup = await importStartupConfig(ops.dshHome, problem.path, await readFile(path, 'utf8'), ops.profile)
       }
       changed = true
       notice = `${zh ? '已保留备份' : 'Backup retained'}: ${backup}`

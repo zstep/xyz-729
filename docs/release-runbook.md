@@ -8,19 +8,19 @@ The `Release desktop installers` Run workflow form has five inputs:
 | --- | --- |
 | `mode` | `development` (default), `signed`, `prerelease`, `publish`, or `resign` |
 | `target` | `all` (default), `macos`, or `windows`; recovery publication requires `all`, resign requires `windows` |
-| `version` | Leave empty for development. Use non-`v` semver for signed/prerelease/resign; use the existing `vX.Y.Z` tag for publish |
+| `version` | Leave empty for development. Use non-`v` semver for signed/prerelease/resign; public revisions use `X.Y.Z.N` (for example `0.13.3.1`) and map to npm `X.Y.Z+pengbao.N`; use the existing `vX.Y.Z[.N]` tag for publish |
 | `source_run_id` | Original workflow run ID, required only for publish/resign |
 | `checks` | `standard` (default) or `extended` (adds Windows full tests, three-scale recovery UI, packaged desktop smoke and development archive verification) |
 
 - `development`: unsigned Dev packages, no signing or publication; uses the checked-out package version. Leave version and source empty.
-- `signed`: production-identity signed test packages, e.g. `version=0.13.0-test.4`. After the selected platforms pass signing/notarization, CI uploads installers and `test-changes.md` to ModelScope `test/<version>/<run_id>/` and sends a Feishu test-build notification. The note groups changes since the nearest reachable version tag, with baseline, build SHA and a comparison link; long lists link to the complete Markdown file. Both `v` and `V` tags are recognized, and a build exactly on a tag compares against the preceding tag. `MODELSCOPE_TOKEN` and `FEISHU_RELEASE_WEBHOOK` are required; generation, upload, verification or notification failure fails the job. GitHub Release and rollout do not run. These builds use the production app id/update feed, so installed copies may later see the live `latest` channel.
+- `signed`: production-identity signed test packages, e.g. `version=0.13.0-test.4` or `version=0.13.3.1`. The latter is normalized to npm `0.13.3+pengbao.1` while the public release remains `0.13.3.1`. After the selected platforms pass signing/notarization, CI uploads installers and `test-changes.md` to ModelScope `test/<version>/<run_id>/` and sends a Feishu test-build notification. The note groups changes since the nearest reachable version tag, with baseline, build SHA and a comparison link; long lists link to the complete Markdown file. Both `v` and `V` tags are recognized, and a build exactly on a tag compares against the preceding tag. `MODELSCOPE_TOKEN` and `FEISHU_RELEASE_WEBHOOK` are required; generation, upload, verification or notification failure fails the job. GitHub Release and rollout do not run. These builds use the production app id/update feed, so installed copies may later see the live `latest` channel.
 - `prerelease`: production-identity signed packages, e.g. `version=2.1.0-rc.1`. Publish to GitHub `--prerelease` and ModelScope `releases/prerelease/` only with `target=all`. Single-platform runs sign that platform without publication.
 - `resign`: reuse an existing `windows-x64-unsigned` artifact. Set `target=windows`, `source_run_id` to its original run and `version` to its exact version. Only signing/repackaging runs.
 - `publish`: recover official publication after all native builds and signing succeed. For example, from reviewed tooling on `main`:
 
   ```bash
   gh workflow run release.yml --ref main -f mode=publish -f target=all \
-    -f version=v0.13.0 -f source_run_id=40618960397
+    -f version=v0.13.3.1 -f source_run_id=40618960397
   ```
 
   The workflow validates repository, unchanged tag SHA, original workflow, successful native/signing jobs and unexpired artifacts; reuses the three signed artifacts; repeats asset checks and Feishu human confirmation. Approval binds the original release SHA to the new run/attempt, and source identity is rechecked before publication. It never moves tags or changes installers. Do not use it to bypass failed packaging/signing or recover expired artifacts.

@@ -25,8 +25,8 @@ if sys.stderr.encoding and sys.stderr.encoding.lower() != "utf-8":
     except Exception:
         pass
 
-SEMVER_TAG_PATTERN = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+].+)?$")
-STABLE_TAG_PATTERN = re.compile(r"^v\d+\.\d+\.\d+$")
+SEMVER_TAG_PATTERN = re.compile(r"^v?\d+\.\d+\.\d+(?:\.\d+)?(?:[-+].+)?$")
+STABLE_TAG_PATTERN = re.compile(r"^v\d+\.\d+\.\d+(?:\.\d+)?$")
 TOPIC_PATTERN = re.compile(r"^\*\*.+? (\d+)\. .+\*\*$", re.MULTILINE)
 LINK_PATTERN = re.compile(r"https?://|\[[^\]]+\]\([^)]+\)")
 MAX_TAG_NOTE_LENGTH = 24_000

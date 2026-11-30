@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as work:
         assert '本次为签名测试安装包' not in notes
         assert '已通过签名' not in notes
         assert '客户端中更新' not in notes
-    assert build.test_prefix('1.0.0-test.1', '42') == 'test/1.0.0-test.1/42'
+    assert build.test_prefix('1.0.0.1', '42') == 'test/1.0.0.1/42'
     for version in ['../latest', 'v1.0.0', '1.0.0/test']:
         try:
             build.test_prefix(version, '42')

@@ -191,6 +191,28 @@ describe('startup configuration recovery', () => {
     expect(await readFile(join(home, 'profiles', 'web', backup!), 'utf8')).toBe('config: value\n')
   })
 
+  it('resets a corrupt Desktop Profile patch when the production profile is active', async () => {
+    const path = await file('profiles/desktop/cordis.patch.yml', '[broken')
+    const show = vi.fn(async () => { throw new Error('manual recovery should not be shown') })
+    const result = await recoverStartupConfiguration({
+      dshHome: home,
+      profile: 'desktop',
+      chinese: false,
+      environment: {},
+      stop: vi.fn(async () => {}),
+      show,
+      selectFile: vi.fn(),
+      reveal: vi.fn(),
+      note: vi.fn()
+    })
+    expect(result).toBe('retry')
+    expect(show).not.toHaveBeenCalled()
+    expect(await readFile(path, 'utf8')).toBe('[]\n')
+    const backup = (await readdir(join(home, 'profiles', 'desktop'))).find(name => name.endsWith('.bak'))
+    expect(backup).toBeDefined()
+    expect(await readFile(join(home, 'profiles', 'desktop', backup!), 'utf8')).toBe('[broken')
+  })
+
   it('does not auto-reset malformed settings.yaml', async () => {
     const path = await file('settings.yaml', '[broken')
     const show = vi.fn(async () => ({ response: 3 }))

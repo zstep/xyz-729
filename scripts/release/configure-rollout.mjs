@@ -5,7 +5,7 @@ export const DEFAULT_BASE_URL = 'https://dshdesktop.com/crash'
 export const DEFAULT_PERCENTAGE = 5
 
 const SEMVER =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/
 
 export function isValidVersion(value) {
   return typeof value === 'string' && value.length <= 80 && SEMVER.test(value)

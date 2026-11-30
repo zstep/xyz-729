@@ -79,6 +79,15 @@ class SourceTests(unittest.TestCase):
             with self.subTest(tag=tag, run=run):
                 with self.assertRaises(ValueError): validate_source(self.repo, tag, run, lambda _: self.fail('API called'))
 
+    def test_four_part_official_tag_is_accepted(self):
+        self.tag = 'v1.2.3.1'
+        self.run['head_branch'] = self.tag
+        self.paths = {f'repos/{self.repo}/git/ref/tags/{self.tag}': lambda: {'object': self.ref},
+                      f'repos/{self.repo}/actions/runs/42': lambda: self.run,
+                      f'repos/{self.repo}/actions/runs/42/attempts/2/jobs?per_page=100&page=1': lambda: {'jobs': self.jobs},
+                      f'repos/{self.repo}/actions/runs/42/artifacts?per_page=100&page=1': lambda: {'artifacts': self.artifacts}}
+        self.assertEqual(self.validate()['release_tag'], self.tag)
+
     def test_pagination_and_api_failure_fail_closed(self):
         base = f'repos/{self.repo}/actions/runs/42/artifacts?per_page=100&page='
         first = copy.deepcopy(self.artifacts)

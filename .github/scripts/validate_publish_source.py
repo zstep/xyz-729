@@ -15,8 +15,8 @@ def github_api(path):
 
 
 def validate_source(repository, tag, run_id, api=github_api):
-    if not re.fullmatch(r'v[0-9]+[.][0-9]+[.][0-9]+', tag):
-        raise ValueError('release_tag must be an existing official vX.Y.Z tag')
+    if not re.fullmatch(r'v[0-9]+[.][0-9]+[.][0-9]+(?:[.][1-9][0-9]*)?', tag):
+        raise ValueError('release_tag must be an existing official vX.Y.Z[.N] tag')
     if not re.fullmatch(r'[1-9][0-9]*', str(run_id)):
         raise ValueError('source_run_id must be a positive run ID')
     base = f'repos/{repository}'

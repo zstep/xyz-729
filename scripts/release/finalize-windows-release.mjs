@@ -49,7 +49,7 @@ async function finalizeRelease(releaseDir, version) {
 }
 
 const [releaseDirArg, version] = process.argv.slice(2)
-if (!releaseDirArg || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version ?? '')) {
+if (!releaseDirArg || /^\d+\.\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?$/.test(version ?? '') === false) {
   throw new Error('Usage: finalize-windows-release.mjs <release-dir> <semver>')
 }
 

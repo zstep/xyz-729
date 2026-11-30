@@ -34,7 +34,7 @@ def installer_paths(directory: Path, target: str) -> list[tuple[str, Path]]:
 
 
 def test_prefix(version: str, run_id: str) -> str:
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.[1-9]\d*)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
         raise ValueError("signed_version must be a non-v semver")
     if not re.fullmatch(r"[1-9]\d*", run_id):
         raise ValueError("run_id must be a positive integer")
@@ -76,7 +76,7 @@ def build_test_changes(repository_url: str) -> str:
     if git("rev-parse", "--is-shallow-repository") == "true":
         raise ValueError("Signed test changelog requires complete git history and tags")
     head = git("rev-parse", "HEAD")
-    release_tag = re.compile(r"[vV]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
+    release_tag = re.compile(r"[vV]?\d+\.\d+\.\d+(?:\.[1-9]\d*)?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
     tags = [tag for tag in git("tag", "--merged", head).splitlines() if release_tag.fullmatch(tag)]
     # When dispatched on a tag itself, compare that release to the preceding tag.
     earlier = [tag for tag in tags if git("rev-parse", f"refs/tags/{tag}^{{commit}}") != head]

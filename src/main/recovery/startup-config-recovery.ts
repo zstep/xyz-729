@@ -207,22 +207,27 @@ export async function inspectStartupConfiguration(
 }
 
 /** Refuse symlinks and paths escaping the app-owned home before privileged writes. */
-async function assertRecoveryPath(dshHome: string, path: string): Promise<void> {
+async function assertRecoveryPath(dshHome: string, path: string, profile = 'web'): Promise<void> {
   const nested = relative(await realpath(dshHome), await realpath(dirname(path)))
   if (nested.startsWith('..') || isAbsolute(nested) || !(await lstat(path)).isFile()) {
     throw new Error('Configuration recovery path is not an owned regular file')
   }
-  if (!(await startupConfigPaths(dshHome)).includes(path) &&
-    !(await startupConfigPaths(dshHome, 'desktop-safe-mode')).includes(path)) {
+  if (!(await startupConfigPaths(dshHome, profile)).includes(path)) {
     throw new Error('Configuration recovery target is not a known startup file')
   }
 }
 
 /** A stale scan or concurrent edit must never overwrite a newer file. */
-export async function replaceRecoveryFile(dshHome: string, path: string, previous: string, next: string): Promise<string> {
-  await assertRecoveryPath(dshHome, path)
+export async function replaceRecoveryFile(
+  dshHome: string,
+  path: string,
+  previous: string,
+  next: string,
+  profile = 'web'
+): Promise<string> {
+  await assertRecoveryPath(dshHome, path, profile)
   return withFileLock(path, async () => {
-    await assertRecoveryPath(dshHome, path)
+    await assertRecoveryPath(dshHome, path, profile)
     if (await readFile(path, 'utf8') !== previous) throw new Error('Configuration changed; inspect it again before recovery')
     const backup = `${path}.dsh-recovery-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID()}.bak`
     const handle = await open(backup, 'wx', 0o600)
@@ -232,7 +237,7 @@ export async function replaceRecoveryFile(dshHome: string, path: string, previou
   })
 }
 
-export async function repairStartupConfig(dshHome: string, problem: StartupConfigProblem): Promise<string> {
+export async function repairStartupConfig(dshHome: string, problem: StartupConfigProblem, profile = 'web'): Promise<string> {
   if (!problem.repair) throw new Error('This configuration requires a corrected file')
   const previous = await readFile(problem.path, 'utf8')
   if (!inspectConfigText(problem.path, previous).some(row => row.kind === problem.kind)) {
@@ -240,11 +245,11 @@ export async function repairStartupConfig(dshHome: string, problem: StartupConfi
   }
   const next = analyzeYaml(problem.path, previous, problem.repair).text
   if (next === previous) throw new Error('No recognized recovery transformation applies')
-  return replaceRecoveryFile(dshHome, problem.path, previous, next)
+  return replaceRecoveryFile(dshHome, problem.path, previous, next, profile)
 }
 
-export async function importStartupConfig(dshHome: string, target: string, replacement: string): Promise<string> {
+export async function importStartupConfig(dshHome: string, target: string, replacement: string, profile = 'web'): Promise<string> {
   const previous = await readFile(target, 'utf8')
   if (inspectConfigText(target, replacement).length) throw new Error('Replacement still has startup configuration problems')
-  return replaceRecoveryFile(dshHome, target, previous, replacement)
+  return replaceRecoveryFile(dshHome, target, previous, replacement, profile)
 }
