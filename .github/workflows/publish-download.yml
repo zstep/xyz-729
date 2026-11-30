@@ -1,0 +1,185 @@
+name: Publish Pengbao AI downloads
+
+# The download-page release path for the Pengbao product build. Pushes to the
+# dedicated branch republish the current checked-out version; no signing,
+# update feed or GitHub Release is involved.
+on:
+  push:
+    branches:
+      - download-release
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pengbao-desktop-download-catalog
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: macOS ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            label: Apple Silicon
+            runner: macos-15
+            artifact: macos-apple-silicon
+          - arch: x64
+            label: Intel
+            runner: macos-15-intel
+            artifact: macos-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Configure native download caches
+        shell: bash
+        run: |
+          echo "electron_config_cache=$RUNNER_TEMP/electron-cache" >> "$GITHUB_ENV"
+          echo "ELECTRON_CACHE=$RUNNER_TEMP/electron-cache" >> "$GITHUB_ENV"
+          echo "ELECTRON_BUILDER_CACHE=$RUNNER_TEMP/electron-builder-cache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.ELECTRON_CACHE }}
+          key: electron-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-downloads-v1-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/cache@v4
+        with:
+          path: .build/office-downloads
+          key: office-runtime-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/office-runtime/**', 'packages/office-runtime/**', 'package-lock.json') }}
+          restore-keys: office-runtime-${{ runner.os }}-${{ matrix.arch }}-
+      - uses: actions/cache@v4
+        with:
+          enableCrossOsArchive: true
+          path: |
+            .build/office-template-cache
+            .build/ppt-runtime
+          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/dsh-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
+          restore-keys: desktop-generated-assets-v1-
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run build
+      - name: Typecheck shared code
+        if: matrix.arch == 'arm64'
+        run: npm run typecheck
+      - name: Run shared tests
+        if: matrix.arch == 'arm64'
+        run: npx --no-install vitest run --exclude '**/test/docx-template-fidelity*' --exclude '**/test/ppt-personal-templates*' --exclude '**/test/ppt-import-memory*' --exclude '**/test/ppt-personal-template-ui*' --exclude '**/test/ppt-windows-font-layout*'
+      - name: Verify PPT generation leaves tracked sources clean
+        run: git diff --exit-code -- packages/ppt-runtime scripts/ppt
+      - name: Build unsigned production package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: node scripts/verify/verify-target.mjs darwin ${{ matrix.arch }} && npx --no-install electron-builder --mac --${{ matrix.arch }} --publish never --config electron-builder.download.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-download
+          retention-days: 7
+          path: dist/pengbao-ai-mac-${{ matrix.arch }}.dmg
+          compression-level: 0
+          if-no-files-found: error
+
+  windows-x64:
+    name: Windows x64
+    runs-on: windows-2022
+    steps:
+      - name: Preserve shared asset fingerprints during checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Configure native download caches
+        shell: bash
+        run: |
+          echo "electron_config_cache=$RUNNER_TEMP/electron-cache" >> "$GITHUB_ENV"
+          echo "ELECTRON_CACHE=$RUNNER_TEMP/electron-cache" >> "$GITHUB_ENV"
+          echo "ELECTRON_BUILDER_CACHE=$RUNNER_TEMP/electron-builder-cache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .build/office-downloads
+            ${{ env.ELECTRON_CACHE }}
+            ${{ env.ELECTRON_BUILDER_CACHE }}
+          key: windows-packaging-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/office-runtime/**', 'package-lock.json') }}
+          restore-keys: windows-packaging-v1-
+      - uses: actions/cache@v4
+        with:
+          enableCrossOsArchive: true
+          path: |
+            .build/office-template-cache
+            .build/ppt-runtime
+          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/dsh-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
+          restore-keys: desktop-generated-assets-v1-
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run build
+      - name: Typecheck shared code
+        run: npm run typecheck
+      - name: Run focused Windows regressions
+        run: npx --no-install vitest run --config vitest.windows.config.ts
+        timeout-minutes: 15
+      - name: Run startup-recovery and release contract tests
+        run: npx --no-install vitest run test/startup-config-recovery.test.ts test/normalize-release-version.test.ts test/release.test.ts test/download-release.test.ts
+        timeout-minutes: 10
+      - name: Verify PPT generation leaves tracked sources clean
+        run: git diff --exit-code -- packages/ppt-runtime scripts/ppt
+      - name: Build unsigned production package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: node scripts/verify/verify-target.mjs win32 x64 && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never --config electron-builder.download.cjs
+      - name: Test installer failure cancellation on Windows
+        env:
+          DSH_TEST_NSIS: '1'
+        run: npx --no-install vitest run test/windows-installer-errors.test.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-download
+          retention-days: 7
+          path: dist/pengbao-ai-windows-x64-setup.exe
+          compression-level: 0
+          if-no-files-found: error
+
+  publish-downloads:
+    name: Publish Pengbao AI downloads to OSS
+    needs: [macos, windows-x64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-download'
+          path: release-assets
+          merge-multiple: true
+      - name: Test catalog publication safeguards
+        run: python3 -I test/mirror-to-oss.test.py
+      - name: Install OSS upload dependency
+        run: |
+          python3 -m venv "$RUNNER_TEMP/oss-env"
+          "$RUNNER_TEMP/oss-env/bin/pip" install -q 'boto3==1.35.99'
+      - name: Upload and verify all installers before switching catalog
+        env:
+          S3_ENDPOINT_URL: https://oss-cn-beijing.aliyuncs.com
+          S3_REGION_NAME: cn-beijing
+          S3_BUCKET_NAME: pengbaoai
+          S3_ADDRESSING_STYLE: virtual
+          S3_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.OSS_SECRET_ACCESS_KEY }}
+        run: |
+          version="$(node -p 'JSON.parse(require("fs").readFileSync("package.json", "utf8")).version')"
+          "$RUNNER_TEMP/oss-env/bin/python" scripts/mirror-to-oss.py \
+            --directory release-assets --version "$version" \
+            --build-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --source-sha "$GITHUB_SHA"
