@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      - download-release
   pull_request:
     branches:
       - main
@@ -147,6 +149,7 @@ jobs:
     needs: validate-dispatch
     if: >-
       inputs.mode != 'publish' && (startsWith(github.ref, 'refs/tags/v') ||
+      github.ref == 'refs/heads/download-release' ||
       (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'macos')))
     strategy:
       fail-fast: false
@@ -271,12 +274,12 @@ jobs:
           CSC_KEYCHAIN: ${{ steps.signing_keychain.outputs.keychain }}
         run: node scripts/verify/verify-target.mjs darwin ${{ matrix.arch }} && npx --no-install electron-builder --mac --${{ matrix.arch }} --publish never --config electron-builder.release.cjs
       - name: Build isolated ${{ matrix.label }} development package
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || inputs.mode == 'development') }}
+        if: ${{ github.ref != 'refs/heads/download-release' && !startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || inputs.mode == 'development') }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/verify/verify-target.mjs darwin ${{ matrix.arch }} && npx --no-install electron-builder --mac --${{ matrix.arch }} --publish never --config electron-builder.dev.cjs
       - name: Build unsigned production ${{ matrix.label }} download package
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'download') || github.ref == 'refs/heads/download-release'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/verify/verify-target.mjs darwin ${{ matrix.arch }} && npx --no-install electron-builder --mac --${{ matrix.arch }} --publish never --config electron-builder.download.cjs
@@ -365,7 +368,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Upload unsigned production macOS download
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'download') || github.ref == 'refs/heads/download-release'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}-download
@@ -379,6 +382,7 @@ jobs:
     needs: validate-dispatch
     if: >-
       inputs.mode != 'publish' && (startsWith(github.ref, 'refs/tags/v') ||
+      github.ref == 'refs/heads/download-release' ||
       github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' &&
         inputs.mode != 'resign' &&
@@ -442,7 +446,7 @@ jobs:
           restore-keys: desktop-generated-assets-v1-
       - run: npm run build
       - name: Typecheck shared code on Windows
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.target == 'windows')
+        if: github.ref == 'refs/heads/download-release' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.target == 'windows')
         run: npm run typecheck
       - name: Run focused Windows regressions
         if: inputs.checks != 'extended' && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.target == 'windows')
@@ -474,10 +478,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'signed' || inputs.mode == 'prerelease'))
         run: node scripts/verify/verify-target.mjs win32 x64 && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never --config electron-builder.release.cjs
       - name: Build isolated Windows development package
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || inputs.mode == 'development') }}
+        if: ${{ github.ref != 'refs/heads/download-release' && !startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || inputs.mode == 'development') }}
         run: node scripts/verify/verify-target.mjs win32 x64 && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never --config electron-builder.dev.cjs
       - name: Build unsigned production Windows download package
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'download') || github.ref == 'refs/heads/download-release'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/verify/verify-target.mjs win32 x64 && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never --config electron-builder.download.cjs
@@ -671,7 +675,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Upload unsigned production Windows download
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'download') || github.ref == 'refs/heads/download-release'
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64-download
@@ -683,7 +687,7 @@ jobs:
   publish-downloads:
     name: Publish Pengbao AI downloads to OSS
     needs: [validate-dispatch, macos, windows-x64]
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+    if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'download') || github.ref == 'refs/heads/download-release'
     runs-on: ubuntu-24.04
     concurrency:
       group: pengbao-desktop-download-catalog
