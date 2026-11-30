@@ -9,6 +9,9 @@ describe('public unsigned download release', () => {
   it('keeps production identity and disables signing, notarization and feed publication', () => {
     const pkg = require('../package.json')
     const config = require('../electron-builder.download.cjs')
+    // Derive the public four-part client version so a routine revision bump
+    // does not require editing this contract test.
+    const publicVersion = pkg.version.replace(/\+pengbao\.([1-9]\d*)$/, '.$1')
     expect(config.appId).toBe('net.ecombus.pengbao.desktop')
     expect(config.productName).toBe('Pengbao AI')
     expect(config.artifactName).toBe(pkg.build.artifactName)
@@ -18,13 +21,13 @@ describe('public unsigned download release', () => {
     expect(config.mac.notarize).toBe(false)
     expect(config.win.signtoolOptions.sign).toBeNull()
     expect(config.publish).toBeNull()
-    expect(config.buildVersion).toBe('0.13.2.14')
-    expect(config.mac.bundleShortVersion).toBe('0.13.2.14')
-    expect(config.extraMetadata.shortVersion).toBe('0.13.2.14')
+    expect(config.buildVersion).toBe(publicVersion)
+    expect(config.mac.bundleShortVersion).toBe(publicVersion)
+    expect(config.extraMetadata.shortVersion).toBe(publicVersion)
     const { AppInfo } = require('app-builder-lib/out/appInfo')
     const info = new AppInfo({ metadata: { ...pkg, ...config.extraMetadata }, config, isPrepackedAppAsar: false })
     // NSIS uses this value directly in VIProductVersion for its uninstaller.
-    expect(info.shortVersionWindows).toBe('0.13.2.14')
+    expect(info.shortVersionWindows).toBe(publicVersion)
   })
 
   it('builds natively and only publishes the catalog after all native jobs pass', async () => {
