@@ -292,6 +292,70 @@ window.__ModuleLoader__.load({
       return React.createElement(PublishHtmlAction, props)
     }
 
+    const SHARE_MEDIA_TYPES = {
+      '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+      '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm'
+    }
+    const SHARE_ASSET_REF = /(?:src|href)=["']([^"']+)["']|url\(["']?([^"')]+)["']?\)/gi
+    const SHARE_DATA_URL = /^data:/i
+    const SHARE_REMOTE_URL = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i
+
+    function shareDirname(path) {
+      const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+      return index < 0 ? '' : path.slice(0, index)
+    }
+
+    function shareJoin(dir, relative) {
+      const parts = (dir ? dir.split(/[\\/]/) : []).concat(relative.split('/'))
+      const result = []
+      for (const part of parts) {
+        if (!part || part === '.') continue
+        if (part === '..') { if (result.length === 0) return undefined; result.pop(); continue }
+        result.push(part)
+      }
+      return result.join('/')
+    }
+
+    function shareBase64(bytes) {
+      let binary = ''
+      const chunk = 0x8000
+      for (let index = 0; index < bytes.length; index += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(index, index + chunk))
+      }
+      return btoa(binary)
+    }
+
+    // The main process uploads these files through the account API and rewrites
+    // the page to reference them, so the public link carries every dependency.
+    async function collectWorkspaceHtmlAssets(remote, sessionId, htmlPath, html) {
+      const refs = []
+      for (const match of html.matchAll(SHARE_ASSET_REF)) {
+        const value = match[1] ?? match[2]
+        if (value) refs.push(value)
+      }
+      const assets = []
+      let total = 0
+      for (const value of new Set(refs)) {
+        if (!value || SHARE_DATA_URL.test(value) || SHARE_REMOTE_URL.test(value) || value.startsWith('#') || value.startsWith('/')) continue
+        const clean = value.split(/[?#]/, 1)[0]
+        const extension = clean.slice(clean.lastIndexOf('.')).toLowerCase()
+        const type = SHARE_MEDIA_TYPES[extension]
+        if (!clean || !type) continue
+        const root = shareDirname(htmlPath)
+        const target = shareJoin(root, clean)
+        if (!target || (root && target !== root && !target.startsWith(`${root}/`))) continue
+        let result
+        try { result = await remote.workspaceFiles.readBytes(sessionId, target, {}) } catch { result = undefined }
+        if (!result?.ok) throw new Error(`Published HTML asset is missing or unreadable: ${clean}`)
+        const bytes = new Uint8Array(result.value.data)
+        if (!bytes.byteLength || bytes.byteLength > 25 * 1024 * 1024) throw new Error(`Published HTML asset is missing or unreadable: ${clean}`)
+        total += bytes.byteLength
+        if (total > 100 * 1024 * 1024 || assets.length === 64) throw new Error('Published HTML has too many or too large assets')
+        assets.push({ ref: value, name: clean.split(/[\\/]/).pop() || 'asset', contentType: type, data: shareBase64(bytes) })
+      }
+      return assets
+    }
+
     function installShareFileMenu(ctx) {
       if (typeof ctx.inject !== 'function') return
       ctx.inject(['contextMenus', 'remote', 'remote.workspaceFiles'], child => {
@@ -309,7 +373,9 @@ window.__ModuleLoader__.load({
               run: async () => {
                 const result = await child.remote.workspaceFiles.readBytes(sessionId, path, {})
                 if (!result.ok) throw new Error('Could not read the HTML file')
-                const published = await window.dshDesktop.publishHtmlText(new TextDecoder().decode(new Uint8Array(result.value.data)))
+                const html = new TextDecoder().decode(new Uint8Array(result.value.data))
+                const assets = await collectWorkspaceHtmlAssets(child.remote, sessionId, path, html)
+                const published = await window.dshDesktop.publishHtmlText(html, assets)
                 await navigator.clipboard?.writeText(published.url)
                 child.contextMenus.notify(zh() ? '公开链接已复制' : 'Public link copied', true)
               }

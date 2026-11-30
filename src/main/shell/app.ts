@@ -47,7 +47,8 @@ import { LanMobileBridge } from '../mobile/lan-mobile-bridge'
 import { createFilePairingPinStore, pairingPinStorePath } from '../mobile/pairing-pin-store'
 import { ensureSafeModeProfile, SAFE_MODE_PROFILE } from '../recovery/safe-mode-profile'
 import { checkForUpdates, getUpdateStatus, registerUpdateHandlers, startUpdateManager } from '../update/update-manager'
-import { inlineLocalHtmlAssets } from './publish-html-assets'
+import { collectLocalHtmlAssets } from './publish-html-assets'
+import { parsePublishAssetInputs } from '../../shared/publish-assets'
 import { aboutDetail, bundledHarnessVersion } from '../version-info'
 import {
   resolveHarnessLocale,
@@ -1466,19 +1467,25 @@ async function main(): Promise<void> {
     assertMain(event)
     return { ok: typeof sessionId === 'string' && typeof token === 'string' && repairDrafts.acknowledge(sessionId, token) }
   })
-  ipcMain.handle(DESKTOP_IPC.publishHtml, async (event, value: unknown) => {
+  ipcMain.handle(DESKTOP_IPC.publishHtml, async (event, value: unknown, inputAssets: unknown) => {
     assertMain(event)
     const gateway = accountGateway
     if (gateway === undefined) throw new Error('Pengbao account is not ready')
     if (typeof value !== 'string' || value.length === 0 || value.length > 5 * 1024 * 1024) throw new Error('Invalid HTML artifact')
-    if (value.trimStart().startsWith('<')) return gateway.publishHtml(value)
+    if (value.trimStart().startsWith('<')) {
+      // The renderer read the page and its workspace assets; upload them here
+      // where the account credential lives, then publish the rewritten page.
+      const assets = parsePublishAssetInputs(inputAssets)
+      return gateway.publishHtml(value, assets.map(asset => ({ ...asset, data: Buffer.from(asset.data, 'base64') })))
+    }
     if (value.length > 4096) throw new Error('Invalid HTML artifact path')
     const absolute = resolve(value)
     if (!/\.html?$/i.test(absolute)) throw new Error('Only HTML artifacts can be published')
     const stat = await lstat(absolute)
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 5 * 1024 * 1024) throw new Error('HTML artifact is too large')
     const html = await readFile(absolute, { encoding: 'utf8' })
-    return gateway.publishHtml(await inlineLocalHtmlAssets(html, absolute))
+    const assets = await collectLocalHtmlAssets(html, absolute)
+    return gateway.publishHtml(html, assets.map(asset => ({ ref: asset.ref, name: asset.name, contentType: asset.contentType, data: asset.bytes })))
   })
   ipcMain.handle(DESKTOP_IPC.boot, async event => {
     assertDesktopSender(event, ['app'])

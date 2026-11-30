@@ -11,6 +11,7 @@ import { DESKTOP_IPC, PLATFORM_IPC, SCHEME } from '../main/shell/window/ipc'
 import { setupDesktopStoragePersistence } from './desktop-storage'
 import { createSidebarBrowserBridge } from './sidebar-browser'
 import { usesDesktopCaption } from '../shared/desktop-menu'
+import type { PublishAssetInput } from '../shared/publish-assets'
 import { markDesktopPlatform } from './desktop-platform'
 import { mountMacosWindowChrome } from './macos-window-chrome'
 import { mountDesktopUpdateUi } from './desktop-update-ui'
@@ -95,7 +96,7 @@ const desktopBridge: {
   getRepairDraft?: (sessionId: string) => Promise<{ text?: string; token?: string }>
   acknowledgeRepairDraft?: (sessionId: string, token: string) => Promise<{ ok: boolean }>
   publishHtmlFile?: (path: string) => Promise<{ url: string; expires_at: number | null }>
-  publishHtmlText?: (html: string) => Promise<{ url: string; expires_at: number | null }>
+  publishHtmlText?: (html: string, assets?: PublishAssetInput[]) => Promise<{ url: string; expires_at: number | null }>
   browser?: ReturnType<typeof createSidebarBrowserBridge>
   fileDrag?: {
     prepare: (source: DesktopFileSource, requestId: FileDragRequestId) => Promise<FileDragHandle | undefined>
@@ -174,7 +175,7 @@ if (appDocument) {
   desktopBridge.getRepairDraft = sessionId => ipcRenderer.invoke(DESKTOP_IPC.repairDraftGet, sessionId) as Promise<{ text?: string; token?: string }>
   desktopBridge.acknowledgeRepairDraft = (sessionId, token) => ipcRenderer.invoke(DESKTOP_IPC.repairDraftAck, sessionId, token) as Promise<{ ok: boolean }>
   desktopBridge.publishHtmlFile = path => ipcRenderer.invoke(DESKTOP_IPC.publishHtml, path) as Promise<{ url: string; expires_at: number | null }>
-  desktopBridge.publishHtmlText = html => ipcRenderer.invoke(DESKTOP_IPC.publishHtml, html) as Promise<{ url: string; expires_at: number | null }>
+  desktopBridge.publishHtmlText = (html, assets) => ipcRenderer.invoke(DESKTOP_IPC.publishHtml, html, assets) as Promise<{ url: string; expires_at: number | null }>
 }
 if (appDocument && !isSafeModeRenderer(process.argv)) {
   desktopBridge.openMobilePairing = () => ipcRenderer.invoke(DESKTOP_IPC.mobileOpen) as Promise<void>

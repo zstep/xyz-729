@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { PENGBAO_PRODUCT } from './config'
+import { PUBLISH_ASSET_LIMITS, isPublishAssetContentType } from '../../shared/publish-assets'
 import { type ModelServiceCapability } from '../../shared/model-service'
 import { createImageGateway, IMAGE_GATEWAY_TIMEOUT_MS, type PengbaoImageLease, type PengbaoImageFailure } from './image-gateway'
 import { createNativeVideoGateway, type NativeVideoLease, type VideoCatalogRow } from './native-video-gateway'
@@ -29,6 +30,19 @@ export interface PengbaoGatewayFailure {
   maxBodyBytes?: number
   sizeSource?: 'declared' | 'received'
   transportCode?: 'UND_ERR_SOCKET' | 'UND_ERR_CONNECT_TIMEOUT' | 'UND_ERR_HEADERS_TIMEOUT' | 'UND_ERR_BODY_TIMEOUT' | 'ECONNRESET' | 'ECONNREFUSED' | 'EPIPE' | 'ENOTFOUND' | 'EAI_AGAIN'
+}
+
+/** One local file that the published page depends on. */
+export type PublishHtmlAsset = {
+  ref: string
+  name: string
+  contentType: string
+  data: Buffer
+}
+
+const PUBLISH_ASSET_EXTENSIONS: Record<string, string> = {
+  'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/svg+xml': '.svg',
+  'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'video/mp4': '.mp4', 'video/webm': '.webm'
 }
 
 /** A locally denied plugin model, reported with a fixed vocabulary and model IDs only. */
@@ -87,7 +101,7 @@ export interface PengbaoGateway {
   /** Bootstrap-only broker. Child tokens authorize only approved plugin routes/models. */
   createPluginConfigurationLease: () => PluginConfigurationLease
   /** Publish one already-authorized local HTML artifact through the account API. */
-  publishHtml: (html: string) => Promise<{ url: string; expires_at: number | null }>
+  publishHtml: (html: string, assets?: PublishHtmlAsset[]) => Promise<{ url: string; expires_at: number | null }>
   stop: () => Promise<void>
 }
 
@@ -728,12 +742,49 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     }
   }
 
-  async function publishHtml(html: string): Promise<{ url: string; expires_at: number | null }> {
+  function publishedAssetName(name: string, contentType: string): string {
+    const extension = /\.[A-Za-z0-9]{1,8}$/.exec(name)?.[0].toLowerCase() ?? ''
+    const suffix = Object.values(PUBLISH_ASSET_EXTENSIONS).includes(extension) ? extension : PUBLISH_ASSET_EXTENSIONS[contentType] ?? '.bin'
+    const base = name.slice(0, name.length - extension.length).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) || 'asset'
+    return `${base}${suffix}`
+  }
+
+  // Upload each asset through the authenticated account API so the server can
+  // copy it into the public page bundle. The page HTML then references the
+  // ordinary file route instead of carrying megabytes of base64.
+  async function uploadPublishedAsset(asset: PublishHtmlAsset): Promise<string> {
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array(asset.data)], { type: asset.contentType }), publishedAssetName(asset.name, asset.contentType))
+    const response = await upstreamFetch(`${PENGBAO_PRODUCT.serverUrl}/api/v1/files/?process=false`, {
+      method: 'POST', redirect: 'error', credentials: 'omit',
+      headers: { Authorization: `Bearer ${jwt}`, Accept: 'application/json' },
+      body: form
+    })
+    if (!response.ok) throw new Error('Could not upload published asset')
+    const value = await response.json() as unknown
+    const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : undefined
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('Invalid published asset response')
+    return `/api/v1/files/${id}/content`
+  }
+
+  async function publishHtml(html: string, assets: PublishHtmlAsset[] = []): Promise<{ url: string; expires_at: number | null }> {
     if (typeof html !== 'string' || html.length === 0 || Buffer.byteLength(html, 'utf8') > 5 * 1024 * 1024) throw new Error('Invalid HTML artifact')
+    if (assets.length > PUBLISH_ASSET_LIMITS.maxAssets) throw new Error('Invalid published assets')
+    let total = 0
+    for (const asset of assets) {
+      if (typeof asset.ref !== 'string' || !asset.ref || asset.ref.length > PUBLISH_ASSET_LIMITS.maxRefLength || !html.includes(asset.ref)) throw new Error('Invalid published assets')
+      if (!isPublishAssetContentType(asset.contentType)) throw new Error('Invalid published assets')
+      if (!Buffer.isBuffer(asset.data) || asset.data.length === 0 || asset.data.length > PUBLISH_ASSET_LIMITS.maxAssetBytes) throw new Error('Invalid published assets')
+      total += asset.data.length
+      if (total > PUBLISH_ASSET_LIMITS.maxTotalBytes) throw new Error('Invalid published assets')
+    }
+    let rewritten = html
+    for (const asset of assets) rewritten = rewritten.split(asset.ref).join(await uploadPublishedAsset(asset))
+    if (Buffer.byteLength(rewritten, 'utf8') > 5 * 1024 * 1024) throw new Error('Invalid HTML artifact')
     const response = await upstreamFetch(`${PENGBAO_PRODUCT.serverUrl}/api/v1/published`, {
       method: 'POST', redirect: 'error', credentials: 'omit',
       headers: { Authorization: `Bearer ${jwt}`, Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ html })
+      body: JSON.stringify({ html: rewritten })
     })
     if (!response.ok) throw new Error('Could not publish HTML artifact')
     const value = await response.json() as unknown

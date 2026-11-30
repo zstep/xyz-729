@@ -70,6 +70,50 @@ describe('Pengbao gateway', () => {
     await expect(gateway.publishHtml('')).rejects.toThrow('Invalid HTML artifact')
   })
 
+  it('uploads page assets and publishes references to the file route', async () => {
+    const uploads: string[] = []
+    let published = ''
+    const upstream = vi.fn((req: IncomingMessage, res: ServerResponse) => {
+      let body = ''
+      req.on('data', chunk => { body += chunk })
+      req.on('end', () => {
+        if (req.url === '/api/v1/files/?process=false') {
+          expect(req.headers.authorization).toBe('Bearer private-jwt')
+          uploads.push(body)
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify({ id: `asset-${uploads.length}` }))
+          return
+        }
+        if (req.url === '/api/v1/published') {
+          published = JSON.parse(body).html
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify({ url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789', expires_at: null }))
+          return
+        }
+        res.writeHead(404)
+        res.end()
+      })
+    })
+    const gateway = await gatewayFor(upstream)
+    const page = '<!doctype html><img src="images/hero.png">'
+    await gateway.publishHtml(page, [{ ref: 'images/hero.png', name: 'hero.png', contentType: 'image/png', data: Buffer.from([137, 80, 78, 71]) }])
+    expect(uploads).toHaveLength(1)
+    expect(uploads[0]).toContain('name="file"')
+    expect(uploads[0]).toContain('filename="hero.png"')
+    expect(published).toContain('/api/v1/files/asset-1/content')
+    expect(published).not.toContain('images/hero.png')
+  })
+
+  it('rejects assets that the page does not reference or that exceed limits', async () => {
+    const gateway = await gatewayFor(() => { throw new Error('must not forward') })
+    await expect(gateway.publishHtml('<img src="a.png">', [{ ref: 'b.png', name: 'b.png', contentType: 'image/png', data: Buffer.from([137, 80, 78, 71]) }]))
+      .rejects.toThrow('Invalid published assets')
+    await expect(gateway.publishHtml('<img src="a.png">', [{ ref: 'a.png', name: 'a.png', contentType: 'text/html', data: Buffer.from('<html>') }]))
+      .rejects.toThrow('Invalid published assets')
+    await expect(gateway.publishHtml('<img src="a.png">', [{ ref: 'a.png', name: 'a.png', contentType: 'image/png', data: Buffer.alloc(25 * 1024 * 1024 + 1) }]))
+      .rejects.toThrow('Invalid published assets')
+  })
+
 
   it('mounts video routes with a separate revoked model-scoped lease', async () => {
     let submissions = 0
