@@ -381,12 +381,50 @@ async function editCompatibilityBody(req: IncomingMessage, limit: number, signal
   }
 }
 
+function fileDownloadPath(value: unknown): string | undefined {
+  const descriptor = record(value)
+  if (!descriptor || typeof descriptor.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(descriptor.id) ||
+    descriptor.url !== `/api/v1/files/${descriptor.id}/content`) return undefined
+  return descriptor.url
+}
+
 function downloadPath(value: unknown): string {
   if (!Array.isArray(value) || value.length !== 1) throw new ImageFailure(502, 'IMAGE_RESPONSE')
-  const descriptor = record(value[0])
-  if (!descriptor || typeof descriptor.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(descriptor.id) ||
-    descriptor.url !== `/api/v1/files/${descriptor.id}/content`) throw new ImageFailure(502, 'IMAGE_RESPONSE')
-  return descriptor.url as string
+  const path = fileDownloadPath(value[0])
+  if (!path) throw new ImageFailure(502, 'IMAGE_RESPONSE')
+  return path
+}
+
+// Providers and object stores label JPEG as image/jpg, image/pjpeg or
+// image/jpeg. The bytes are signature-checked later, so only the label is
+// normalized; an unknown label still fails closed.
+function normalizeImageType(value: string | null | undefined): string {
+  const type = value?.split(';')[0]?.trim().toLowerCase() ?? ''
+  return type === 'image/jpg' || type === 'image/pjpeg' ? 'image/jpeg' : type
+}
+
+const SUPPORTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+
+// OpenWebUI returns either its file descriptor list or an OpenAI-compatible
+// images response, depending on the configured provider. Accept both without
+// forwarding provider URLs: only this server's own file route may be fetched.
+function generationImageSource(value: unknown):
+  | { inline: Buffer; type: 'image/png' | 'image/jpeg' | 'image/webp' }
+  | { path: string } {
+  const row = record(value)
+  if (row && Array.isArray(row.data) && row.data.length === 1) {
+    const inline = inlineBitmap(row.data[0])
+    if (inline) return { inline: inline.data, type: inline.type }
+    const item = record(row.data[0])
+    // Only the OpenAI vocabulary counts here. A nested file descriptor
+    // (`{ data: [{ id, url }] }`) is not an accepted response shape.
+    const match = item && !('id' in item) && typeof item.url === 'string'
+      ? /^\/api\/v1\/files\/([A-Za-z0-9_-]{1,128})\/content$/.exec(item.url)
+      : null
+    if (match) return { path: match[0] }
+    throw new ImageFailure(502, 'IMAGE_RESPONSE')
+  }
+  return { path: downloadPath(value) }
 }
 
 function imageBackendDiagnostic(value: unknown, requestId: string, code: ImageErrorCode): PengbaoImageBackendDiagnostic | undefined {
@@ -662,21 +700,14 @@ export function createImageGateway(options: {
         if (isCompatibility) {
           stage = 'descriptor'
           const data: { b64_json: string }[] = []
-          const inline = record(generated)?.data
-          if (Array.isArray(inline)) {
-            if (inline.length !== input.n!) throw new ImageFailure(502, 'IMAGE_RESPONSE')
-            for (const item of inline) {
-              const image = inlineBitmap(item)
-              if (!image) throw new ImageFailure(502, 'IMAGE_RESPONSE')
-              data.push({ b64_json: image.data.toString('base64') })
-            }
-          } else if (Array.isArray(generated) && generated.length === input.n!) {
+          if (Array.isArray(generated) && generated.length === input.n!) {
+            // The server's own descriptor list; n may be greater than one.
             for (const item of generated) {
               const path = downloadPath([item])
               stage = 'download'
               const response = await upstream(path, controller.signal)
-              const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-              if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) {
+              const type = normalizeImageType(response.headers.get('content-type'))
+              if (!SUPPORTED_IMAGE_TYPES.includes(type)) {
                 void response.body?.cancel().catch(() => { /* Unsupported bytes never cross the boundary. */ })
                 throw new ImageFailure(502, 'IMAGE_RESPONSE')
               }
@@ -686,7 +717,24 @@ export function createImageGateway(options: {
               data.push({ b64_json: body.toString('base64') })
             }
           } else {
-            throw new ImageFailure(502, 'IMAGE_RESPONSE')
+            // OpenAI-compatible `{ data: [{ b64_json }] }` or `{ data: [{ url }] }`.
+            const source = generationImageSource(generated)
+            if ('inline' in source) {
+              if (input.n !== 1) throw new ImageFailure(502, 'IMAGE_RESPONSE')
+              data.push({ b64_json: source.inline.toString('base64') })
+            } else {
+              stage = 'download'
+              const response = await upstream(source.path, controller.signal)
+              const type = normalizeImageType(response.headers.get('content-type'))
+              if (!SUPPORTED_IMAGE_TYPES.includes(type)) {
+                void response.body?.cancel().catch(() => { /* Unsupported bytes never cross the boundary. */ })
+                throw new ImageFailure(502, 'IMAGE_RESPONSE')
+              }
+              const body = await bytes(response, MAX_IMAGE_BYTES, controller.signal)
+              stage = 'bitmap'
+              if (!bitmapMatches(body, type)) throw new ImageFailure(502, 'IMAGE_RESPONSE')
+              data.push({ b64_json: body.toString('base64') })
+            }
           }
           controller.signal.throwIfAborted()
           if (lease.revoked || stopped || res.destroyed) return
@@ -698,12 +746,14 @@ export function createImageGateway(options: {
           if (!Array.isArray(generated) || !generated.length || generated.length > input.n!) throw new ImageFailure(502, 'IMAGE_RESPONSE')
           stage = 'descriptor'
           const seenPaths = new Set<string>()
-          const paths = generated.map(item => {
+          const sources: ({ inline: Buffer; type: 'image/png' | 'image/jpeg' | 'image/webp' } | { path: string } | undefined)[] = generated.map(item => {
+            const inline = inlineBitmap(item)
+            if (inline) return { inline: inline.data, type: inline.type }
             try {
               const path = downloadPath([item])
               if (seenPaths.has(path)) return undefined
               seenPaths.add(path)
-              return path
+              return { path }
             } catch { return undefined }
           })
           const images: { index: number; b64: string; mime: string }[] = []
@@ -711,12 +761,19 @@ export function createImageGateway(options: {
           let total = 0
           // Sequential bounded downloads keep peak memory and provider concurrency predictable.
           for (let index = 0; index < input.n!; index++) {
-            if (!paths[index]) { failures.push({ index, code: 'IMAGE_RESPONSE' }); continue }
+            if (!sources[index]) { failures.push({ index, code: 'IMAGE_RESPONSE' }); continue }
             try {
+              const source = sources[index]!
+              if ('inline' in source) {
+                total += source.inline.length
+                if (total > IMAGE_BATCH_BYTES) throw new ImageFailure(413, 'IMAGE_TOO_LARGE')
+                images.push({ index, b64: source.inline.toString('base64'), mime: source.type })
+                continue
+              }
               stage = 'download'
-              const downloaded = await upstream(paths[index]!, controller.signal)
-              const mime = downloaded.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-              if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) { void downloaded.body?.cancel().catch(() => {}); throw new ImageFailure(502, 'IMAGE_RESPONSE') }
+              const downloaded = await upstream(source.path, controller.signal)
+              const mime = normalizeImageType(downloaded.headers.get('content-type'))
+              if (!SUPPORTED_IMAGE_TYPES.includes(mime)) { void downloaded.body?.cancel().catch(() => {}); throw new ImageFailure(502, 'IMAGE_RESPONSE') }
               const image = await bytes(downloaded, Math.min(MAX_IMAGE_BYTES, IMAGE_BATCH_BYTES - total), controller.signal)
               total += image.length
               stage = 'bitmap'
@@ -739,17 +796,25 @@ export function createImageGateway(options: {
           return
         }
         stage = 'descriptor'
-        const path = downloadPath(generated)
-        stage = 'download'
-        const response = await upstream(path, controller.signal)
-        const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
-        if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) {
-          void response.body?.cancel().catch(() => { /* Unsupported bytes never cross the boundary. */ })
-          throw new ImageFailure(502, 'IMAGE_RESPONSE')
+        const source = generationImageSource(generated)
+        let body: Buffer
+        let type: 'image/png' | 'image/jpeg' | 'image/webp'
+        if ('inline' in source) {
+          body = source.inline
+          type = source.type
+        } else {
+          stage = 'download'
+          const response = await upstream(source.path, controller.signal)
+          const headerType = normalizeImageType(response.headers.get('content-type'))
+          if (!SUPPORTED_IMAGE_TYPES.includes(headerType)) {
+            void response.body?.cancel().catch(() => { /* Unsupported bytes never cross the boundary. */ })
+            throw new ImageFailure(502, 'IMAGE_RESPONSE')
+          }
+          body = await bytes(response, MAX_IMAGE_BYTES, controller.signal)
+          stage = 'bitmap'
+          if (!bitmapMatches(body, headerType)) throw new ImageFailure(502, 'IMAGE_RESPONSE')
+          type = headerType as 'image/png' | 'image/jpeg' | 'image/webp'
         }
-        const body = await bytes(response, MAX_IMAGE_BYTES, controller.signal)
-        stage = 'bitmap'
-        if (!bitmapMatches(body, type)) throw new ImageFailure(502, 'IMAGE_RESPONSE')
         controller.signal.throwIfAborted()
         if (lease.revoked || stopped || res.destroyed) return
         if (isCompatibility || isEditCompatibility) {

@@ -503,6 +503,62 @@ describe('Pengbao image gateway runtime leases', () => {
     expect(JSON.parse(seen.find(row => row.path === GENERATE)?.body ?? '')).toEqual({ prompt: 'A red bird', n: 1 })
   })
 
+  const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAH/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAEFAqf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/AV//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/AV//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAY/Aqf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/IV//2gAMAwEAAgADAAAAEP/EABQRAQAAAAAAAAAAAAAAAAAAABD/2gAIAQMBAT8QH//EABQRAQAAAAAAAAAAAAAAAAAAABD/2gAIAQIBAT8QH//EABQQAQAAAAAAAAAAAAAAAAAAABD/2gAIAQEAAT8QH//Z', 'base64')
+  const COMPAT_GENERATE = '/v1/images/generations'
+  async function compatServer(generation: () => Response) {
+    const imageGateway = createImageGateway({ getJwt: () => 'fixture', fetch: async (input) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/api/v1/auths/') return Response.json({ role: 'user', permissions: { features: { image_generation: true } } })
+      if (path === '/api/config') return Response.json({ features: { enable_image_generation: true } })
+      if (path === METADATA) return Response.json({ models: [{ id: 'm1', name: 'M1' }], defaultModel: { id: 'm1', name: 'M1' },
+        selection: 'request-local', catalogStatus: 'available' }, { headers: { 'x-image-model-selection': 'request-local-v1' } })
+      if (path === GENERATE) return generation()
+      if (path === FILE) return new Response(PNG, { headers: { 'content-type': 'image/png' } })
+      return new Response('{}', { status: 404 })
+    }, maxBodyBytes: 1048576, timeoutMs: 5000, maxConcurrent: 2 })
+    const lease = imageGateway.createLease({ capabilityToken: 'compat-image-token-12345678901234567890', models: ['m1'], capabilities: ['image.generate'], compatibilityOnly: true })
+    const host = createServer((req, res) => { void imageGateway.handle(req, res) })
+    servers.push(host)
+    await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve))
+    const address = host.address()
+    if (!address || typeof address === 'string') throw new Error('No fixture port')
+    const send = () => fetch(`http://127.0.0.1:${address.port}${COMPAT_GENERATE}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${lease.capabilityToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'A red bird', model: 'm1', n: 1, response_format: 'b64_json' })
+    })
+    return { send, imageGateway }
+  }
+
+  it('accepts OpenAI-compatible inline b64_json generation responses', async () => {
+    const { send, imageGateway } = await compatServer(() => Response.json({ data: [{ b64_json: PNG.toString('base64') }] }))
+    try {
+      const response = await send()
+      const text = await response.text()
+      expect(response.status, text).toBe(200)
+      expect(JSON.parse(text)).toEqual({ data: [{ b64_json: PNG.toString('base64') }] })
+    } finally { imageGateway.stop() }
+  })
+
+  it('accepts OpenAI-compatible same-origin file URLs', async () => {
+    const { send, imageGateway } = await compatServer(() => Response.json({ data: [{ url: FILE }] }))
+    try {
+      const response = await send()
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ data: [{ b64_json: PNG.toString('base64') }] })
+    } finally { imageGateway.stop() }
+  })
+
+  it('accepts the image/jpg alias that object stores return for JPEG', async () => {
+    const { gateway, lease } = await fixture((req, res) => {
+      if (req.url === FILE) { res.writeHead(200, { 'content-type': 'image/jpg' }); res.end(JPEG); return }
+      defaults(req, res)
+    })
+    const response = await request(gateway, lease.capabilityToken)
+    expect(response.status).toBe(200)
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(JPEG)
+  })
+
   it('freshly discovers an explicit supported model and passes it only to that generation', async () => {
     const { gateway, lease, seen } = await fixture((req, res) => {
       if (req.url !== UPSTREAM_MODELS) return defaults(req, res)
