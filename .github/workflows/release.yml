@@ -722,6 +722,40 @@ jobs:
             --directory release-assets --version "$version" \
             --build-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --source-sha "$GITHUB_SHA"
 
+  # Publish the download run outcome to a branch so the result stays readable
+  # when the Actions API is unreachable from a maintenance host.
+  report-downloads:
+    name: Record download build status
+    needs: [validate-dispatch, macos, windows-x64, publish-downloads]
+    if: always() && (github.ref == 'refs/heads/download-release' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'download'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Write run status
+        env:
+          MACOS_RESULT: ${{ needs.macos.result }}
+          WINDOWS_RESULT: ${{ needs.windows-x64.result }}
+          PUBLISH_RESULT: ${{ needs.publish-downloads.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/status"
+          node -e 'const fs = require("fs"); const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version; fs.writeFileSync(process.env.RUNNER_TEMP + "/status/download-status.json", JSON.stringify({ sha: process.env.GITHUB_SHA, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, npmVersion: version, publicVersion: version.replace(/\+pengbao\.([1-9]\d*)$/, ".$1"), jobs: { macos: process.env.MACOS_RESULT, windows: process.env.WINDOWS_RESULT, publish: process.env.PUBLISH_RESULT }, completedAt: new Date().toISOString() }, null, 2) + "\n")'
+      - name: Publish status branch
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout --orphan download-status
+          git rm -rf . --quiet
+          cp "$RUNNER_TEMP/status/download-status.json" download-status.json
+          git add download-status.json
+          git commit -m "download build ${GITHUB_RUN_ID}"
+          git push --force origin download-status
+
   sign-windows:
     name: Sign Windows package locally with UKey
     needs: [validate-dispatch, windows-x64]
