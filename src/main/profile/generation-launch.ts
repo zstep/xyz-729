@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   initProfile,
@@ -32,14 +31,11 @@ type Note = (line: string) => void
  * Stopped Harness is the only moment a removal is safe — a plugin could still
  * be importing from a generation while it runs.
  */
-// The market bundle supplies pluginMarket/pluginManager. Desktop's product
-// patch injects dsh-desktop-market-installer, whose optional-service fiber
-// waits for those services, and a fresh desktop profile otherwise never
-// settles its Loader. Profiles migrated from `web` already carry it.
+// Desktop's first manifest contains only the two in-box core bundles. Optional
+// market provisioning must not participate in the first-launch boot graph.
 const DESKTOP_PROFILE_BUNDLES = [
   '@deepseek-ai/dsh-base',
-  '@deepseek-ai/dsh-web-app',
-  '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+  '@deepseek-ai/dsh-web-app'
 ] as const
 
 export async function prepareGenerationsForLaunch(dshHome: string, note: Note, profile = 'web'): Promise<void> {
@@ -49,31 +45,19 @@ export async function prepareGenerationsForLaunch(dshHome: string, note: Note, p
   // Use the same initializer and template app-boot itself uses so its defaults
   // remain the single source of truth.
   const profileDir = resolveProfileDir(profile, dshHome)
-  const manifestPath = join(profileDir, 'package.json')
-  if (!existsSync(manifestPath)) {
+  if (!existsSync(join(profileDir, 'package.json'))) {
     if (profile === 'web') {
       const template = PROFILE_TEMPLATES.web
       if (template === undefined) throw new Error('Harness does not define the web profile template')
       initProfile(profileDir, template.bundles)
     } else if (profile === 'desktop') {
       // Official desktop has no shipped template. Its first manifest is the
-      // same core set the installed Desktop profile uses, not the web template.
+      // same core pair the installed Desktop profile uses, not the web template.
+      // The market bundle is deliberately absent: it is a user-selected
+      // install, not part of the first-launch boot graph.
       initProfile(profileDir, DESKTOP_PROFILE_BUNDLES)
     } else {
       throw new Error(`dsh desktop: no profile template for ${profile}`)
-    }
-  } else if (profile === 'desktop') {
-    // Profiles created before the market bundle joined the Desktop baseline
-    // must be repaired too; otherwise their Loader waits forever on the
-    // market services and the splash never advances.
-    const market = DESKTOP_PROFILE_BUNDLES[2]
-    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
-      dsh?: { profile?: { bundles?: unknown } }
-    }
-    const bundles = manifest.dsh?.profile?.bundles
-    if (Array.isArray(bundles) && !bundles.includes(market) && manifest.dsh?.profile !== undefined) {
-      manifest.dsh.profile.bundles = [...bundles, market]
-      await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
     }
   }
   try {

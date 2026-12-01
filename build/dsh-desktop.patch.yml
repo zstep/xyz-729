@@ -40,11 +40,9 @@
     - id: dsh-desktop-onboarding
       name: dsh-desktop-onboarding
 
-    # DSH Desktop owns the fixed-target dsh-market installer and its lightweight
-    # settings entry. After dshmarket is installed and Harness restarts, the
-    # community plugin replaces the placeholder with its complete market UI.
-    - id: dsh-desktop-market-installer
-      name: dsh-desktop-market-installer
+    # dshmarket is optional. It is installed only after the user chooses the
+    # market entry; keeping its installer out of the default composition avoids
+    # making first launch depend on market services or network access.
 
     # The host-owned model service publishes typed operations backed by the
     # private per-runtime grant; consumers never receive its token or URL.

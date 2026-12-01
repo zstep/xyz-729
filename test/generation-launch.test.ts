@@ -74,16 +74,12 @@ describe('the launch-process half of the generation model', () => {
     homes.push(home)
     await prepareGenerationsForLaunch(home, silent, 'desktop')
     const manifest = JSON.parse(await readFile(join(home, 'profiles', 'desktop', 'package.json'), 'utf8'))
-    expect(manifest.dsh.profile.bundles).toEqual([
-      '@deepseek-ai/dsh-base',
-      '@deepseek-ai/dsh-web-app',
-      '@deepseek-ai/dsh-experimental-plugin-market-bundle'
-    ])
+    expect(manifest.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
     await expect(lstat(join(home, 'profiles', 'web'))).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(lstat(join(home, 'profiles', 'node_modules'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('adds the missing market bundle to a pre-market desktop manifest once', async () => {
+  it('never adds the optional market bundle while preparing launch generations', async () => {
     const home = await mkdtemp(join(tmpdir(), 'dsh-genlaunch-desktop-'))
     homes.push(home)
     const manifestPath = join(home, 'profiles', 'desktop', 'package.json')
@@ -96,10 +92,8 @@ describe('the launch-process half of the generation model', () => {
     }, null, 2))
     await prepareGenerationsForLaunch(home, silent, 'desktop')
     const bundles = JSON.parse(await readFile(manifestPath, 'utf8')).dsh.profile.bundles
-    expect(bundles).toContain('@deepseek-ai/dsh-experimental-plugin-market-bundle')
-    await prepareGenerationsForLaunch(home, silent, 'desktop')
-    expect(JSON.parse(await readFile(manifestPath, 'utf8')).dsh.profile.bundles
-      .filter((name: string) => name === '@deepseek-ai/dsh-experimental-plugin-market-bundle')).toHaveLength(1)
+    expect(bundles).not.toContain('@deepseek-ai/dsh-experimental-plugin-market-bundle')
+    expect(bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
   })
 
   it('keeps an existing desktop manifest when projecting', async () => {
