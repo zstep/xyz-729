@@ -55,7 +55,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence"
           {
             echo "runId=${GITHUB_RUN_ID} attempt=${GITHUB_RUN_ATTEMPT} job=${GITHUB_JOB}"
-            tail -c 20000 "$RUNNER_TEMP/publish.log" 2>/dev/null || echo 'publish log unavailable'
+            if [ -s "$RUNNER_TEMP/publish.log" ]; then tail -c 20000 "$RUNNER_TEMP/publish.log"; else echo 'publish log unavailable'; fi
           } > "$RUNNER_TEMP/evidence/publish-failure.txt"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

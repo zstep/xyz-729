@@ -386,7 +386,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence"
           {
             echo "runId=${GITHUB_RUN_ID} attempt=${GITHUB_RUN_ATTEMPT} sha=${GITHUB_SHA} job=${GITHUB_JOB}"
-            tail -c 20000 "$RUNNER_TEMP/macos-check.log" 2>/dev/null || echo 'no captured check log (failure occurred before typecheck/tests)'
+            if [ -s "$RUNNER_TEMP/macos-check.log" ]; then tail -c 20000 "$RUNNER_TEMP/macos-check.log"; else echo 'no captured check log (failure occurred before typecheck/tests)'; fi
           } > "$RUNNER_TEMP/evidence/publish-failure.txt"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -749,7 +749,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence"
           {
             echo "runId=${GITHUB_RUN_ID} attempt=${GITHUB_RUN_ATTEMPT} sha=${GITHUB_SHA}"
-            tail -c 20000 "$RUNNER_TEMP/publish.log" 2>/dev/null || echo 'publish log unavailable (failure occurred before the upload step)'
+            if [ -s "$RUNNER_TEMP/publish.log" ]; then tail -c 20000 "$RUNNER_TEMP/publish.log"; else echo 'publish log unavailable (failure occurred before the upload step)'; fi
           } > "$RUNNER_TEMP/evidence/publish-failure.txt"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
