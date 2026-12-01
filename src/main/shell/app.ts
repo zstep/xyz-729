@@ -72,6 +72,7 @@ import { buildWebImportViewModel } from '../web-import-view'
 import { DesktopBackendController } from './backend/backend-controller'
 import { DesktopBootSession, retainDesktopBoot } from './backend/boot-session'
 import { DesktopHostFatalError, DesktopHostProcess } from './backend/host-process'
+import { installDesktopLogFile } from './desktop-log'
 import { continueAfterHostStartup, createHostFailureIntake } from './host-failure-intake'
 import { readDesktopLoginShellEnvironment, resolveDesktopLoginShellConfig } from './backend/login-shell-environment'
 import { attachDesktopStorage } from './desktop-storage-bridge'
@@ -767,6 +768,11 @@ async function main(): Promise<void> {
   registerUpdateHandlers({ locale: () => menuLocale })
   let shortcuts: DesktopShortcutController | undefined
   const dshHome = harnessHome()
+  const startupStartedAt = Date.now()
+  const mark = (stage: string): void => { console.error(`[desktop] ${stage} (+${String(Date.now() - startupStartedAt)}ms)`) }
+  const stopDesktopLog = installDesktopLogFile(join(accountRoot(), 'logs', 'harness.log'))
+  app.once('will-quit', stopDesktopLog)
+  mark('startup requested')
   const safeMode = process.env.DSH_DESKTOP_SAFE_MODE === '1' || shouldStartInSafeMode(process.argv)
   menuLocale = await savedDesktopMenuLocale(dshHome, safeMode, reportedLocale)
   const requestAccountSwitch = createAccountSwitchMenu({
@@ -898,6 +904,7 @@ async function main(): Promise<void> {
     onHidden: refreshWindowsTray
   })
   await showSplash(window, splashPage)
+  mark('splash shown')
   closePengbaoAccountWindow(accountWindow)
   accountWindow = undefined
   mainWindow = window
@@ -1196,6 +1203,7 @@ async function main(): Promise<void> {
     assertDesktopSender(event, ['app'])
     return window
   }, (address, signal) => desktopHost?.resolveDragResource(address, signal) ?? Promise.resolve(null))
+  mark('Host starting')
   const startup = backend.start(async () => {
     const result = await loginShell
     hostEnvironment = result.environment
@@ -1750,6 +1758,7 @@ async function main(): Promise<void> {
   })
   // The controller already queued this failure. Do not enqueue or report it again.
   if (!await continueAfterHostStartup(startup)) return
+  mark('Harness ready')
   hostReady = true
   backendReady = true
   if (hostUrl() === undefined) throw new Error('Desktop Host is unavailable')
@@ -1757,6 +1766,7 @@ async function main(): Promise<void> {
     void mobileBridge.start().catch((error: unknown) => { console.error(error) })
   }
   const opened = await loadDesktopPage(window, `${SCHEME}://app/`)
+  mark(opened ? 'app page opened' : 'app page failed')
   if (!opened) {
     if (!quitting && !stability.blocksNavigation()) stability.processRecovery.start('window')
     return
