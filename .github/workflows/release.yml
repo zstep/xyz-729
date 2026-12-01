@@ -223,10 +223,16 @@ jobs:
       - run: npm run build
       - name: Typecheck shared code on macOS
         if: matrix.arch == 'arm64'
-        run: npm run typecheck
+        run: |
+          npm run typecheck > "$RUNNER_TEMP/macos-check.log" 2>&1 || {
+            code=$?; tail -c 20000 "$RUNNER_TEMP/macos-check.log"; exit $code;
+          }
       - name: Run shared tests on macOS
         if: matrix.arch == 'arm64'
-        run: npx --no-install vitest run --exclude '**/test/docx-template-fidelity*' --exclude '**/test/ppt-personal-templates*' --exclude '**/test/ppt-import-memory*' --exclude '**/test/ppt-personal-template-ui*' --exclude '**/test/ppt-windows-font-layout*'
+        run: |
+          npx --no-install vitest run --exclude '**/test/docx-template-fidelity*' --exclude '**/test/ppt-personal-templates*' --exclude '**/test/ppt-import-memory*' --exclude '**/test/ppt-personal-template-ui*' --exclude '**/test/ppt-windows-font-layout*' > "$RUNNER_TEMP/macos-check.log" 2>&1 || {
+            code=$?; tail -c 20000 "$RUNNER_TEMP/macos-check.log"; exit $code;
+          }
       - name: Verify PPT generation leaves tracked sources clean
         run: git diff --exit-code -- packages/ppt-runtime scripts/ppt
       - name: Validate Apple release secrets
@@ -373,6 +379,23 @@ jobs:
           path: dist/pengbao-ai-mac-${{ matrix.arch }}.dmg
           compression-level: 0
           if-no-files-found: error
+      - name: Record macOS failure evidence
+        if: failure()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          {
+            echo "runId=${GITHUB_RUN_ID} attempt=${GITHUB_RUN_ATTEMPT} sha=${GITHUB_SHA} job=${GITHUB_JOB}"
+            tail -c 20000 "$RUNNER_TEMP/macos-check.log" 2>/dev/null || echo 'no captured check log (failure occurred before typecheck/tests)'
+          } > "$RUNNER_TEMP/evidence/publish-failure.txt"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout --orphan download-publish-error
+          git rm -rf . --quiet
+          cp "$RUNNER_TEMP/evidence/publish-failure.txt" publish-failure.txt
+          git add publish-failure.txt
+          git commit -m "macos failure ${GITHUB_RUN_ID}"
+          git push --force origin download-publish-error
 
   windows-x64:
     name: Windows x64
