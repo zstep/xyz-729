@@ -1,0 +1,2 @@
+runId=46675493946 attempt=1 sha=cc012284f2240fbebbe73f3b9644467c6ed1e865 job=macos
+no captured check log (failure occurred before typecheck/tests)
