@@ -56,6 +56,22 @@ describe('desktop host process', () => {
     await host.stop()
   })
 
+  it('rejects a host that never announces readiness instead of leaving the splash up', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'shell-host-'))
+    temporary.push(directory)
+    const host = new DesktopHostProcess({
+      node: electron,
+      entry: fixture,
+      runtimeDir: directory,
+      projectDir: directory,
+      dshHome: directory,
+      environment: { FIXTURE_MODE: 'hang' },
+      readyTimeoutMs: 1_000
+    })
+    await expect(host.start()).rejects.toThrow('did not become ready within 1s')
+    await host.stop()
+  })
+
   it('rejects a fatal host message', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'shell-host-'))
     temporary.push(directory)

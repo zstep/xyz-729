@@ -53,6 +53,18 @@ export interface DesktopQuitInspection {
 export const QUIT_INSPECTION_DEADLINE_MS = 2_000
 
 const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
+/** A Host that never announces readiness would otherwise leave the splash up forever. */
+export const HOST_READY_TIMEOUT_MS = 180_000
+const HOST_PREPARATION_TIMEOUT_MS = 30_000
+
+function within<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => { reject(new Error(message)) }, milliseconds)
+    timer.unref?.()
+  })
+  return Promise.race([promise, timeout]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
+}
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
 
 export interface DesktopHostReady {
@@ -109,6 +121,8 @@ export interface DesktopHostProcessOptions {
   environment?: NodeJS.ProcessEnv
   primaryRuntime?: string
   packageManager?: { readonly pnpm: string, readonly nodeBin: string }
+  /** Readiness deadline measured from spawn; defaults to HOST_READY_TIMEOUT_MS. */
+  readyTimeoutMs?: number
   /**
    * A memory-only capability handoff for this launch. The returned packet is
    * sent over the child's IPC channel, never through argv or the environment.
@@ -138,6 +152,7 @@ export class DesktopHostProcess {
   private failureReported = false
   private stopping = false
   private shutdownCompleted = false
+  private readyTimer: ReturnType<typeof setTimeout> | undefined
   private privateHandoffListener: ((message: unknown) => void) | undefined
   private nextControlId = 1
   private readonly controlRequests = new Map<number, {
@@ -149,7 +164,13 @@ export class DesktopHostProcess {
 
   async start(): Promise<DesktopHostReady> {
     if (this.child !== undefined) return this.readyPromise
-    const privateHandoff = await this.options.privateHandoff?.()
+    // Model-service discovery runs before spawn; a stuck scan must not keep the
+    // splash up without ever creating a Host that could report a failure.
+    const privateHandoff = await within(
+      Promise.resolve(this.options.privateHandoff?.()),
+      HOST_PREPARATION_TIMEOUT_MS,
+      'dsh desktop host preparation timed out'
+    )
     const primaryRuntime = this.options.primaryRuntime ?? join(this.options.runtimeDir, '..', 'runtime', 'primary-runtime')
     const child = spawn(this.options.node, [
       '--expose-internals',
@@ -169,6 +190,14 @@ export class DesktopHostProcess {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc']
     })
     this.child = child
+    const readyTimeoutMs = this.options.readyTimeoutMs ?? HOST_READY_TIMEOUT_MS
+    this.readyTimer = setTimeout(() => {
+      this.readyTimer = undefined
+      if (this.child !== child || this.stopping) return
+      const suffix = this.stderr.trim() === '' ? '' : `: ${this.stderr.trim().slice(-5_000)}`
+      this.fail(new Error(`dsh desktop host did not become ready within ${String(Math.round(readyTimeoutMs / 1000))}s${suffix}`))
+    }, readyTimeoutMs)
+    this.readyTimer.unref?.()
     const capture = (chunk: string): void => {
       this.stderr = redactHostOutput(this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS)
     }
@@ -235,6 +264,7 @@ export class DesktopHostProcess {
     const child = this.child
     if (child === undefined) return
     this.stopping = true
+    this.clearReadyTimer()
     this.options.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, error => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
@@ -276,7 +306,10 @@ export class DesktopHostProcess {
       return
     }
     if (event.type === 'starting') this.runId = event.runId
-    else if (event.type === 'ready') this.readyResolve({ url: event.url, injections: event.injections })
+    else if (event.type === 'ready') {
+      this.clearReadyTimer()
+      this.readyResolve({ url: event.url, injections: event.injections })
+    }
     else if (event.type === 'platform-session') this.options.onPlatformSession?.(event.session)
     else if (event.type === 'shutdown-complete') {
       if (this.stopping) this.shutdownCompleted = true
@@ -377,7 +410,13 @@ export class DesktopHostProcess {
     }
   }
 
+  private clearReadyTimer(): void {
+    if (this.readyTimer !== undefined) clearTimeout(this.readyTimer)
+    this.readyTimer = undefined
+  }
+
   private fail(error: Error): void {
+    this.clearReadyTimer()
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
     this.options.onPlatformSession?.(null)
     this.readyReject(error)

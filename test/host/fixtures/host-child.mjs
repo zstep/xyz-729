@@ -16,7 +16,15 @@ if (process.env.FIXTURE_MODE === 'fatal') {
   process.exit(1)
 }
 
-if (process.env.FIXTURE_MODE === 'invalid') {
+if (process.env.FIXTURE_MODE === 'hang') {
+  setInterval(() => {}, 1_000)
+  process.on('message', message => {
+    if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'shutdown') {
+      process.send?.({ type: 'shutdown-complete' })
+      process.exit(0)
+    }
+  })
+} else if (process.env.FIXTURE_MODE === 'invalid') {
   process.send?.({ type: 'nope' })
   setTimeout(() => { process.exit(0) }, 1000)
 } else {
