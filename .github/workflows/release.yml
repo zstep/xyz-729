@@ -713,10 +713,29 @@ jobs:
           S3_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.OSS_SECRET_ACCESS_KEY }}
         run: |
+          set -o pipefail
           version="$(node -p 'JSON.parse(require("fs").readFileSync("package.json", "utf8")).version')"
           "$RUNNER_TEMP/oss-env/bin/python" scripts/mirror-to-oss.py \
             --directory release-assets --version "$version" \
-            --build-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --source-sha "$GITHUB_SHA"
+            --build-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --source-sha "$GITHUB_SHA" \
+            2>&1 | tee "$RUNNER_TEMP/publish.log"
+      - name: Record publish failure evidence
+        if: failure()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          {
+            echo "runId=${GITHUB_RUN_ID} attempt=${GITHUB_RUN_ATTEMPT} sha=${GITHUB_SHA}"
+            tail -c 20000 "$RUNNER_TEMP/publish.log" 2>/dev/null || echo 'publish log unavailable (failure occurred before the upload step)'
+          } > "$RUNNER_TEMP/evidence/publish-failure.txt"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout --orphan download-publish-error
+          git rm -rf . --quiet
+          cp "$RUNNER_TEMP/evidence/publish-failure.txt" publish-failure.txt
+          git add publish-failure.txt
+          git commit -m "publish failure ${GITHUB_RUN_ID}"
+          git push --force origin download-publish-error
 
   # Publish the download run outcome to a branch so the result stays readable
   # when the Actions API is unreachable from a maintenance host.
