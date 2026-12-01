@@ -82,6 +82,8 @@ class SourceTests(unittest.TestCase):
     def test_four_part_official_tag_is_accepted(self):
         self.tag = 'v1.2.3.1'
         self.run['head_branch'] = self.tag
+        for artifact in self.artifacts:
+            artifact['workflow_run']['head_branch'] = self.tag
         self.paths = {f'repos/{self.repo}/git/ref/tags/{self.tag}': lambda: {'object': self.ref},
                       f'repos/{self.repo}/actions/runs/42': lambda: self.run,
                       f'repos/{self.repo}/actions/runs/42/attempts/2/jobs?per_page=100&page=1': lambda: {'jobs': self.jobs},
