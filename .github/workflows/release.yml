@@ -220,7 +220,11 @@ jobs:
             .build/ppt-runtime
           key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/dsh-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
           restore-keys: desktop-generated-assets-v1-
+      - name: Record macOS stage (build start)
+        run: echo "stage=build-start" >> "$RUNNER_TEMP/macos-check.log"
       - run: npm run build
+      - name: Record macOS stage (build done)
+        run: echo "stage=build-done" >> "$RUNNER_TEMP/macos-check.log"
       - name: Typecheck shared code on macOS
         if: matrix.arch == 'arm64'
         run: |
@@ -281,11 +285,17 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/verify/verify-target.mjs darwin ${{ matrix.arch }} && npx --no-install electron-builder --mac --${{ matrix.arch }} --publish never --config electron-builder.dev.cjs
+      - name: Record macOS stage (package start)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+        run: echo "stage=package-start" >> "$RUNNER_TEMP/macos-check.log"
       - name: Build unsigned production ${{ matrix.label }} download package
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/verify/verify-target.mjs darwin ${{ matrix.arch }} && npx --no-install electron-builder --mac --${{ matrix.arch }} --publish never --config electron-builder.download.cjs
+      - name: Record macOS stage (package done)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+        run: echo "stage=package-done" >> "$RUNNER_TEMP/macos-check.log"
       - name: Preserve ${{ matrix.label }} update metadata
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'signed' || inputs.mode == 'prerelease'))
         run: mv dist/latest-mac.yml dist/latest-mac-${{ matrix.arch }}.yml
@@ -370,6 +380,9 @@ jobs:
             dist-dev/pengbao-ai-dev-mac-${{ matrix.arch }}.zip.blockmap
           compression-level: 0
           if-no-files-found: error
+      - name: Record macOS stage (upload start)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+        run: echo "stage=upload-start" >> "$RUNNER_TEMP/macos-check.log"
       - name: Upload unsigned production macOS download
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
         uses: actions/upload-artifact@v4
