@@ -46,8 +46,7 @@ describe('Desktop account UI composition', () => {
           catalogUrl: 'https://market.dshdesktop.com/index.json'
         }
       })
-      expect(entries.find((entry) => entry.id === 'dsh-desktop-market-installer')?.name)
-        .toBe('dsh-desktop-market-installer')
+      expect(entries.find((entry) => entry.id === 'dsh-desktop-market-installer')).toBeUndefined()
       expect(entries.find((entry) => entry.id === 'dsh-desktop-office')).toMatchObject({
         name: 'dsh-desktop-office',
         config: {

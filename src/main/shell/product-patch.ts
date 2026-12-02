@@ -48,10 +48,6 @@ const DESKTOP_WORKBENCH_ROW = `    - id: dsh-desktop-workbenches
         catalogUrl: https://market.dshdesktop.com/index.json
 `
 
-const DESKTOP_MARKET_ROW = `    - id: dsh-desktop-market-installer
-      name: dsh-desktop-market-installer
-`
-
 const DESKTOP_OFFICE_ROW = `    - id: dsh-desktop-office
       name: dsh-desktop-office
       config:
@@ -70,7 +66,10 @@ export const DESKTOP_SAFE_PRODUCT_PATCH = DESKTOP_PRODUCT_PATCH_BASE
 
 export function buildDesktopProductPatch(): string {
   const enterprise = hasEnterprisePlugin() ? DESKTOP_ENTERPRISE_ROW : ''
-  return `${DESKTOP_PRODUCT_PATCH_BASE}${enterprise}${DESKTOP_WORKBENCH_ROW}${DESKTOP_MARKET_ROW}${DESKTOP_OFFICE_ROW}${DESKTOP_PPT_ROW}`
+  // The optional dsh-market installer is deliberately not part of the default
+  // composition: it depends on market services and network access, and must
+  // never be able to delay the first launch.
+  return `${DESKTOP_PRODUCT_PATCH_BASE}${enterprise}${DESKTOP_WORKBENCH_ROW}${DESKTOP_OFFICE_ROW}${DESKTOP_PPT_ROW}`
 }
 
 export const DESKTOP_PRODUCT_PATCH = buildDesktopProductPatch()

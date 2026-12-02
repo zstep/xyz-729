@@ -34,6 +34,10 @@ it('installs recommended dshmarket through ordinary Remote RPC generations and p
   async function start() {
     // Exercise the same stopped-Host sweep and projection as the desktop shell.
     await prepareGenerationsForLaunch(home, () => undefined, 'desktop')
+    const productPatch = await writeDesktopProductPatch(home)
+    // This suite exercises the optional market installer explicitly; the
+    // default product composition no longer mounts it.
+    await writeFile(productPatch, `${await readFile(productPatch, 'utf8')}    - id: dsh-desktop-market-installer\n      name: dsh-desktop-market-installer\n`)
     host = new DesktopHostProcess({
       node: electron,
       entry: hostBundle,
@@ -42,7 +46,7 @@ it('installs recommended dshmarket through ordinary Remote RPC generations and p
       dshHome: home,
       profile: 'desktop',
       environment: {
-        DSH_DESKTOP_PATCH_FILE: await writeDesktopProductPatch(home),
+        DSH_DESKTOP_PATCH_FILE: productPatch,
         npm_config_offline: 'true',
         npm_config_update_notifier: 'false',
         npm_config_registry: 'http://127.0.0.1:1',
