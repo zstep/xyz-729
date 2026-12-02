@@ -92,8 +92,18 @@ export async function repairDesktopImagegenSource(dshHome: string, profile: stri
     // explicitly disabled the built-in image plugin.
     const disabled = await readEffectiveDisabledHostPlugins(dshHome)
     if (disabled.includes('dsh-desktop-imagegen')) return
-    const separator = source.length === 0 || source.endsWith('\n') ? '' : '\n'
-    next = `${source}${separator}- id: imagegen\n  name: ${current}\n`
+    if (source.trim() === '') {
+      next = `- id: imagegen\n  name: ${current}\n`
+    } else {
+      // Append as a YAML node. Concatenating text after the template's `[]`
+      // produces two documents ("[]" then "- id: …"), which Harness rejects as
+      // an unreadable patch before the Host can even start.
+      const document = parseDocument(source, { logLevel: 'silent' })
+      if (document.errors.length > 0 || !isSeq(document.contents)) return
+      document.contents.flow = false
+      document.add({ id: 'imagegen', name: current })
+      next = `${String(document).trimEnd()}\n`
+    }
   }
   if (next === source) return
   const temporary = `${path}.${randomUUID()}.tmp`

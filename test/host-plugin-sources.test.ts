@@ -137,6 +137,21 @@ describe('Desktop host plugin sources', () => {
     expect(output).toContain('name: keep-me')
   })
 
+  it('appends the image row after the empty-list template without corrupting it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-imagegen-source-'))
+    directories.push(root)
+    const patchPath = join(root, 'profiles', 'desktop', 'cordis.patch.yml')
+    await mkdir(join(root, 'profiles', 'desktop'), { recursive: true })
+    await writeFile(patchPath, '# Your patch layer for this dsh profile:\n# a top-level YAML array of patch entries.\n[]\n')
+    const current = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('dsh-desktop-imagegen')).href
+    await repairDesktopImagegenSource(root, 'desktop', join(process.cwd(), 'package.json'))
+    const output = await readFile(patchPath, 'utf8')
+    expect(output).toContain('# Your patch layer for this dsh profile:')
+    const rows = parse(output, { logLevel: 'silent' }) as { id?: string; name?: string }[]
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: 'imagegen', name: current })
+  })
+
   it('restores the built-in image row when the profile lost it', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-imagegen-source-'))
     directories.push(root)
