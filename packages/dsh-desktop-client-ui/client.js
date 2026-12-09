@@ -260,14 +260,22 @@ window.__ModuleLoader__.load({
       }, [session.sessionId, inputActions])
       return null
     }
-    function PublishHtmlAction({ absolutePath }) {
+    function publishWorkspaceHtml(remote, sessionId, path) {
+      return window.dshDesktop.publishHtmlWorkspace(path, async (target, baseFile) => {
+        const result = await remote.workspaceFiles.readBytes(sessionId, target, baseFile ? { baseFile, confineToBase: true } : {})
+        if (!result.ok || !result.value.eof || result.value.offset !== 0) throw new Error('Could not read the workspace file')
+        return { absolutePath: result.value.absolutePath, data: new Uint8Array(result.value.data) }
+      })
+    }
+
+    function PublishHtmlAction({ absolutePath, publish }) {
       const [busy, setBusy] = React.useState(false)
       const [url, setUrl] = React.useState('')
       const [error, setError] = React.useState('')
       const zh = document.documentElement.lang?.toLowerCase().startsWith('zh')
       const label = zh ? '分享' : 'Share'
       const done = zh ? '已复制链接' : 'Link copied'
-      if (!absolutePath || !/\.html?$/i.test(absolutePath) || typeof window.dshDesktop?.publishHtmlFile !== 'function') return null
+      if (!absolutePath || !/\.html?$/i.test(absolutePath) || typeof window.dshDesktop?.publishHtmlWorkspace !== 'function' || !publish) return null
       return React.createElement(React.Fragment, null,
         React.createElement('button', {
           type: 'button',
@@ -277,7 +285,7 @@ window.__ModuleLoader__.load({
           disabled: busy,
           onClick: () => {
             setBusy(true); setError('')
-            void window.dshDesktop.publishHtmlFile(absolutePath).then(result => {
+            void publish(absolutePath).then(result => {
               setUrl(result.url)
               return navigator.clipboard?.writeText(result.url)
             }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason))).finally(() => setBusy(false))
@@ -296,66 +304,6 @@ window.__ModuleLoader__.load({
       '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
       '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm'
     }
-    const SHARE_ASSET_REF = /(?:src|href)=["']([^"']+)["']|url\(["']?([^"')]+)["']?\)/gi
-    const SHARE_DATA_URL = /^data:/i
-    const SHARE_REMOTE_URL = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i
-
-    function shareDirname(path) {
-      const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
-      return index < 0 ? '' : path.slice(0, index)
-    }
-
-    function shareJoin(dir, relative) {
-      const parts = (dir ? dir.split(/[\\/]/) : []).concat(relative.split('/'))
-      const result = []
-      for (const part of parts) {
-        if (!part || part === '.') continue
-        if (part === '..') { if (result.length === 0) return undefined; result.pop(); continue }
-        result.push(part)
-      }
-      return result.join('/')
-    }
-
-    function shareBase64(bytes) {
-      let binary = ''
-      const chunk = 0x8000
-      for (let index = 0; index < bytes.length; index += chunk) {
-        binary += String.fromCharCode(...bytes.subarray(index, index + chunk))
-      }
-      return btoa(binary)
-    }
-
-    // The main process uploads these files through the account API and rewrites
-    // the page to reference them, so the public link carries every dependency.
-    async function collectWorkspaceHtmlAssets(remote, sessionId, htmlPath, html) {
-      const refs = []
-      for (const match of html.matchAll(SHARE_ASSET_REF)) {
-        const value = match[1] ?? match[2]
-        if (value) refs.push(value)
-      }
-      const assets = []
-      let total = 0
-      for (const value of new Set(refs)) {
-        if (!value || SHARE_DATA_URL.test(value) || SHARE_REMOTE_URL.test(value) || value.startsWith('#') || value.startsWith('/')) continue
-        const clean = value.split(/[?#]/, 1)[0]
-        const extension = clean.slice(clean.lastIndexOf('.')).toLowerCase()
-        const type = SHARE_MEDIA_TYPES[extension]
-        if (!clean || !type) continue
-        const root = shareDirname(htmlPath)
-        const target = shareJoin(root, clean)
-        if (!target || (root && target !== root && !target.startsWith(`${root}/`))) continue
-        let result
-        try { result = await remote.workspaceFiles.readBytes(sessionId, target, {}) } catch { result = undefined }
-        if (!result?.ok) throw new Error(`Published HTML asset is missing or unreadable: ${clean}`)
-        const bytes = new Uint8Array(result.value.data)
-        if (!bytes.byteLength || bytes.byteLength > 25 * 1024 * 1024) throw new Error(`Published HTML asset is missing or unreadable: ${clean}`)
-        total += bytes.byteLength
-        if (total > 100 * 1024 * 1024 || assets.length === 64) throw new Error('Published HTML has too many or too large assets')
-        assets.push({ ref: value, name: clean.split(/[\\/]/).pop() || 'asset', contentType: type, data: shareBase64(bytes) })
-      }
-      return assets
-    }
-
     function installShareFileMenu(ctx) {
       if (typeof ctx.inject !== 'function') return
       ctx.inject(['contextMenus', 'remote', 'remote.workspaceFiles'], child => {
@@ -365,17 +313,13 @@ window.__ModuleLoader__.load({
           resolve: target => {
             const { sessionId, path } = target ?? {}
             if (typeof path !== 'string' || !/\.html?$/i.test(path)) return []
-            if (typeof window.dshDesktop?.publishHtmlText !== 'function') return []
+            if (typeof window.dshDesktop?.publishHtmlWorkspace !== 'function' || typeof sessionId !== 'string') return []
             return [{
               id: 'shareHtml',
               label: zh() ? '分享为公开链接' : 'Share as public link',
               failureLabel: zh() ? '分享失败' : 'Sharing failed',
               run: async () => {
-                const result = await child.remote.workspaceFiles.readBytes(sessionId, path, {})
-                if (!result.ok) throw new Error('Could not read the HTML file')
-                const html = new TextDecoder().decode(new Uint8Array(result.value.data))
-                const assets = await collectWorkspaceHtmlAssets(child.remote, sessionId, path, html)
-                const published = await window.dshDesktop.publishHtmlText(html, assets)
+                const published = await publishWorkspaceHtml(child.remote, sessionId, path)
                 await navigator.clipboard?.writeText(published.url)
                 child.contextMenus.notify(zh() ? '公开链接已复制' : 'Public link copied', true)
               }
@@ -401,7 +345,7 @@ window.__ModuleLoader__.load({
       if (typeof bridge?.openRepairAgent === 'function' || typeof bridge?.openMobilePairing === 'function') ctx.slots.inject('sidebar.settings.action', () => ctx.slots.register({ name: 'sidebar.settings.action', id: 'desktop-utilities', locale: REPAIR_NS, inject: () => ({ t: ctx.locale.bind(REPAIR_NS) }) }, DesktopUtilityActions))
     }
 
-    const inject = ['locale', 'slots', 'remote.session', 'sessions', 'uiWorkspace']
+    const inject = ['locale', 'slots', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace']
     function apply(ctx) {
 applyRepair(ctx)
       ctx.effect(() => ctx.locale.register(ACTIONS_NS, actionMessages))
@@ -509,7 +453,9 @@ applyRepair(ctx)
         ctx.slots.register({
           name: 'sidebar.right.tab.document.actions',
           id: 'desktop-publish-html-preview',
-          inject: () => ({})
+          inject: sessionId => ({
+            publish: (path) => publishWorkspaceHtml(ctx.remote, sessionId, path)
+          })
         }, PublishHtmlActionSlot)
       )
       ctx.slots.inject('sidebar.right.tab.document.unpreviewable', () =>

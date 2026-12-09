@@ -1,0 +1,93 @@
+diff --git a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js
+@@ -448,6 +448,19 @@
+ 			const window = options.range === void 0 ? void 0 : this.resolveWindow(options.range, path);
+ 			const resolved = options.baseFile === void 0 ? path : await this.relativePath(workspaceFileScope, options.baseFile, path, signal);
+ 			const { target, info } = await this.locateFile(workspaceFileScope, resolved, signal);
++			if (options.confineToBase === true) {
++				if (options.baseFile === void 0) throw new RemoteError("gateway/bad-request", "baseFile is required for a confined read", {});
++				const { target: base } = await this.locateFile(workspaceFileScope, options.baseFile, signal);
++				const basePath = this.ctx.fs.processPath(base);
++				const windows = !basePath.startsWith("/") || basePath.startsWith("//");
++				const paths = windows ? win32 : posix;
++				const root = paths.dirname(basePath);
++				// Canonical paths preserve actual spelling on case-sensitive Windows directories.
++				const candidate = windows ? this.ctx.fs.processPath(target).replaceAll("/", "\\") : this.ctx.fs.processPath(target);
++				const directory = windows ? root.replaceAll("/", "\\") : root;
++				const prefix = directory.endsWith(paths.sep) ? directory : directory + paths.sep;
++				if (!candidate.startsWith(prefix) || candidate === prefix) throw new RemoteError("workspace-file/outside-workspace", "dependency is outside the base file directory", {});
++			}
+ 			if (window !== void 0) {
+ 				const { offset, length } = window;
+ 				const data = await this.ctx.fs.readByteRange(target, window, signal);
+diff --git a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.host.js b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.host.js
+--- a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.host.js
++++ b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.host.js
+@@ -64,6 +64,7 @@
+   'length': z.number().readonly().optional().describe('Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`.'),
+ }).readonly().optional().describe('Byte window; omit to read the complete file under the configured `maxFileBytes` cap.'),
+   'baseFile': z.string().readonly().optional().describe('Base file, absolute or workspace-relative; resolve the relative target from its directory.'),
++  'confineToBase': z.boolean().optional(),
+ }))
+ let _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_result$schema$value
+ const _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_result$schema = () => (_deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_result$schema$value ??= z.object({
+@@ -148,6 +149,7 @@
+   'length': z.number().readonly().optional().describe('Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`.'),
+ }).readonly().optional().describe('Byte window; omit to read the complete file under the configured `maxFileBytes` cap.'),
+   'baseFile': z.string().readonly().optional().describe('Base file, absolute or workspace-relative; resolve the relative target from its directory.'),
++  'confineToBase': z.boolean().optional(),
+ }))
+ let _deepseek_ai_dsh_api_workspace_files_workspaceFiles_stat_parameter_0_strict$schema$value
+ const _deepseek_ai_dsh_api_workspace_files_workspaceFiles_stat_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_workspace_files_workspaceFiles_stat_parameter_0_strict$schema$value ??= z.string())
+@@ -380,13 +382,13 @@
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-workspace-files/types#WorkspaceByteReadOptions',
+             create: _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_parameter_2$schema,
+-            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":true,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."}},"required":[],"additionalProperties":true},
++            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":true,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."},"confineToBase":{"type":"boolean"}},"required":[],"additionalProperties":true},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-workspace-files/types#WorkspaceByteReadOptions',
+             create: _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_parameter_2_strict$schema,
+-            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":false,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."}},"required":[],"additionalProperties":false},
++            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":false,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."},"confineToBase":{"type":"boolean"}},"required":[],"additionalProperties":false},
+           },
+         },
+       ],
+diff --git a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.remote-client.js b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.remote-client.js
+--- a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.remote-client.js
++++ b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.remote-client.js
+@@ -64,6 +64,7 @@
+   'length': z.number().readonly().optional().describe('Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`.'),
+ }).readonly().optional().describe('Byte window; omit to read the complete file under the configured `maxFileBytes` cap.'),
+   'baseFile': z.string().readonly().optional().describe('Base file, absolute or workspace-relative; resolve the relative target from its directory.'),
++  'confineToBase': z.boolean().optional(),
+ }))
+ let _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_result$schema$value
+ const _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_result$schema = () => (_deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_result$schema$value ??= z.object({
+@@ -148,6 +149,7 @@
+   'length': z.number().readonly().optional().describe('Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`.'),
+ }).readonly().optional().describe('Byte window; omit to read the complete file under the configured `maxFileBytes` cap.'),
+   'baseFile': z.string().readonly().optional().describe('Base file, absolute or workspace-relative; resolve the relative target from its directory.'),
++  'confineToBase': z.boolean().optional(),
+ }))
+ let _deepseek_ai_dsh_api_workspace_files_workspaceFiles_stat_parameter_0_strict$schema$value
+ const _deepseek_ai_dsh_api_workspace_files_workspaceFiles_stat_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_workspace_files_workspaceFiles_stat_parameter_0_strict$schema$value ??= z.string())
+@@ -380,13 +382,13 @@
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-workspace-files/types#WorkspaceByteReadOptions',
+             create: _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_parameter_2$schema,
+-            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":true,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."}},"required":[],"additionalProperties":true},
++            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":true,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."},"confineToBase":{"type":"boolean"}},"required":[],"additionalProperties":true},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-workspace-files/types#WorkspaceByteReadOptions',
+             create: _deepseek_ai_dsh_api_workspace_files_workspaceFiles_readBytes_parameter_2_strict$schema,
+-            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":false,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."}},"required":[],"additionalProperties":false},
++            jsonSchema: {"type":"object","properties":{"range":{"type":"object","properties":{"offset":{"type":"number","description":"First byte of the window. Defaults to 0."},"length":{"type":"number","description":"Largest number of bytes in the window. Defaults to, and may not exceed, the configured `maxBytes`."}},"required":[],"additionalProperties":false,"description":"Byte window; omit to read the complete file under the configured `maxFileBytes` cap."},"baseFile":{"type":"string","description":"Base file, absolute or workspace-relative; resolve the relative target from its directory."},"confineToBase":{"type":"boolean"}},"required":[],"additionalProperties":false},
+           },
+         },
+       ],

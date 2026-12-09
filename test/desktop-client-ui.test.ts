@@ -88,7 +88,7 @@ describe('DSH Desktop client slot occupants', () => {
     }
     plugin.apply({ slots, locale: { register: () => () => undefined, bind: () => (key: string) => key }, effect: (setup: () => (() => void) | undefined) => { disposeStyle = setup() } })
 
-    expect(plugin.inject).toEqual(['locale', 'slots', 'remote.session', 'sessions', 'uiWorkspace'])
+    expect(plugin.inject).toEqual(['locale', 'slots', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace'])
     expect(registrations.map(({ config }) => config.name)).toEqual([
       'conversation.input.dock',
       'sidebar.settings.action',
@@ -130,5 +130,49 @@ describe('DSH Desktop client slot occupants', () => {
     const hero = (heroMark.type as (props: { size: number }) => { type: unknown; props: Record<string, unknown> })({ size: 48 })
     expect(hero.type).toBe('img')
     expect(hero.props.width).toBe(48)
+  })
+
+  it('shares through the same session-scoped reader from the toolbar and file menu', async () => {
+    const source = await readFile(path.join(projectRoot, 'packages/dsh-desktop-client-ui/client.js'), 'utf8')
+    let factory: any, menu: any, toolbar: any
+    const published: unknown[] = []
+    const clipboard = vi.fn(async () => {})
+    vm.runInNewContext(source, {
+      document: { documentElement: { lang: 'en' } },
+      navigator: { clipboard: { writeText: clipboard } },
+      window: {
+        __ModuleLoader__: { load: (definition: any) => { factory = definition.factory } },
+        dshDesktop: { publishHtmlWorkspace: async (file: string, read: (path: string, base?: string) => Promise<unknown>) => {
+          published.push([file, await read(file), await read('assets/hero.webp', '/workspace/page.html')])
+          return { url: 'https://example.invalid/p/share' }
+        } }
+      }
+    })
+    const readBytes = vi.fn(async (_session, file, options) => ({ ok: true, value: {
+      absolutePath: options.baseFile ? `/workspace/${file}` : '/workspace/page.html',
+      data: [1, 2, 3], offset: 0, eof: true
+    } }))
+    const React = { Fragment: Symbol(), useState: (v: unknown) => [v, vi.fn()], createElement: (type: any, props: any, ...children: any[]) => ({ type, props, children }) }
+    const plugin = factory((id: string) => id === 'react' ? React : {})
+    const remote = { workspaceFiles: { readBytes } }
+    const ctx = {
+      remote, locale: { register: () => {}, bind: () => (key: string) => key }, effect: () => {},
+      slots: { inject: (_: string, register: () => unknown) => register(), register: (config: any, component: any) => {
+        if (config.id === 'desktop-publish-html-preview') toolbar = { config, component }
+      } },
+      inject: (_: string[], use: (child: any) => void) => use({ remote, effect: (fn: () => void) => fn(),
+        contextMenus: { register: (value: any) => { menu = value }, notify: () => {} } })
+    }
+    plugin.apply(ctx)
+    const toolbarAction = toolbar.component({ absolutePath: '/workspace/page.html', ...toolbar.config.inject('session-one') })
+    toolbarAction.type(toolbarAction.props).children[0].props.onClick()
+    await menu.resolve({ sessionId: 'session-one', path: '/workspace/page.html' })[0].run()
+    await vi.waitFor(() => expect(clipboard).toHaveBeenCalledTimes(2))
+    expect(published).toHaveLength(2)
+    expect(published[0]).toEqual(published[1])
+    expect(readBytes.mock.calls.filter(([, file]) => file === 'assets/hero.webp')).toEqual([
+      ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html', confineToBase: true }],
+      ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html', confineToBase: true }]
+    ])
   })
 })

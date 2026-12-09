@@ -25,8 +25,9 @@ export default defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin(), packagedImportsPlugin(dependencies, true)],
+    plugins: [externalizeDepsPlugin({ exclude: ['parse5', 'css-tree'] }), packagedImportsPlugin(dependencies, true)],
     build: {
+      externalizeDeps: false,
       rollupOptions: {
         input: {
 app: resolve('src/preload/app.ts'),
