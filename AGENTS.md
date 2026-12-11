@@ -103,12 +103,16 @@ DSH Desktop 是 Electron 宿主，复用 Harness runtime 和 Web UI。保持这�
 
 ```bash
 npm ci                     # 需要安装依赖时；必须检查 postinstall 是否完整成功
-npm test -- test/<name>.test.ts   # 按实际文件选择相关回归
+npx vitest run test/<name>.test.ts   # 迭代：定向文件，不触发 pretest
+npm run test:fast          # 影响面不确定时：并行套件，跳过串行原生套件
+npm run test:full          # Windows 交付前：parallel + serial 两段全量
 npm run typecheck
 npm run build
-npm test                   # 代码变更提交前的完整回归
+npm test                   # macOS 的完整回归；Windows 上不得用 CI=true 包住整套
 git diff --check
 ```
+
+- 测试分层、命令选择、Windows 本地性能约束见 [测试规范](docs/testing.md)。不得在本地设置 `CI=true` 跑整套（会关闭文件并行），也不得用整套回归替代定向迭代；`npm test -- test/<name>.test.ts` 仍可用于需要 `pretest` 准备的场景。
 
 - 纯文档修改只需检查差异、链接和命令真实性；不要求启动应用或重装依赖。
 - 功能开发把相关单元测试纳入同一次改动，不能只改实现。先定位覆盖该模块、输入输出、状态转换或失败路径的测试文件；新行为补能捕获偏差的用例，契约变化则更新对应断言。测试文件的增删改与实现一并评审：断言改动要说明旧契约、新契约，以及失败时会抓住什么。与本次功能无关的测试整理不混入。交付说明列出变动的测试文件和实际运行结果。

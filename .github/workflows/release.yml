@@ -410,10 +410,79 @@ jobs:
           git commit -m "macos failure ${GITHUB_RUN_ID}"
           git push --force origin download-publish-error
 
-  windows-x64:
-    name: Windows x64
+  windows-tests:
+    name: Windows tests (${{ matrix.phase }})
     needs: validate-dispatch
     if: >-
+      inputs.mode != 'publish' && (github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' &&
+        inputs.mode != 'resign' &&
+        (inputs.target == 'windows' ||
+          (inputs.checks == 'extended' && inputs.target == 'all'))))
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        phase:
+          - windows-parallel
+          - windows-serial
+    steps:
+      - name: Preserve shared asset fingerprints during checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Configure native download caches before dependency installation
+        shell: bash
+        run: |
+          # Electron 43 install.js reads the lowercase setting; builder uses uppercase.
+          echo "electron_config_cache=$RUNNER_TEMP/electron-cache" >> "$GITHUB_ENV"
+          echo "ELECTRON_CACHE=$RUNNER_TEMP/electron-cache" >> "$GITHUB_ENV"
+          echo "ELECTRON_BUILDER_CACHE=$RUNNER_TEMP/electron-builder-cache" >> "$GITHUB_ENV"
+      - name: Cache Office runtime downloads and packaging tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/office-downloads
+            ${{ env.ELECTRON_CACHE }}
+            ${{ env.ELECTRON_BUILDER_CACHE }}
+          key: windows-packaging-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/office-runtime/**', 'package-lock.json') }}
+          restore-keys: |
+            windows-packaging-v1-
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Cache generated Office and PPT assets
+        uses: actions/cache@v4
+        with:
+          enableCrossOsArchive: true
+          path: |
+            .build/office-template-cache
+            .build/ppt-runtime
+          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/dsh-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
+          restore-keys: |
+            desktop-generated-assets-v1-
+      - run: npm run build
+      # The full Windows suite runs as one job per phase so that the parallel
+      # and serial passes overlap instead of queueing behind each other.
+      # The serial phase needs a longer timeout because it launches real
+      # Electron and Harness child processes one file at a time.
+      - name: Run Windows test phase
+        run: npx --no-install vitest run --mode ${{ matrix.phase }} --reporter=verbose
+
+  windows-x64:
+    name: Windows x64
+    needs: [validate-dispatch, windows-tests]
+    # Keep this job's required check meaningful: a failed test phase must fail
+    # "Windows x64" instead of letting the job disappear as skipped.
+    if: >-
+      always() && !cancelled() &&
+      needs.validate-dispatch.result == 'success' &&
       inputs.mode != 'publish' && (startsWith(github.ref, 'refs/tags/v') ||
       github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' &&
@@ -421,6 +490,9 @@ jobs:
         (inputs.target == 'all' || inputs.target == 'windows')))
     runs-on: windows-2022
     steps:
+      - name: Fail when a Windows test phase failed
+        if: needs.windows-tests.result == 'failure'
+        run: exit 1
       - name: Preserve shared asset fingerprints during checkout
         shell: bash
         run: git config --global core.autocrlf false
@@ -483,14 +555,6 @@ jobs:
       - name: Run focused Windows regressions
         if: inputs.checks != 'extended' && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.target == 'windows')
         run: npx --no-install vitest run --config vitest.windows.config.ts
-        timeout-minutes: 15
-      - name: Run complete Windows test suite
-        if: inputs.checks == 'extended' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.target == 'windows')
-        run: |
-          npx --no-install vitest run --mode windows-parallel --reporter=verbose
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx --no-install vitest run --mode windows-serial --reporter=verbose
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         timeout-minutes: 15
       - name: Verify PPT generation leaves tracked sources clean
         run: git diff --exit-code -- packages/ppt-runtime scripts/ppt
