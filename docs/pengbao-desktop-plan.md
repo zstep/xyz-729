@@ -181,6 +181,13 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 本地包锁文件与 manifest 的依赖、peer 及 link 元数据一致。dsh／app-boot／settings 三份权威补丁均通过 Git 与 patch-package 语法、临时副本重放及 JS 语法检查；app-boot 使用匹配锁文件 SHA-512 的原始缓存包，另两份使用安装副本反向还原并核对已有原始 blob；settings 声明文件缺少原始 blob，未取得该文件的独立 pristine 证明。本次未执行全新 npm ci／完整 postinstall，不能将局部补丁重放等同于全新安装验收。
 - 未读取真实供应商密钥、改线上配置、部署后端、自动收费测试、关闭用户应用或清除数据；未构建新安装包、提交推送、签名、公证或发布。现有安装包不会自动获得这些源码变更。
 
+### 2026-12-11 上游同步与鹏宝移植待验收
+
+- `main` 已快进到 `dataelement/dsh-desktop` 的 `624eaddd` 并推送至 fork，不引入鹏宝本地改动。`prod` 试合并基于远端 `822baefc`，保留在独立工作树 `sync/prod-upstream-20261211`；首次试合并有 58 个冲突，尚未提交或推送到 `prod`。
+- 本机尚未提交的启动恢复改动：`model-service-discovery.ts` 为无效 YAML 记录所在文件、行列与解析错误码，不输出源配置；`shell/app.ts` 和 `shell/host-failure-intake.ts` 在启动配置修复后复用启动准备、跟踪替换的 Host 引导数据，并仅在当前 Host 就绪时恢复初次窗口流程。两份新增回归覆盖损坏 patch 备份、引导替换和修复未就绪时不误入工作区。定向运行尚未开始执行用例：本机缺少 `@deepseek-ai/dsh-official-bundles`，另一测试文件在注册时遇到 Vitest suite 初始化错误。未将这些改动带入上游合并。
+- `prod` 的 Harness 锁定于 `0.2.2-rc.1`，上游改为 `0.2.3-alpha.3`。需先按新版本重做鹏宝私有模型凭据交接及补丁回放：上游补丁不提供 `registerPrivateModelCredential`，原 Host 在找不到它时会明确失败。不得将旧版补丁混进新锁文件，也不以环境变量或明文配置替代私有 IPC。
+- 上游移除了原内置生图，鹏宝分支仍使用它提供生图、编辑和预览。移植需同时核对该插件、账号隔离、产品身份与更新源、Host 认证和普通／安全模式的 Profile 解析；不能整侧覆盖冲突。提交 `prod` 合并前，在独立环境验证锁文件与完整 postinstall、模型交接、定向与完整回归、实际 Windows 工作区启动和受影响的打包门禁。
+
 ## 实施顺序
 
 ### 1. 固定协议与产品配置

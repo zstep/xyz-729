@@ -772,7 +772,7 @@ async function main(): Promise<void> {
   const mark = (stage: string): void => { console.error(`[desktop] ${stage} (+${String(Date.now() - startupStartedAt)}ms)`) }
   const stopDesktopLog = installDesktopLogFile(join(accountRoot(), 'logs', 'harness.log'))
   app.once('will-quit', stopDesktopLog)
-  mark('startup requested')
+  mark(`startup requested version=${desktopVersion(app.getVersion())}`)
   const safeMode = process.env.DSH_DESKTOP_SAFE_MODE === '1' || shouldStartInSafeMode(process.argv)
   menuLocale = await savedDesktopMenuLocale(dshHome, safeMode, reportedLocale)
   const requestAccountSwitch = createAccountSwitchMenu({
@@ -1110,7 +1110,10 @@ async function main(): Promise<void> {
         }),
         restartHost: async () => {
           try {
-            await currentBackend.start(async () => {})
+            mark('Host retry after configuration recovery')
+            const retry = currentBackend.start(prepareHostLaunch)
+            bootSession.track(retry)
+            await retry
           } catch (error: unknown) {
             // The failed retry publishes its own error. Do not enqueue it here.
             console.error(error)
@@ -1203,8 +1206,7 @@ async function main(): Promise<void> {
     assertDesktopSender(event, ['app'])
     return window
   }, (address, signal) => desktopHost?.resolveDragResource(address, signal) ?? Promise.resolve(null))
-  mark('Host starting')
-  const startup = backend.start(async () => {
+  async function prepareHostLaunch(): Promise<void> {
     const result = await loginShell
     hostEnvironment = result.environment
     if (result.failures.length > 0) {
@@ -1230,7 +1232,9 @@ async function main(): Promise<void> {
     } catch (error) {
       console.info(`[desktop] plugin discovery initialization deferred: ${error instanceof Error ? error.message : String(error)}`)
     }
-  })
+  }
+  mark('Host starting')
+  const startup = backend.start(prepareHostLaunch)
   bootSession.track(startup)
   stopAccountBackend = () => backend.close()
   flushAccountStorage = () => { desktopStorage.flushSync() }
@@ -1524,7 +1528,9 @@ async function main(): Promise<void> {
       stop: () => backend.stop(),
       start: async () => {
         try {
-          await backend.start(async () => {})
+          const restarted = backend.start(prepareHostLaunch)
+          bootSession.track(restarted)
+          await restarted
         } catch (error: unknown) {
           console.error(error)
           throw error
@@ -1756,8 +1762,12 @@ async function main(): Promise<void> {
       () => deactivateAccount()
     ]).finally(() => { app.quit() })
   })
-  // The controller already queued this failure. Do not enqueue or report it again.
-  if (!await continueAfterHostStartup(startup)) return
+  // A configuration repair may replace the failed first attempt. Continue the
+  // window setup only once the queued recovery leaves a ready current Host.
+  if (!await continueAfterHostStartup(startup, {
+    whenIdle: () => hostFailures.whenIdle(),
+    isReady: () => !quitting && !window.isDestroyed() && backend.state.phase === 'ready'
+  })) return
   mark('Harness ready')
   hostReady = true
   backendReady = true

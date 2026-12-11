@@ -1,8 +1,89 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { inspectConfigText } from '../../src/main/recovery/startup-config-recovery'
+import { recoverStartupConfiguration } from '../../src/main/startup-config-recovery'
 import { DesktopBackendController, type DesktopBackendHost } from '../../src/main/shell/backend/backend-controller'
+import { DesktopBootSession, retainDesktopBoot } from '../../src/main/shell/backend/boot-session'
+import { handleDesktopHostFailure } from '../../src/main/shell/stability-session'
 import { continueAfterHostStartup, createHostFailureIntake } from '../../src/main/shell/host-failure-intake'
 
+const homes: string[] = []
+afterEach(async () => { await Promise.all(homes.splice(0).map(home => rm(home, { recursive: true, force: true }))) })
+
 describe('host failure intake', () => {
+  it('resumes initial startup and replaces boot data after backing up and repairing a corrupt desktop patch', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-first-boot-repair-'))
+    homes.push(home)
+    const directory = join(home, 'profiles', 'desktop')
+    const path = join(directory, 'cordis.patch.yml')
+    const broken = '# retained evidence\n[]\n- id: imagegen\n  name: fixture-imagegen\n'
+    await mkdir(directory, { recursive: true })
+    await writeFile(path, broken)
+    const boot = new DesktopBootSession()
+    const prepare = vi.fn(async () => {
+      if (inspectConfigText(path, await readFile(path, 'utf8')).length > 0) {
+        throw new Error('Invalid model service patch')
+      }
+    })
+    const createHost = vi.fn(() => ({
+      start: async () => {
+        boot.publish(boot.capture(), { url: 'http://127.0.0.1:9/', injections: ['replacement'], cookie: 'fixture-cookie' })
+      },
+      stop: async () => undefined
+    }))
+    const manualDialog = vi.fn(async () => ({ response: 0 }))
+    const reportFatal = vi.fn(async () => undefined)
+    let controller: DesktopBackendController<DesktopBackendHost>
+    const intake = createHostFailureIntake({
+      quitting: () => false,
+      handle: failure => handleDesktopHostFailure(failure, {
+        quitting: () => false,
+        safeMode: false,
+        recoverConfiguration: () => recoverStartupConfiguration({
+          dshHome: home, profile: 'desktop', environment: {}, chinese: false,
+          stop: () => controller.stop(), show: manualDialog,
+          selectFile: vi.fn(), reveal: vi.fn(), note: vi.fn()
+        }),
+        restartHost: async () => {
+          const retry = controller.start(prepare)
+          boot.track(retry)
+          await retry
+        },
+        presentPluginRecovery: async () => false,
+        reportFatal
+      }),
+      degrade: async (_failure, recoveryError) => { throw recoveryError }
+    })
+    controller = new DesktopBackendController(createHost, state => {
+      retainDesktopBoot(boot, state.phase)
+      if (state.phase === 'error') intake.enqueue(state.failure)
+    })
+    const startup = controller.start(prepare)
+    boot.track(startup)
+    expect(await continueAfterHostStartup(startup, {
+      whenIdle: () => intake.whenIdle(), isReady: () => controller.state.phase === 'ready'
+    })).toBe(true)
+    expect(prepare).toHaveBeenCalledTimes(2)
+    expect(createHost).toHaveBeenCalledOnce()
+    expect(manualDialog).not.toHaveBeenCalled()
+    expect(reportFatal).not.toHaveBeenCalled()
+    expect(await readFile(path, 'utf8')).toBe('[]\n')
+    const backup = (await readdir(directory)).find(name => name.endsWith('.bak'))
+    if (backup === undefined) throw new Error('Missing configuration backup')
+    expect(await readFile(join(directory, backup), 'utf8')).toBe(broken)
+    await expect(boot.readBoot()).resolves.toEqual({ injections: ['replacement'], streamBaseUrl: 'http://127.0.0.1:9' })
+    await controller.close()
+  })
+
+  it('does not resume initial startup when queued recovery leaves the backend unavailable', async () => {
+    const failed = Promise.reject(new Error('unrepaired startup'))
+    const whenIdle = vi.fn(async () => undefined)
+    expect(await continueAfterHostStartup(failed, { whenIdle, isReady: () => false })).toBe(false)
+    expect(whenIdle).toHaveBeenCalledOnce()
+  })
+
   it('presents one published startup failure and does not continue normal startup', async () => {
     const failure = new Error('host failed')
     const presented: unknown[] = []
