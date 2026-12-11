@@ -193,6 +193,14 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 合并后补强：插件管理器 alpha 补丁重新挂入 immutable replacement（不先删除即可替换 generation）；app-boot 补丁恢复安装自有默认行的可编辑语义（Studio/模型连接设置可被 Profile 覆盖）；启动封面中文名改用“鹏宝 AI”；真实 Host 身份测试改用父进程凭据；产品边界用例按鹏宝网站更新与可选 CUA 包适配。
 - 验证：隔离工作树完整 `npm ci`（postinstall 补丁全量重放）通过；锁定的 Windows Electron 44.7.0 下类型检查、Host 进程鉴权、设置/图片/菜单/锁文件/打包闭包定向回归通过，普通与 Safe Mode 真实 Host 启动通过；PPT 与 Office 资源按锁定输入重建。完整测试套件与安装包门禁尚需本轮合并提交后执行。
 
+
+### 2026-12-12 0.13.2.24 下载构建与发布
+
+- GitHub Actions `download` 工作流三平台全部通过（run 48856536722，提交 `847f296d`）：Windows x64 定向回归与打包门禁、macOS Apple Silicon 共享测试、macOS Intel 打包与 Office 转换门禁均成功；OSS 发布任务完成上传、逐字节 SHA-256 回读校验并切换下载目录。
+- 已发布未签名下载包（版本 `0.13.2.24`）：`pengbao-ai-0.13.2.24-48856536722-1-mac-arm64.dmg`（450,468,425 字节，SHA-256 `89593456fcf5a0d6272dcc06f318d2592f092444f9fe5d9e9272c4758d1a73b9`）、`...-mac-x64.dmg`（459,938,989，`0c358348c15adfcd733018b2c099bf0a7ac1fdc5181e146534b9045f111a76be`）、`...-windows-x64-setup.exe`（407,443,544，`2bd595246fa1245676331c21c2b482ddad4287b01797f7e682fbc4c8aac90c3d`）。下载目录 `https://pengbao.ecombus.net/api/desktop/downloads` 已返回该版本，三个下载地址以二进制 Accept 头实测 200 且长度一致。
+- 发布过程中修复的阻塞：合并补丁重复段导致 postinstall 失败；工作区 Office 模板被本机 DRM 加密后误提交；组合去重误伤预设；聊天状态与手机页品牌缺失；macOS 平台的更新策略断言与 node-pty 输出时序。Office 模板在本机因企业 DRM 无法解包，相关本地验证按环境限制跳过，CI 使用仓库中的有效 OOXML 通过门禁。
+- 该模式按设计不生成签名包、不创建 GitHub Release，也不做公证；正式签名发布仍需按 release runbook 另行授权。
+
 ## 实施顺序
 
 ### 1. 固定协议与产品配置
