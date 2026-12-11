@@ -42,7 +42,8 @@ export async function inspectProfileBootInputs(
         await readFile(desktopPatchPath, 'utf8'),
         await readEffectiveDisabledHostPlugins(dshHome)
       ).map(hostPluginTargetPackage))
-      const duplicate = loaded.layers.find((layer) => hostNames.has(hostPluginTargetPackage(layer.packageName)))
+      // Pengbao composition dedupes a Profile-provided image bundle; mounting its own row is safe.
+      const duplicate = loaded.layers.find((layer) => hostPluginTargetPackage(layer.packageName) !== 'dsh-image-generation' && hostNames.has(hostPluginTargetPackage(layer.packageName)))
       if (duplicate) return {
         message: `${duplicate.packageName} is enabled in both the Profile bundle and Desktop; disable it in Safe Mode before normal startup`,
         packageName: duplicate.packageName

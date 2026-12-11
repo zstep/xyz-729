@@ -21,6 +21,14 @@ it('checks app navigation and guest keyboard focus in real Electron with isolate
       await build({
         stdin: { contents: await readFile(fixture, 'utf8'), resolveDir: resolve('test/shell'), sourcefile: fixture, loader: 'ts' },
         bundle: true, platform: 'node', format: 'cjs', external: ['electron'],
+        // Share bundling belongs to main and pulls Node-only CSS parsing; the
+        // sandboxed preload fixture only exercises navigation plumbing.
+        plugins: [{
+          name: 'share-bundle-stub',
+          setup(build) {
+            build.onResolve({ filter: /publish-html-assets$/ }, () => ({ path: resolve('test/shell/publish-html-assets-fixture.ts') }))
+          }
+        }],
         outfile: join(root, output), loader: { '.svg': 'text' }, logLevel: 'silent'
       })
     }

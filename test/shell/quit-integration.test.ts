@@ -95,7 +95,7 @@ function harness() {
     desktopStorage: { flushSync: flush }, windowState: { flushSync: flush },
     disposeFileDrag: vi.fn(async () => {}), stopOperationReports: vi.fn(async () => {}),
     operationJournal: { drain: vi.fn(async () => {}) }, mobileBridge: undefined,
-    disposeDesktopProduct: vi.fn(async () => {}),
+    disposeDesktopProduct: vi.fn(async () => {}), accountSwitching: false, deactivateAccount: vi.fn(async () => {}),
     startUpdateManager: (callbacks: UpdateCallbacks) => { update = callbacks },
     hostReady: true, safeMode: false, appBundlePathFromExecutable: () => undefined,
     process: { execPath: '/fixture/electron' }, desktopDailyText: () => 'Installation failed', updateText: () => 'OK'

@@ -122,7 +122,9 @@ describe('normal Profile boot preflight', () => {
       await writeFile(hostPatch, '- insert:\n    - id: host-test\n      name: test-startup-bundle\n')
     } else {
       expect(await inspectProfileBootInputs(home, entry, hostPatch)).toBeUndefined()
-      expect(await readFile(hostPatch, 'utf8')).not.toContain(name)
+      // Desktop always mounts the shared image tool; composition dedupes a Profile-provided bundle.
+      if (name === 'dsh-image-generation') expect(await readFile(hostPatch, 'utf8')).toContain(name)
+      else expect(await readFile(hostPatch, 'utf8')).not.toContain(name)
       expect(await readFile(manifestPath, 'utf8')).toBe(manifest)
       return
     }

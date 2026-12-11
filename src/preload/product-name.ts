@@ -2,10 +2,10 @@
 export function preloadProductName(args: readonly string[]): string {
   const prefix = '--dsh-product-name='
   const value = args.find(arg => arg.startsWith(prefix))?.slice(prefix.length)
-  if (!value) return 'DSH Desktop'
+  if (!value) return 'Pengbao AI'
   try {
-    return decodeURIComponent(value) || 'DSH Desktop'
+    return decodeURIComponent(value) || 'Pengbao AI'
   } catch {
-    return 'DSH Desktop'
+    return 'Pengbao AI'
   }
 }

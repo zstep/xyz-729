@@ -59,7 +59,7 @@ export function updateHeadline(status: UpdateStatus, locale: UpdateLocale): Upda
   }
 }
 
-export function updateMessage(status: UpdateStatus, locale: UpdateLocale, productName = 'DSH Desktop'): string {
+export function updateMessage(status: UpdateStatus, locale: UpdateLocale, productName = 'Pengbao AI'): string {
   const version = status.availableVersion ? ` ${status.availableVersion}` : ''
   const percent = Math.round(status.percent ?? 0)
   if (status.downgrade && status.availableVersion) {

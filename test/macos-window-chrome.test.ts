@@ -55,7 +55,7 @@ it('mounts the macOS window chrome from the packaged preload entry', async () =>
   const { readFile } = await import('node:fs/promises')
   const source = await readFile('src/preload/app.ts', 'utf8')
   expect(source).toContain("from './macos-window-chrome'")
-  expect(source).toContain('mountMacosWindowChrome(document')
+  expect(source).toContain('mountMacosPreviewChrome(document')
 })
 
 it('shares sidebar theme ownership across repeated mounts', () => {
