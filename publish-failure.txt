@@ -1,0 +1,4 @@
+runId=48851922450 attempt=1 sha=847f296d16950c73d6f14091149ea4d98bf0e529 job=macos
+stage=build-start
+stage=build-done
+stage=package-start
