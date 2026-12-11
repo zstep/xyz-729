@@ -189,6 +189,7 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 组合与分发：`dsh-image-generation` 恢复到普通 Profile；`dsh-desktop-model-service`、`dsh-image-generation`、`dsh-desktop-imagegen` 通过根 `dshDesktopHostPlugins` 与 `build.extraMetadata` 声明为安装插件，产品补丁避免重复插入；Safe Mode 只保留安装锚点可解析的客户端界面，不挂模型服务或图片。市场安装器继续不进入默认组合。
 - 品牌与更新：桌面语言菜单改为 `{app}` 模板并用鹏宝名称；更新保持鹏宝网站更新路径，远端遥测关闭；启动日志保留阶段耗时。
 - 已知遗留：Studio 内“管理模型”按钮派发的 `dsh-desktop-model-service:open` 事件在 alpha 设置壳中暂无监听，用户需从设置页手动进入；旧 `dsh-settings-plugins:select` 导航及其测试随旧设置页移除。需后续用官方设置壳入口补齐并做真实界面验收。
+- 两个合并后补强补丁改为按文件整段生成，并用 patch-package 在原始 alpha.3 包上完成字节级重放校验（首次 GitHub 构建暴露的重复文件段问题已修复）。
 - 合并后补强：插件管理器 alpha 补丁重新挂入 immutable replacement（不先删除即可替换 generation）；app-boot 补丁恢复安装自有默认行的可编辑语义（Studio/模型连接设置可被 Profile 覆盖）；启动封面中文名改用“鹏宝 AI”；真实 Host 身份测试改用父进程凭据；产品边界用例按鹏宝网站更新与可选 CUA 包适配。
 - 验证：隔离工作树完整 `npm ci`（postinstall 补丁全量重放）通过；锁定的 Windows Electron 44.7.0 下类型检查、Host 进程鉴权、设置/图片/菜单/锁文件/打包闭包定向回归通过，普通与 Safe Mode 真实 Host 启动通过；PPT 与 Office 资源按锁定输入重建。完整测试套件与安装包门禁尚需本轮合并提交后执行。
 
