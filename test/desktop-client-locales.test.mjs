@@ -35,6 +35,7 @@ it('uses Harness locale for every desktop client action and keeps registrations 
     throw new Error(id)
   })
   plugin.apply({
+    theme: { overrideTokens: () => () => undefined },
     effect: (setup) => { const dispose = setup(); if (dispose) effects.push(dispose) },
     locale: {
       register: (ns, messages) => { dictionaries.set(ns, messages); return () => dictionaries.delete(ns) },
@@ -95,6 +96,7 @@ async function mountUtilities(bridge) {
     throw new Error(id)
   })
   plugin.apply({
+    theme: { overrideTokens: () => () => undefined },
     effect: setup => { const cleanup = setup(); if (cleanup) effects.push(cleanup) },
     locale: {
       register: (ns, messages) => { dictionaries.set(ns, messages); return () => dictionaries.delete(ns) },
