@@ -45,9 +45,9 @@ export function applyPendingCreatedSessions(
   return stillPending
 }
 
-export function renderMobilePage({ locale, productName = 'Pengbao AI' }: MobilePageOptions): string {
-  const mobileName = productName === 'DSH Desktop' ? 'DSH Mobile' : productName
+export function renderMobilePage({ locale, productName }: MobilePageOptions): string {
   const zh = locale === 'zh'
+  const mobileName = productName ?? (zh ? '鹏宝 AI' : 'Pengbao AI')
   return `<!doctype html>
 <html lang="${zh ? 'zh-CN' : 'en'}">
 <head>
@@ -80,7 +80,7 @@ export function renderMobilePage({ locale, productName = 'Pengbao AI' }: MobileP
 </head>
 <body><main class="shell">
   <div id="toast" class="toast" role="status"></div>
-  <header><div class="brand"><img class="light-logo" src="/brand-logo/light" alt=""><img class="dark-logo" src="/brand-logo/dark" alt=""><span>${escapeHtml(productName)}</span></div><div id="status" class="status connecting" role="status" aria-label="${zh ? '正在连接' : 'Connecting'}"></div></header>
+  <header><div class="brand"><img class="light-logo" src="/brand-logo/light" alt=""><img class="dark-logo" src="/brand-logo/dark" alt=""><span>${escapeHtml(mobileName)}</span></div><div id="status" class="status connecting" role="status" aria-label="${zh ? '正在连接' : 'Connecting'}"></div></header>
   <section id="sessionsView" class="view active">
     <div class="session-hero"><div class="session-heading"><p>${zh ? '移动工作台' : 'Mobile workspace'}</p><h1>${zh ? '继续对话' : 'Continue working'}</h1></div><button id="newSession" class="new-session" disabled><svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5V12.5M3.5 8H12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>${zh ? '新会话' : 'New session'}</button></div>
     <div class="workspace-panel"><label class="workspace-label" for="workspace">${zh ? '当前工作区' : 'Current workspace'}</label><div class="session-actions"><select id="workspace" aria-label="${zh ? '当前工作区' : 'Current workspace'}"></select><button id="refresh" class="icon-button" aria-label="${zh ? '刷新' : 'Refresh'}"><svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="M16 7.5A6.5 6.5 0 1 0 16 13M16 7.5V3.5M16 7.5H12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div id="workspaceHint" class="workspace-hint"></div></div>
@@ -107,7 +107,7 @@ const L=${scriptJson({
     toolFailed: zh ? '失败' : 'Failed',
     input: zh ? '输入' : 'Input',
     output: zh ? '输出' : 'Output'
-    ,noWorkspaces: zh ? `暂无工作区，请先在 ${productName} 中创建第一个工作区。` : `No workspaces yet. Create your first workspace in ${productName}.`
+    ,noWorkspaces: zh ? `暂无工作区，请先在 ${mobileName} 中创建第一个工作区。` : `No workspaces yet. Create your first workspace in ${mobileName}.`
     ,refreshed: zh ? '已刷新' : 'Updated'
     ,justNow: zh ? '刚刚' : 'Now'
     ,minute: zh ? ' 分钟前' : 'm ago'
@@ -248,7 +248,7 @@ export function renderMobileReconnectPage(
   options: { expired?: boolean; resumeUnavailable?: boolean; productName?: string } = {}
 ): string {
   const zh = locale === 'zh'
-  const productName = options.productName ?? 'Pengbao AI'
+  const productName = options.productName ?? (zh ? '鹏宝 AI' : 'Pengbao AI')
   const shortName = productName === 'DSH Desktop' ? 'DSH' : productName
   const expired = options.expired === true
   const resumeUnavailable = options.resumeUnavailable === true
@@ -306,7 +306,7 @@ export function renderDesktopPairingPage(options: {
   tunnelExpiresAt?: number
 }): string {
   const zh = options.locale === 'zh'
-  const productName = options.productName ?? 'Pengbao AI'
+  const productName = options.productName ?? (zh ? '鹏宝 AI' : 'Pengbao AI')
   const text = {
     title: zh ? '连接移动设备' : 'Connect Mobile Device',
     heading: zh ? '连接移动设备' : 'Connect a mobile device',
@@ -576,8 +576,9 @@ export function renderDesktopPairingPage(options: {
   </script></body></html>`
 }
 
-export function renderPairingPinPage(locale: 'en' | 'zh', productName = 'Pengbao AI'): string {
-  const shortName = productName === 'DSH Desktop' ? 'DSH' : productName
+export function renderPairingPinPage(locale: 'en' | 'zh', productName?: string): string {
+  const productNameFinal = productName ?? (locale === 'zh' ? '鹏宝 AI' : 'Pengbao AI')
+  const shortName = productNameFinal === 'DSH Desktop' ? 'DSH' : productNameFinal
   const zh = locale === 'zh'
   const text = {
     title: zh ? `连接 ${shortName}` : `Pairing ${shortName}`,
@@ -588,7 +589,7 @@ export function renderPairingPinPage(locale: 'en' | 'zh', productName = 'Pengbao
     invalid: zh ? '连接密码不正确。' : 'That pairing password is incorrect.',
     expired: zh ? '密码已过期，请在电脑上扫描新二维码。' : 'This password expired. Scan the new QR code on the computer.',
     rateLimited: zh ? '尝试次数过多，请 {n} 分钟后再试。' : 'Too many attempts. Try again in {n} min.',
-    unavailable: zh ? `暂时无法连接桌面端，请先启动 ${productName}。` : `Cannot reach the desktop. Start ${productName} and try again.`,
+    unavailable: zh ? `暂时无法连接桌面端，请先启动 ${productNameFinal}。` : `Cannot reach the desktop. Start ${productNameFinal} and try again.`,
     connecting: zh ? '正在连接…' : 'Connecting…'
   }
   return `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#141416" media="(prefers-color-scheme:dark)"><title>${escapeHtml(text.title)}</title><style>:root{color-scheme:light;--bg:#fff;--card:#fff;--panel:#f7f8fa;--ink:#18191c;--muted:#81858c;--line:#e5e7eb;--brand:#4d6bfe}@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141416;--card:#1d1d20;--panel:#202023;--ink:#f5f5f6;--muted:#95979d;--line:#303034;--brand:#6f86ff}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px}.card{width:100%;max-width:340px;text-align:center}.logo{width:54px;height:54px;display:grid;place-items:center;margin:0 auto 22px;border:1px solid var(--line);border-radius:16px;background:var(--card)}.logo img{width:39px;height:22px;object-fit:contain}.logo .dark-logo{display:none}@media(prefers-color-scheme:dark){.logo .light-logo{display:none}.logo .dark-logo{display:block}}h1{font-size:24px;line-height:1.25;font-weight:600;margin:0 0 8px}p{margin:0;color:var(--muted)}input{width:100%;height:52px;margin-top:22px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-align:center;font:28px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.28em}button{width:100%;height:44px;margin-top:12px;border:1px solid var(--ink);border-radius:12px;background:var(--ink);color:var(--bg);font:inherit;font-weight:600;cursor:pointer}button.quiet{border-color:var(--line);background:transparent;color:var(--ink)}.note{min-height:20px;margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--panel);color:#e34d59;font-size:13px}button:disabled{opacity:.55;cursor:default}</style></head><body><div class="card"><div class="logo"><img class="light-logo" src="/brand-logo/light" alt="${escapeHtml(shortName)}"><img class="dark-logo" src="/brand-logo/dark" alt="${escapeHtml(shortName)}"></div><h1>${text.heading}</h1><p>${text.hint}</p><form onsubmit="return submitPin(event)"><input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\\d{6}" required><button id="submit" type="submit">${text.submit}</button></form><button class="quiet" type="button" onclick="showPinOnDesktop()">${text.showPin}</button><div id="status" class="note"></div></div><script>const T=${scriptJson(text)};

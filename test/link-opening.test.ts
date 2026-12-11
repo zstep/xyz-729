@@ -141,6 +141,7 @@ describe('configured http link clicks', () => {
     })
     const disposers: Array<() => void> = []
     page.apply({
+      theme: { overrideTokens: () => () => undefined },
       locale: { register: () => undefined, bind: () => (key: string) => key },
       slots: { inject: (_name: string, callback: () => unknown) => callback(), register: () => () => undefined },
       effect: (setup: () => (() => void) | undefined) => {
