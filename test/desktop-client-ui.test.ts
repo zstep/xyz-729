@@ -16,6 +16,7 @@ describe('DSH Desktop client slot occupants', () => {
       path.join(projectRoot, 'packages', 'dsh-desktop-client-ui', 'client.js'),
       'utf8'
     )
+    expect(source).not.toMatch(/Bisheng|enterprise\.work|dshEnterprise|desktop\.chatWork|remote\.skills|SharedCollection|WorkResource/)
     let definition: {
       factory: (require: (id: string) => unknown) => {
         apply: (ctx: unknown) => void
@@ -54,7 +55,6 @@ describe('DSH Desktop client slot occupants', () => {
       props: { ...props, children }
     })
     const BrandWordmark = vi.fn()
-    const FishLogo = vi.fn()
     const plugin = definition!.factory((id) => {
       if (id === 'react') {
         return {
@@ -63,8 +63,8 @@ describe('DSH Desktop client slot occupants', () => {
           useState: (initial: unknown) => [initial, vi.fn()]
         }
       }
-      if (id === '@deepseek-ai/dsh-client-ui-primitives') {
-        return { BrandWordmark, FishLogo }
+      if (id === '@deepseek-ai/dsh-client-ui-primitives/client') {
+        return { BrandWordmark }
       }
       throw new Error(`Unexpected client dependency: ${id}`)
     })
@@ -86,12 +86,16 @@ describe('DSH Desktop client slot occupants', () => {
         return () => undefined
       }
     }
-    plugin.apply({ slots, locale: { register: () => () => undefined, bind: () => (key: string) => key }, effect: (setup: () => (() => void) | undefined) => { disposeStyle = setup() } })
+    const overrideTokens = vi.fn(() => () => undefined)
+    plugin.apply({ slots, theme: { overrideTokens }, locale: { register: () => () => undefined, bind: () => (key: string) => key }, effect: (setup: () => (() => void) | undefined) => { disposeStyle = setup() } })
+    expect(overrideTokens).toHaveBeenCalledWith('dsh-desktop-client-ui', expect.objectContaining({
+      '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' }
+    }))
 
-    expect(plugin.inject).toEqual(['locale', 'slots', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace'])
+    expect(plugin.inject).toEqual(['locale', 'slots', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme'])
     expect(registrations.map(({ config }) => config.name)).toEqual([
       'conversation.input.dock',
-      'sidebar.settings.action',
+      'settings.launcher.action',
       'sidebar.brand.mark',
       'sidebar.brand.name',
       'conversation.hero.brand.mark',
@@ -119,10 +123,10 @@ describe('DSH Desktop client slot occupants', () => {
     const sidebarMark = registrations.find(
       ({ config }) => config.name === 'sidebar.brand.mark'
     )!.component({ size: 24 }) as { type: unknown; props: Record<string, unknown> }
-    expect(sidebarMark.type).toBe('img')
-    expect(sidebarMark.props.src).toBe('dsh-desktop://desktop/pengbao-b2-mark.png')
-    expect(sidebarMark.props.width).toBe(24)
-    expect(sidebarMark.props.height).toBe(24)
+    const renderMark = sidebarMark.type as (props: Record<string, unknown>) => { type: unknown; props: Record<string, unknown> }
+    const image = renderMark(sidebarMark.props)
+    expect(image.type).toBe('img')
+    expect(image.props).toMatchObject({ src: 'dsh-desktop://desktop/pengbao-b2-mark.png', width: 24, height: 24 })
 
     const heroMark = registrations.find(
       ({ config }) => config.name === 'conversation.hero.brand.mark'

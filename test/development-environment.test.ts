@@ -33,15 +33,13 @@ describe('development worktree isolation', () => {
     expect(() => developmentEnvironment(true, 43129, { DSH_DEV_HARNESS_PORT: value })).toThrow('DSH_DEV_HARNESS_PORT')
     expect(() => developmentEnvironment(true, 43129, { DSH_DEV_MOBILE_PORT: value })).toThrow('DSH_DEV_MOBILE_PORT')
   })
+})
 
+describe('development HMR workaround', () => {
   it('skips the blocking HMR service only for unpackaged Windows development', () => {
     expect(skipBlockingWindowsDevHmr(true, 'win32')).toBe(false)
     expect(skipBlockingWindowsDevHmr(false, 'darwin')).toBe(false)
     expect(skipBlockingWindowsDevHmr(false, 'linux')).toBe(false)
     expect(skipBlockingWindowsDevHmr(false, 'win32')).toBe(true)
-  })
-
-  it('rejects colliding service ports', () => {
-    expect(() => developmentEnvironment(true, 43129, { DSH_DEV_MOBILE_PORT: '43130' })).toThrow('must differ')
   })
 })

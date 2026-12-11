@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-image-generation',
   factory: require => {
     const React = require('react')
-    const { IconChevronDownOutlineRegular, Menu } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { IconChevronDownOutlineRegular, Menu } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
     const NS = 'settings.imageGeneration'
     const zh = {
@@ -341,7 +341,7 @@ window.__ModuleLoader__.load({
           anchorSeq, location, visibility: 'visible', data: context.state }
       },
     }
-    function GeneratedImage({ node, loadImage, renderFactorySlot, t }) {
+    function GeneratedImage({ node, loadGeneratedImage, loadImage, renderFactorySlot, t }) {
       const image = node.data
       const [url, setUrl] = React.useState(null)
       const [error, setError] = React.useState(false)
@@ -350,15 +350,15 @@ window.__ModuleLoader__.load({
         const controller = new AbortController()
         let objectUrl
         setUrl(null); setError(false)
-        void loadImage(image.sha256, controller.signal).then(blob => {
+        void loadGeneratedImage(image.sha256, controller.signal).then(blob => {
           if (controller.signal.aborted) return
           objectUrl = URL.createObjectURL(blob); setUrl(objectUrl)
         }, () => { if (!controller.signal.aborted) setError(true) })
         return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-      }, [loadImage, image.sha256, attempt])
+      }, [loadGeneratedImage, image.sha256, attempt])
       if (error) return h('button', { type: 'button', className: 'dshImageFetch', onClick: () => setAttempt(value => value + 1) }, t('previewRetry'))
       if (!url) return h('p', { className: 'dshImageHint', role: 'status' }, t('previewLoading'))
-      return renderFactorySlot('conversation.images.content', { images: [{ preview: { url, width: image.width, height: image.height, name: t('generatedImage') } }], align: 'start' })
+      return renderFactorySlot('conversation.images.content', { images: [{ preview: { url, width: image.width, height: image.height, name: t('generatedImage') } }], loadImage, align: 'start' })
     }
     function previewLoader(sessionId) {
       return async (sha, signal) => {
@@ -389,7 +389,7 @@ window.__ModuleLoader__.load({
         ctx.uiConversation.events.register(imageDefinition)
         ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
           name: 'conversation.chat.node', key: 'generated-image', locale: NS,
-          inject: sessionId => ({ loadImage: previewLoader(sessionId) }),
+          inject: sessionId => ({ loadGeneratedImage: previewLoader(sessionId) }),
         }, GeneratedImage))
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'image-generation locale')
         ctx.effect(() => {
@@ -398,8 +398,8 @@ window.__ModuleLoader__.load({
           return () => style.remove()
         }, 'image-generation styles')
         const t = ctx.locale.bind(NS)
-        ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
-          name: 'settings.plugins.tab', id: 'image-generation', order: -100, locale: NS,
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section', id: 'image-generation', order: -100, locale: NS,
           label: () => t('title'),
           inject: () => ({ callApi }),
         }, ImageCard))

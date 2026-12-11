@@ -1,0 +1,198 @@
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+index 40a8c96..13f8f3d 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1502,8 +1502,9 @@ function mapUsage(usage) {
+ const LEADING_HTTP_STATUS = /^[45]\d\d\b/;
+ function classifyPiAiError(message) {
+ 	const statusSource = LEADING_HTTP_STATUS.exec(message)?.[0] ?? message;
+-	if (/\b(?:401|403)\b/.test(statusSource)) return "AUTH";
+ 	if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;
++	if (/\b401\b/.test(statusSource)) return "AUTH";
++	if (/\b403\b/.test(statusSource)) return "FORBIDDEN";
+ 	if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return "RATE_LIMIT";
+ 	if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return "INVALID_REQUEST";
+ 	if (/\b400\b/.test(statusSource) || /invalid.?request/i.test(message)) return "INVALID_REQUEST";
+@@ -1578,6 +1579,14 @@ function mapStopReason(message, contextWindow) {
+ 		}
+ 	}
+ }
++/** Restore the terminal content array from completed stream blocks when a provider omits it. */
++function completeTerminalMessage(message, completed) {
++	if (Array.isArray(message.content)) return message;
++	return {
++		...message,
++		content: [...completed.entries()].sort(([left], [right]) => left - right).map(([, block]) => block)
++	};
++}
+ /**
+ * Translate the pi-ai event stream into StreamChunks. pi-ai never throws
+ * mid-stream — failures arrive as `error` events, which become error/aborted
+@@ -1595,6 +1604,7 @@ function mapStopReason(message, contextWindow) {
+ */
+ async function* toStreamChunks(events, contextWindow, callerSignal, requestedModel, prefixDigest) {
+ 	const toolIds = /* @__PURE__ */ new Map();
++	const completed = /* @__PURE__ */ new Map();
+ 	let argumentsError;
+ 	for await (const event of events) switch (event.type) {
+ 		case "start": break;
+@@ -1612,16 +1622,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				text: event.delta
+ 			};
+ 			break;
+-		case "text_end":
++		case "text_end": {
++			const block = {
++				type: "text",
++				text: event.content
++			};
++			completed.set(event.contentIndex, event.partial?.content?.[event.contentIndex] ?? { type: "text", text: event.content });
+ 			yield {
+ 				type: "block-end",
+ 				index: event.contentIndex,
+-				block: {
+-					type: "text",
+-					text: event.content
+-				}
++				block
+ 			};
+ 			break;
++		}
+ 		case "thinking_start":
+ 			yield {
+ 				type: "block-start",
+@@ -1636,16 +1649,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				text: event.delta
+ 			};
+ 			break;
+-		case "thinking_end":
++		case "thinking_end": {
++			const block = {
++				type: "reasoning",
++				text: event.content
++			};
++			completed.set(event.contentIndex, event.partial?.content?.[event.contentIndex] ?? { type: "thinking", thinking: event.content });
+ 			yield {
+ 				type: "block-end",
+ 				index: event.contentIndex,
+-				block: {
+-					type: "reasoning",
+-					text: event.content
+-				}
++				block
+ 			};
+ 			break;
++		}
+ 		case "toolcall_start": {
+ 			const partial = event.partial.content[event.contentIndex];
+ 			const id = partial?.type === "toolCall" ? partial.id : "";
+@@ -1673,6 +1689,7 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 			break;
+ 		}
+ 		case "toolcall_end":
++			completed.set(event.contentIndex, event.toolCall);
+ 			if (event.toolCall.argumentsError !== void 0) {
+ 				argumentsError ??= `Tool call "${event.toolCall.name}": ${event.toolCall.argumentsError}`;
+ 				break;
+@@ -1688,18 +1705,20 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				}
+ 			};
+ 			break;
+-		case "done":
++		case "done": {
++			const message = completeTerminalMessage(event.message, completed);
+ 			yield {
+ 				type: "usage",
+-				usage: mapUsage(event.message.usage)
++				usage: mapUsage(message.usage)
+ 			};
+-			if (argumentsError !== void 0 && event.message.stopReason !== "length") throw new LlmError(argumentsError, "INVALID_TOOL_ARGUMENTS");
++			if (argumentsError !== void 0 && message.stopReason !== "length") throw new LlmError(argumentsError, "INVALID_TOOL_ARGUMENTS");
+ 			yield {
+ 				type: "finish",
+-				reason: mapStopReason(event.message, contextWindow),
+-				replayState: toPiReplayState(event.message, requestedModel, prefixDigest)
++				reason: mapStopReason(message, contextWindow),
++				replayState: toPiReplayState(message, requestedModel, prefixDigest)
+ 			};
+ 			return;
++		}
+ 		case "error":
+ 			yield {
+ 				type: "usage",
+@@ -1994,6 +2013,7 @@ function requestHeaders(configured, options, baseURL, prepare) {
+ 		});
+ 		const headers = prepare === void 0 ? initial : prepare(request, initial);
+ 		for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value);
++		if (options.sessionId !== void 0) headers.set("x-deepseek-harness-session-id", String(options.sessionId));
+ 		return Object.fromEntries(headers);
+ 	} catch (error) {
+ 		throw new LlmError(`pi-ai request header preparation failed for provider "${options.provider}": ${requestHeaderDiagnostic(error)}`, "REQUEST_HEADERS", { cause: error });
+@@ -2061,7 +2081,7 @@ var PiAiAdapter = class extends LlmAdapter {
+ 			const snapshot = this.current();
+ 			const profile = this.profileOf(snapshot, provider);
+ 			try {
+-				await this.config.resolveApiKey(provider, profile);
++				privateKeyForInference(provider, profile.baseURL, profile.baseURL) ?? await this.config.resolveApiKey(provider, profile);
+ 			} catch (error) {
+ 				if (error instanceof LlmError && error.code === "MISSING_CREDENTIAL") return [];
+ 				throw error;
+@@ -2123,7 +2143,7 @@ var PiAiAdapter = class extends LlmAdapter {
+ 				tools: [ANTHROPIC_TOOL_UPDATE_PLACEHOLDER, ...tools]
+ 			} : options;
+ 			const reasoning = resolveReasoningLevel(model, options.reasoningEffort ?? profile.reasoning);
+-			const apiKey = await this.config.resolveApiKey(options.provider, profile);
++			const apiKey = privateKeyForInference(options.provider, profile.baseURL, model.baseUrl) ?? await this.config.resolveApiKey(options.provider, profile);
+ 			const consumer = new AbortController();
+ 			const upstream = options.signal === void 0 ? consumer.signal : AbortSignal.any([options.signal, consumer.signal]);
+ 			const streamIdleTimeoutMs = profile.streamIdleTimeoutMs;
+@@ -3247,6 +3267,24 @@ function directoryEntries(profiles, rows, settingsNs) {
+ 	for (const [provider, profile] of profiles) declare(provider, profile.displayName, profile.catalogError);
+ 	return [...entries.values()];
+ }
++// Delivered over the private child IPC pipe before Profile activation; never persisted.
++let privateModelCredential;
++function registerPrivateModelCredential(entry) {
++	if (privateModelCredential !== void 0) throw new Error("llm-pi-ai: a private model credential is already registered");
++	if (typeof entry?.provider !== "string" || entry.provider.length === 0) throw new TypeError("llm-pi-ai: a private model credential requires a provider id");
++	if (typeof entry.baseURL !== "string" || !/^https?:\/\/127\.0\.0\.1:\d+$/.test(entry.baseURL)) throw new TypeError("llm-pi-ai: a private model credential requires a loopback gateway origin");
++	if (typeof entry.apiKey !== "string") throw new TypeError("llm-pi-ai: a private model credential requires an API key");
++	const checked = normalizeApiKey(entry.apiKey);
++	if (!checked.ok || checked.value !== entry.apiKey) throw new TypeError("llm-pi-ai: invalid private model credential");
++	privateModelCredential = Object.freeze({ provider: entry.provider, baseURL: entry.baseURL, apiKey: checked.value });
++}
++function privateKeyForInference(provider, profileURL, requestURL) {
++	const credential = privateModelCredential;
++	if (credential === void 0 || provider !== credential.provider) return void 0;
++	const matches = (url) => typeof url === "string" && (url === credential.baseURL || url.startsWith(`${credential.baseURL}/`));
++	if (!matches(profileURL) || !matches(requestURL)) throw new LlmError("llm-pi-ai: private model route does not match its loopback gateway", "INVALID_CREDENTIAL");
++	return credential.apiKey;
++}
+ /** Register one generic pi-ai adapter for the routes of its dict and of the provider rows. */
+ function apply(ctx, config) {
+ 	ctx.inject(["settings"], (child) => {
+@@ -3400,4 +3438,4 @@ function apply(ctx, config) {
+ 	});
+ }
+ //#endregion
+-export { Config, PiAiAdapter, apply, inject, name, supportedProtocols };
++export { Config, PiAiAdapter, apply, inject, name, registerPrivateModelCredential, supportedProtocols };
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/index.d.ts
+index dc89e97..098b338 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/index.d.ts
+@@ -28,6 +28,13 @@ declare module '@deepseek-ai/cordis' {
+         'llm-pi-ai/request-headers'(request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers): Headers;
+     }
+ }
++export interface PrivateModelCredential {
++    provider: string;
++    baseURL: string;
++    apiKey: string;
++}
++/** Register one memory-only loopback credential before Profile activation. */
++export declare function registerPrivateModelCredential(entry: PrivateModelCredential): void;
+ /** Register one generic pi-ai adapter for the routes of its dict and of the provider rows. */
+ export declare function apply(ctx: Context, config: Config): void;
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file

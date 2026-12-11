@@ -1,32 +1,63 @@
 import { randomUUID } from 'node:crypto'
+import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication'
+import { withHostProfileUse } from './profile-use'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import { localDragResource } from './file-drag'
 import { installOperationDiagnostics } from './operation-diagnostics'
-import { pluginOperationHost } from './upstream-api'
 import { createRequire } from 'node:module'
+import { authenticateDesktopHost, enabledPluginIds, pluginOperationHost, quitInspectionHost, runHostProfile } from './upstream-api'
 import { delimiter, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerOfficeEngineResolution } from '../../build/office-engine-resolution.mjs'
-import { inspect } from 'node:util'
-import { StartupError, loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
-import { runProfile } from '@deepseek-ai/dsh/profile-boot'
+import { HIDE_CONSOLE_BOOTSTRAP_ENV } from 'dsh-desktop-market-installer/windows-hide-console'
+import { formatFatalDiagnostic } from './fatal-diagnostic'
+import { installDesktopQuitInspection, type DesktopQuitInspection } from './quit-inspection'
+export { formatFatalDiagnostic } from './fatal-diagnostic'
+import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 
-const MAX_FATAL_DIAGNOSTIC_CHARS = 64 * 1024
-const MAX_ORIGINAL_ERROR_CHARS = 8 * 1024
-const MAX_STARTUP_ENTRY_CHARS = 8 * 1024
 const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/u
+
+export function packageManagerEnvironment(
+  environment: NodeJS.ProcessEnv,
+  executable: string,
+  nodeBin: string
+): Readonly<Record<string, string>> {
+  return {
+    ELECTRON_RUN_AS_NODE: '1',
+    DSH_DESKTOP_NODE_EXECUTABLE: executable,
+    PATH: `${nodeBin}${delimiter}${environment.PATH ?? ''}`,
+    ...(environment[HIDE_CONSOLE_BOOTSTRAP_ENV] === undefined
+      ? {}
+      : { [HIDE_CONSOLE_BOOTSTRAP_ENV]: environment[HIDE_CONSOLE_BOOTSTRAP_ENV] })
+  }
+}
 
 async function main(): Promise<void> {
   // The diagnostic contract brands this startup UUID; randomUUID already returns that shape.
   const runId = randomUUID() as PluginOperationRunId
-  sendIpc({ type: 'starting', runId })
+  const authentication = receiveDesktopSecret(process)
+  sendIpc({ type: 'starting', runId }, error => { if (error !== null) authentication.dispose() })
+  let secret: string
+  try {
+    secret = await authentication.secret
+    authentication.signal.throwIfAborted()
+  } catch (error) {
+    if (!(error instanceof DesktopAuthenticationEnd)) throw error
+    if (error.kind === 'shutdown') sendIpc({ type: 'shutdown-complete' })
+    if (process.connected) process.disconnect()
+    return
+  }
   const runtimeDir = process.argv[2]
   const projectDir = process.argv[3]
   if (runtimeDir === undefined || projectDir === undefined) {
     throw new Error('dsh desktop host: runtime and project directories are required')
   }
+  // argv[4] is the desktop primary runtime. The default composition reads
+  // DSH_PRIMARY_RUNTIME while the profile is evaluated; setting it later leaves
+  // the bundled Python disabled.
+  process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
   // The packaged engine is spawned by the OS, so it has to resolve under
   // app.asar.unpacked. This path only supplies the archive depth; bin.js is
   // not executed. Outside a package the registration does nothing.
@@ -35,44 +66,49 @@ async function main(): Promise<void> {
   const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
   reportSkippedBundles('dsh', profile)
   let privateDelivery: PrivateModelDelivery | undefined
+  let prepareHost: ((ctx: unknown) => Promise<void>) | undefined
   try {
-    privateDelivery = await receivePrivateModelHandoff()
+    privateDelivery = await receivePrivateModelHandoff(authentication.signal)
+    authentication.signal.throwIfAborted()
     if (privateDelivery !== undefined) {
       const handoff = privateDelivery.handoff
       if (handoff.gatewayUrl !== undefined && handoff.capabilityToken !== undefined) {
-        await registerPrivateModelCredential(installAnchor, handoff)
+        await registerPrivateModelCredential(installAnchor, handoff.gatewayUrl, handoff.capabilityToken)
       }
       if (handoff.modelService !== undefined || handoff.consumers !== undefined || handoff.pluginConfiguration !== undefined) {
-        await registerPrivateModelService(installAnchor, handoff)
+        prepareHost = await registerPrivateModelService(installAnchor, handoff)
       }
       if (handoff.image !== undefined) {
         await registerPrivateImageCredential(installAnchor, handoff.image)
         await registerPrivateModelImage(installAnchor)
       }
+      authentication.signal.throwIfAborted()
       privateDelivery.acknowledge()
     }
   } catch (error) {
+    if (error instanceof DesktopAuthenticationEnd) {
+      if (error.kind === 'shutdown') sendIpc({ type: 'shutdown-complete' })
+      if (process.connected) process.disconnect()
+      return
+    }
     privateDelivery?.reject()
     throw error
   }
   const packageManager = process.argv[5] === undefined ? undefined : {
     command: process.execPath,
     args: ['--expose-internals', process.argv[5]],
-    env: {
-      ELECTRON_RUN_AS_NODE: '1',
-      DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
-      PATH: `${process.argv[6] ?? ''}${delimiter}${process.env.PATH ?? ''}`
-    }
+    env: packageManagerEnvironment(process.env, process.execPath, process.argv[6] ?? '')
   }
-  const application = runProfile({
+  const application = runHostProfile(runtimeDir, {
     environment: loadLayeredEnv('dsh'),
     profile: profileName(),
-    resolvedProfile: { profile, installAnchor },
     patchFiles: productPatchFiles(),
     args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
+    ...(prepareHost === undefined ? {} : { prepareHost }),
     ...(packageManager === undefined ? {} : { packageManager })
-  })
+  }, { profile, installAnchor })
   let stopping: Promise<void> | undefined
+  let inspectQuit: (() => Promise<DesktopQuitInspection>) | undefined
   const dragReads = new Map<number, AbortController>()
   const dragTasks = new Set<Promise<void>>()
   const send = (message: object): Promise<void> => new Promise((resolve, reject) => {
@@ -83,7 +119,7 @@ async function main(): Promise<void> {
     await Promise.allSettled(dragTasks)
     const running = await application.catch(() => undefined)
     await running?.shutdown.shutdown(0)
-    await send({ type: 'shutdown-complete' })
+    if (process.connected) await send({ type: 'shutdown-complete' })
     if (process.connected) process.disconnect()
     if (running !== undefined) process.exit()
   })()
@@ -91,6 +127,22 @@ async function main(): Promise<void> {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
     if (message.type === 'shutdown') {
       void stop()
+      return
+    }
+    if (message.type === 'quit-inspection') {
+      if (!('requestId' in message) || typeof message.requestId !== 'number'
+        || !Number.isSafeInteger(message.requestId) || message.requestId <= 0) return
+      const requestId = message.requestId
+      const inspector = inspectQuit
+      if (inspector === undefined || stopping !== undefined) {
+        sendIpc({ type: 'quit-inspection', requestId, activeTasks: false, scheduledTasks: false, error: 'Host task status is unavailable' })
+        return
+      }
+      void inspector().then(result => {
+        sendIpc({ type: 'quit-inspection', requestId, ...result })
+      }, () => {
+        sendIpc({ type: 'quit-inspection', requestId, activeTasks: false, scheduledTasks: false, error: 'Host task inspection failed' })
+      })
       return
     }
     if (message.type === 'file-drag-cancel') {
@@ -120,22 +172,44 @@ async function main(): Promise<void> {
     dragTasks.add(task)
     void task.finally(() => { dragTasks.delete(task) })
   })
+  const onAuthenticationEnd = (): void => {
+    const reason: unknown = authentication.signal.reason
+    if (!(reason instanceof DesktopAuthenticationEnd) && process.connected) {
+      sendIpc({ type: 'fatal', message: reason instanceof Error ? reason.message : 'Desktop authentication ended' })
+    }
+    void stop().catch((error: unknown) => { console.error('Desktop authentication teardown failed', error); process.exitCode = 1 })
+  }
+  authentication.signal.addEventListener('abort', onAuthenticationEnd, { once: true })
+  if (authentication.signal.aborted) onAuthenticationEnd()
   process.once('disconnect', () => { void stop() })
   const { ctx } = await application
+  inspectQuit = installDesktopQuitInspection(quitInspectionHost(ctx))
+  const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
+  if (!canPublish()) return
+  ctx.effect(() => () => {
+    authentication.signal.removeEventListener('abort', onAuthenticationEnd)
+    authentication.dispose()
+  })
   installOperationDiagnostics(pluginOperationHost(ctx), async record => {
     await send({ type: 'plugin-operation', record })
   }, 32, runId)
-  const url = ctx.connection.authenticatedUrl(`${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}`)
+  const injections = await authenticateDesktopHost(ctx, secret)
+  if (!canPublish()) return
+  const url = `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}/`
+  const enabledPlugins = await enabledPluginIds(ctx)
+  if (!canPublish()) return
   sendIpc({
     type: 'ready',
     url,
-    injections: ctx.webServer.collectIndexInjections(ctx.connection.browserPeer)
+    injections,
+    // Named Loader ids, with anonymous ids replaced by their module name.
+    enabledPlugins
   })
 }
 
 function sendIpc(message: object, callback?: (error: Error | null) => void): void {
   if (!process.connected || process.send === undefined) {
-    callback?.(null)
+    callback?.(new Error('Desktop parent IPC is disconnected'))
     return
   }
   process.send(message, undefined, undefined, error => {
@@ -278,7 +352,8 @@ function validImage(value: unknown): value is PrivateImagePacket {
  * its contents in argv, `process.env`, a profile document, or diagnostics. The
  * environment bit is only a mode selector and has no authority by itself.
  */
-async function receivePrivateModelHandoff(): Promise<PrivateModelDelivery | undefined> {
+async function receivePrivateModelHandoff(signal: AbortSignal): Promise<PrivateModelDelivery | undefined> {
+  signal.throwIfAborted()
   if (process.env[PRIVATE_HANDOFF_KEY] !== '1') return undefined
   delete process.env[PRIVATE_HANDOFF_KEY]
   if (typeof process.send !== 'function') throw new Error('Private model handoff requires a parent message channel')
@@ -288,6 +363,11 @@ async function receivePrivateModelHandoff(): Promise<PrivateModelDelivery | unde
     const cleanup = (): void => {
       clearTimeout(timeout)
       process.off('message', onMessage)
+      signal.removeEventListener('abort', onAbort)
+    }
+    const onAbort = (): void => {
+      cleanup()
+      reject(signal.reason)
     }
     const timeout = setTimeout(() => {
       cleanup()
@@ -354,19 +434,9 @@ async function receivePrivateModelHandoff(): Promise<PrivateModelDelivery | unde
     }
     const onMessage = (message: unknown): void => { receive(message) }
     process.on('message', onMessage)
+    signal.addEventListener('abort', onAbort, { once: true })
     send({ kind: 'dsh-desktop:private-model-ready' })
   })
-}
-
-async function resolvePiAiModuleUrl(anchor: string): Promise<string> {
-  try {
-    return pathToFileURL(createRequire(anchor).resolve('@deepseek-ai/dsh-llm-pi-ai')).href
-  } catch {
-    // The anchor is unavailable (for example a test double entry); fall back
-    // to ambient resolution, which the host module fallback hook also anchors
-    // at the DSH entry for @deepseek-ai packages.
-    return '@deepseek-ai/dsh-llm-pi-ai'
-  }
 }
 
 /**
@@ -378,8 +448,8 @@ async function resolvePiAiModuleUrl(anchor: string): Promise<string> {
  * registration must fail the launch: a runtime without its credential is a
  * silently broken model link, not a degraded mode to boot into.
  */
-async function registerPrivateModelCredential(anchor: string, handoff: PrivateModelHandoff): Promise<void> {
-  const piAiUrl = await resolvePiAiModuleUrl(anchor)
+async function registerPrivateModelCredential(anchor: string, gatewayUrl: string, capabilityToken: string): Promise<void> {
+  const piAiUrl = pathToFileURL(createRequire(anchor).resolve('@deepseek-ai/dsh-llm-pi-ai')).href
   const module = await import(piAiUrl) as {
     registerPrivateModelCredential?: (entry: { provider: string; baseURL: string; apiKey: string }) => void
   }
@@ -388,13 +458,16 @@ async function registerPrivateModelCredential(anchor: string, handoff: PrivateMo
   }
   module.registerPrivateModelCredential({
     provider: 'pengbao',
-    baseURL: handoff.gatewayUrl as string,
-    apiKey: handoff.capabilityToken as string
+    baseURL: gatewayUrl,
+    apiKey: capabilityToken
   })
   process.stdout.write('[harness-node] private model credential registered\n')
 }
 
-async function registerPrivateModelService(anchor: string, handoff: PrivateModelHandoff): Promise<void> {
+async function registerPrivateModelService(
+  anchor: string,
+  handoff: PrivateModelHandoff
+): Promise<((ctx: unknown) => Promise<void>) | undefined> {
   const requireHost = createRequire(anchor)
   const serviceEntry = requireHost.resolve('dsh-desktop-model-service/private')
   const service = await import(pathToFileURL(serviceEntry).href) as {
@@ -402,23 +475,27 @@ async function registerPrivateModelService(anchor: string, handoff: PrivateModel
     registerModelServiceConsumers?: (consumers: readonly unknown[]) => void
     registerPrivatePluginConfiguration?: (packet: unknown) => void
   }
+  let prepare: ((ctx: unknown) => Promise<void>) | undefined
   if (handoff.pluginConfiguration !== undefined) {
-    service.registerPrivatePluginConfiguration?.(handoff.pluginConfiguration)
-    const appBootEntry = requireHost.resolve('@deepseek-ai/dsh-app-boot')
-    const appBoot = await import(pathToFileURL(appBootEntry).href) as {
-      registerHostPreparation?: (callback: (ctx: unknown) => Promise<void>) => (() => void) | void
-    }
+    if (typeof service.registerPrivatePluginConfiguration !== 'function') throw new Error('Private plugin configuration is unavailable')
+    service.registerPrivatePluginConfiguration(handoff.pluginConfiguration)
     const runtimeEntry = requireHost.resolve('dsh-desktop-model-service/plugin-configuration-runtime')
-    appBoot.registerHostPreparation?.(async ctx => {
+    prepare = async ctx => {
       const runtime = await import(pathToFileURL(runtimeEntry).href) as {
         installPluginConfigurationRuntime?: (ctx: unknown) => Promise<void>
       }
-      await runtime.installPluginConfigurationRuntime?.(ctx)
-    })
+      if (typeof runtime.installPluginConfigurationRuntime !== 'function') throw new Error('Private plugin configuration runtime is unavailable')
+      await runtime.installPluginConfigurationRuntime(ctx)
+    }
   }
-  if (handoff.modelService !== undefined) service.registerModelService?.(handoff.modelService)
-  service.registerModelServiceConsumers?.(handoff.consumers ?? [])
+  if (handoff.modelService !== undefined) {
+    if (typeof service.registerModelService !== 'function') throw new Error('Private model service is unavailable')
+    service.registerModelService(handoff.modelService)
+  }
+  if (typeof service.registerModelServiceConsumers !== 'function') throw new Error('Private model consumers are unavailable')
+  service.registerModelServiceConsumers(handoff.consumers ?? [])
   process.stdout.write('[harness-node] private model service registered\n')
+  return prepare
 }
 
 async function resolveImageDesktopBridge(anchor: string): Promise<{
@@ -436,7 +513,8 @@ async function resolveImageDesktopBridge(anchor: string): Promise<{
 
 async function registerPrivateImageCredential(anchor: string, image: PrivateImagePacket): Promise<void> {
   const bridge = await resolveImageDesktopBridge(anchor)
-  bridge.registerDesktopImageBridge?.(image)
+  if (typeof bridge.registerDesktopImageBridge !== 'function') throw new Error('Private image bridge is unavailable')
+  bridge.registerDesktopImageBridge(image)
   process.stdout.write('[harness-node] private image credential registered\n')
 }
 
@@ -448,37 +526,8 @@ async function registerPrivateModelImage(anchor: string): Promise<void> {
     registerModelServiceImage?: (operations: unknown) => void
   }
   const operations = bridge.getDesktopImageBridge?.()
-  if (operations !== undefined) service.registerModelServiceImage?.(operations)
-}
-
-export function formatFatalDiagnostic(error: unknown): string {
-  const original = inspect(error, { depth: 4, maxArrayLength: 50 })
-  const sections: string[] = []
-  const seen = new Set<Error>()
-  const visit = (value: unknown): void => {
-    if (!(value instanceof Error) || seen.has(value)) return
-    seen.add(value)
-    if (value instanceof StartupError) {
-      if (value.startup !== undefined) sections.push(`Configuration file: ${value.startup.configurationPath}`)
-      const entries = inspect(value.entries, { depth: 6, maxArrayLength: null, maxStringLength: 4096 })
-      sections.push('--- startup entries ---', entries.length <= MAX_STARTUP_ENTRY_CHARS
-        ? entries
-        : `${entries.slice(0, MAX_STARTUP_ENTRY_CHARS)}\n… (startup entries truncated at ${MAX_STARTUP_ENTRY_CHARS} characters)`)
-      sections.push(value.composition === undefined
-        ? 'Startup composition diagnostic unavailable.'
-        : `Omitted plugin rows: ${String(value.composition.omittedPlugins)}; omitted missing-service observations: ${String(value.composition.omittedServices)}.`)
-    }
-    visit(value.cause)
-    if (value instanceof AggregateError) for (const item of value.errors) visit(item)
-  }
-  visit(error)
-  sections.unshift(sections.length === 0 || original.length <= MAX_ORIGINAL_ERROR_CHARS
-    ? original
-    : `${original.slice(0, MAX_ORIGINAL_ERROR_CHARS)}\n… (original error truncated at ${MAX_ORIGINAL_ERROR_CHARS} characters)`)
-  const text = sections.join('\n')
-  if (text.length <= MAX_FATAL_DIAGNOSTIC_CHARS) return text
-  const notice = `\n… (Host diagnostic truncated at ${MAX_FATAL_DIAGNOSTIC_CHARS} characters)`
-  return text.slice(0, MAX_FATAL_DIAGNOSTIC_CHARS - notice.length) + notice
+  if (operations === undefined || typeof service.registerModelServiceImage !== 'function') throw new Error('Private image model service is unavailable')
+  service.registerModelServiceImage(operations)
 }
 
 function isDirectRun(): boolean {
@@ -488,7 +537,11 @@ function isDirectRun(): boolean {
 }
 
 if (isDirectRun()) {
-  main().catch((error: unknown) => {
+  const projectDirectory = process.argv[3]
+  const startup = projectDirectory === undefined
+    ? main()
+    : withHostProfileUse(projectDirectory, main)
+  startup.catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error)
     const diagnostic = formatFatalDiagnostic(error)
     sendIpc({ type: 'fatal', message, diagnostic })

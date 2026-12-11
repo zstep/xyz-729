@@ -9,6 +9,7 @@ module.exports = {
     output: 'dist-dev'
   },
   extraMetadata: {
+    ...packageJson.build.extraMetadata,
     name: 'pengbao-ai-dev',
     productName: 'Pengbao AI Dev',
     dshDesktopChannel: 'development'

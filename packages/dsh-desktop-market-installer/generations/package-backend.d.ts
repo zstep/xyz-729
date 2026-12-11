@@ -19,14 +19,25 @@ export interface ProfileBundleInstallRequest {
   onOutput?(text: string, stream: 'stdout' | 'stderr'): void
 }
 
+export interface GenerationInstallationDrift {
+  name: string
+  code: 'external-modification'
+  path: string
+  expectedPath: string
+  recovery: string
+}
+
 export interface ProfileBundlePackageBackend {
   readonly supportsVerifiedInstall: true
-/** Immutable generation roots cannot be safely imported by the running process. */
+  /** Immutable generation roots cannot be safely imported by the running process. */
   readonly supportsImmutableReplacement: true
-  /** Desired generations not yet selected by this Profile; same check as the mutation guard. */
-  readRestartStatus(): Promise<{ restartRequired: boolean; packages: string[] }>
-  /** Resolves undefined for a shared-tree package (the market); pnpm installs it.
-   *  Installs every bundle, including the market, as an immutable generation. */
+  /** Only staged switches require restart; external changes to committed entries need explicit recovery. */
+  readRestartStatus(): Promise<{
+    restartRequired: boolean
+    packages: string[]
+    installationDrift?: GenerationInstallationDrift[]
+  }>
+  /** Installs every bundle, including the market, as an immutable generation. */
   install(request: ProfileBundleInstallRequest): Promise<{
     packageResult: PackageResult
     bundle?: string

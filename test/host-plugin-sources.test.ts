@@ -114,6 +114,7 @@ describe('Desktop host plugin sources', () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-host-sources-'))
     directories.push(root)
     const patchPath = join(root, 'desktop.patch.yml')
+    await setHostPluginEnabled(root, 'dsh-image-generation', false)
     await writeFile(patchPath, '- insert:\n    - id: image\n      name: dsh-image-generation\n')
     await setHostPluginEnabled(root, 'dsh-image-generation', false)
     const outputPath = await prepareHostPluginSourcesPatch(root, patchPath, join(root, 'package.json'))

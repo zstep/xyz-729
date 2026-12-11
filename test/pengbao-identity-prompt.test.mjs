@@ -10,7 +10,9 @@ afterEach(async () => { for (const ctx of roots.splice(0)) await ctx.fiber.dispo
 async function fixture() {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(SystemPrompt, { personaPrefix: 'Keep the user persona.' })
+  // Cordis 4.2 provides a directly constructed service on this context; a sibling
+  // class plugin would stay scoped to its own fiber.
+  new SystemPrompt(ctx, { personaPrefix: 'Keep the user persona.' })
   // No preset runtime is needed to exercise prompt assembly; preserve the host
   // registration seam while using the real Cordis/SystemPrompt lifecycle.
   ctx.provide('agentPresets', { register: async () => () => {} })

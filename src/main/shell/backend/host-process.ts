@@ -2,12 +2,18 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { parsePluginOperationRecord, type PluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+import {
+  HIDE_CONSOLE_BOOTSTRAP_ENV,
+  hideConsoleImportArguments
+} from 'dsh-desktop-market-installer/windows-hide-console'
 import { desktopNodeEnvironment } from './node-environment'
+import { DesktopParentAuthentication } from './parent-authentication'
 
 interface ReadyEvent {
   readonly type: 'ready'
   readonly url: string
   readonly injections?: readonly unknown[]
+  readonly enabledPlugins?: readonly string[]
 }
 
 interface FatalEvent {
@@ -70,6 +76,7 @@ const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 export interface DesktopHostReady {
   readonly url: string
   readonly injections?: readonly unknown[]
+  readonly enabledPlugins?: readonly string[]
 }
 
 /** The child exited, but task teardown did not finish successfully. */
@@ -119,6 +126,11 @@ export interface DesktopHostProcessOptions {
   profile?: string
   inspectPort?: number
   environment?: NodeJS.ProcessEnv
+  /**
+   * Windows-only `--import` that attaches one hidden console before the Host
+   * entry. Absent, non-Windows, or missing files leave argv unchanged.
+   */
+  hideConsoleBootstrapPath?: string
   primaryRuntime?: string
   packageManager?: { readonly pnpm: string, readonly nodeBin: string }
   /** Readiness deadline measured from spawn; defaults to HOST_READY_TIMEOUT_MS. */
@@ -131,6 +143,36 @@ export interface DesktopHostProcessOptions {
   onFailure?: (error: Error) => void
   onPlatformSession?: (session: PlatformSession | null) => void
   onPluginOperation?: (record: PluginOperationRecord) => void
+  /** Raw child output, before the harness log prefixes it. */
+  onOutput?: (source: 'stdout' | 'stderr', chunk: string) => void
+  /**
+   * Child has exited. Finish a partial log line. Stop and restart do not wait
+   * for this, and an inherited pipe that never closes must not block them.
+   */
+  onProcessExit?: (code: number | null, signal: NodeJS.Signals | null) => void
+}
+
+/** Node argv for one Host. `--import` stays ahead of the script so Node consumes it. */
+export function hostLaunchArguments(
+  options: Pick<DesktopHostProcessOptions, 'entry' | 'runtimeDir' | 'projectDir' | 'inspectPort' | 'packageManager' | 'hideConsoleBootstrapPath'> & {
+    primaryRuntime: string
+  },
+  environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform
+): string[] {
+  const bootstrapEnvironment = options.hideConsoleBootstrapPath === undefined
+    ? environment
+    : { ...environment, [HIDE_CONSOLE_BOOTSTRAP_ENV]: options.hideConsoleBootstrapPath }
+  return [
+    '--expose-internals',
+    ...hideConsoleImportArguments(bootstrapEnvironment, platform),
+    ...(options.inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(options.inspectPort)}`]),
+    options.entry,
+    options.runtimeDir,
+    options.projectDir,
+    options.primaryRuntime,
+    ...(options.packageManager === undefined ? [] : [options.packageManager.pnpm, options.packageManager.nodeBin])
+  ]
 }
 
 const PRIVATE_HANDOFF_ENV = 'DSH_DESKTOP_PRIVATE_MODEL_HANDOFF'
@@ -139,6 +181,14 @@ const PRIVATE_HANDOFF_PREFIX = 'dsh-desktop:private-model-'
 
 /** One Web backend running under the Electron executable in Node mode. */
 export class DesktopHostProcess {
+  private readonly authentication = new DesktopParentAuthentication()
+  private startupTimer: ReturnType<typeof setTimeout> | undefined
+  private preparation: Promise<void> | undefined
+  private readonly preparationAbort = new AbortController()
+  private modelHandoff: Promise<void> = Promise.resolve()
+  private cancelModelHandoff: ((error: Error) => void) | undefined
+  private ready = false
+  private readyReceived = false
   private runId: string | undefined
   private child: ChildProcess | undefined
   private readyResolve: (ready: DesktopHostReady) => void = () => {}
@@ -162,66 +212,110 @@ export class DesktopHostProcess {
 
   constructor(private readonly options: DesktopHostProcessOptions) {}
 
-  async start(): Promise<DesktopHostReady> {
-    if (this.child !== undefined) return this.readyPromise
-    // Model-service discovery runs before spawn; a stuck scan must not keep the
-    // splash up without ever creating a Host that could report a failure.
+  start(): Promise<DesktopHostReady> {
+    this.preparation ??= Promise.resolve().then(() => this.spawnHost()).catch((error: unknown) => {
+      this.fail(error instanceof Error ? error : new Error('dsh desktop host preparation failed'))
+    })
+    return this.readyPromise
+  }
+
+  private async spawnHost(): Promise<void> {
+    // Discovery is bounded even before a Host exists to report failures.
+    const signal = this.preparationAbort.signal
+    signal.throwIfAborted()
+    let onAbort = (): void => {}
+    const stopped = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(signal.reason)
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
     const privateHandoff = await within(
-      Promise.resolve(this.options.privateHandoff?.()),
+      Promise.race([Promise.resolve().then(() => this.options.privateHandoff?.()), stopped]),
       HOST_PREPARATION_TIMEOUT_MS,
       'dsh desktop host preparation timed out'
-    )
+    ).finally(() => { signal.removeEventListener('abort', onAbort) })
+    signal.throwIfAborted()
+    // --import is a Node flag; argv[4] still names the primary runtime payload.
     const primaryRuntime = this.options.primaryRuntime ?? join(this.options.runtimeDir, '..', 'runtime', 'primary-runtime')
-    const child = spawn(this.options.node, [
-      '--expose-internals',
-      ...(this.options.inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(this.options.inspectPort)}`]),
-      this.options.entry,
-      this.options.runtimeDir,
-      this.options.projectDir,
-      primaryRuntime,
-      ...(this.options.packageManager === undefined ? [] : [this.options.packageManager.pnpm, this.options.packageManager.nodeBin])
-    ], {
+    const environment: NodeJS.ProcessEnv = {
+      ...this.options.environment,
+      DSH_DESKTOP_PROFILE: this.options.profile ?? 'desktop',
+      ...(this.options.hideConsoleBootstrapPath === undefined
+        ? {}
+        : { [HIDE_CONSOLE_BOOTSTRAP_ENV]: this.options.hideConsoleBootstrapPath })
+    }
+    delete environment[PRIVATE_HANDOFF_ENV]
+    if (privateHandoff !== undefined) environment[PRIVATE_HANDOFF_ENV] = '1'
+    const child = spawn(this.options.node, hostLaunchArguments({
+      ...this.options,
+      primaryRuntime
+    }, environment), {
       cwd: this.options.projectDir,
-      env: desktopNodeEnvironment(this.options.node, undefined, {
-        ...this.options.environment,
-        DSH_DESKTOP_PROFILE: this.options.profile ?? 'desktop',
-        ...(privateHandoff === undefined ? {} : { [PRIVATE_HANDOFF_ENV]: '1' })
-      }, this.options.dshHome),
+      env: desktopNodeEnvironment(this.options.node, undefined, environment, this.options.dshHome),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc']
     })
     this.child = child
+    this.startupTimer = setTimeout(() => {
+      this.fail(new Error('dsh desktop host authentication startup timed out'))
+      child.kill('SIGTERM')
+    }, 60_000)
+    this.startupTimer.unref?.()
     const readyTimeoutMs = this.options.readyTimeoutMs ?? HOST_READY_TIMEOUT_MS
     this.readyTimer = setTimeout(() => {
-      this.readyTimer = undefined
       if (this.child !== child || this.stopping) return
       const suffix = this.stderr.trim() === '' ? '' : `: ${this.stderr.trim().slice(-5_000)}`
       this.fail(new Error(`dsh desktop host did not become ready within ${String(Math.round(readyTimeoutMs / 1000))}s${suffix}`))
+      child.kill('SIGTERM')
     }, readyTimeoutMs)
     this.readyTimer.unref?.()
-    const capture = (chunk: string): void => {
+    child.once('disconnect', () => { this.fail(new Error('dsh desktop host authentication channel disconnected')) })
+    const capture = (source: 'stdout' | 'stderr') => (chunk: string): void => {
       this.stderr = redactHostOutput(this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS)
+      try {
+        this.options.onOutput?.(source, chunk)
+      } catch (error) {
+        console.error('desktop host log sink failed', error)
+      }
     }
     child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', capture)
+    child.stdout?.on('data', capture('stdout'))
     child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', capture)
+    child.stderr?.on('data', capture('stderr'))
     child.on('message', (message: unknown) => { this.receive(child, message) })
     child.once('error', error => { this.fail(error) })
     if (privateHandoff !== undefined) {
-      void this.deliverPrivateHandoff(child, privateHandoff).catch((error: unknown) => {
-        this.fail(error instanceof Error ? error : new Error(String(error)))
+      this.modelHandoff = this.deliverPrivateHandoff(child, privateHandoff)
+      void this.modelHandoff.catch((error: unknown) => {
+        if (this.stopping || this.failureReported) return
+        this.fail(error instanceof Error ? error : new Error('Private model handoff failed'))
         if (child.exitCode === null) child.kill('SIGTERM')
       })
     }
     this.exitPromise = new Promise(resolve => {
-      child.once('close', code => {
+      // Spawn failures emit `error` without an `exit` event.
+      child.once('error', () => { if (child.pid === undefined) resolve() })
+      // A plugin subprocess may inherit stdout/stderr and keep those pipes open
+      // after the Host exits. Waiting for `close` then makes a successful stop
+      // time out and prevents restart even after SIGKILL. Process lifetime ends
+      // at `exit`; pipe cleanup is not proof that the old Host is still alive.
+      child.once('exit', (code, signal) => {
+        try {
+          this.options.onProcessExit?.(code, signal)
+        } catch (error) {
+          console.error('desktop host log finish failed', error)
+        }
         const suffix = this.stderr.trim() === '' ? '' : `: ${this.stderr.trim()}`
         if (code !== 0 && code !== null) this.fail(new Error(`dsh desktop host exited with ${String(code)}${suffix}`))
         else this.fail(new Error(`dsh desktop host stopped${suffix}`))
         resolve()
       })
     })
-    return this.readyPromise
+  }
+
+  /** Main-only cookie for the current, successfully authenticated Host. */
+  async readyCookie(): Promise<string> {
+    await this.readyPromise
+    if (!this.ready || this.failureReported || this.stopping) throw new Error('dsh desktop host authentication is unavailable')
+    return this.authentication.readyCookie()
   }
 
   async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
@@ -261,10 +355,18 @@ export class DesktopHostProcess {
   }
 
   async stop(requireGraceful = false): Promise<void> {
-    const child = this.child
-    if (child === undefined) return
     this.stopping = true
-    this.clearReadyTimer()
+    const stopped = new Error('dsh desktop host stopped')
+    this.preparationAbort.abort(stopped)
+    this.clearStartupTimers()
+    this.cancelModelHandoff?.(stopped)
+    const child = this.child
+    if (child === undefined) {
+      if (this.preparation !== undefined) await this.preparation
+      else void this.readyPromise.catch(() => { /* Stop before the first start has no waiting caller. */ })
+      this.readyReject(stopped)
+      return
+    }
     this.options.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, error => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
@@ -305,12 +407,35 @@ export class DesktopHostProcess {
       child.kill('SIGTERM')
       return
     }
-    if (event.type === 'starting') this.runId = event.runId
-    else if (event.type === 'ready') {
-      this.clearReadyTimer()
-      this.readyResolve({ url: event.url, injections: event.injections })
-    }
-    else if (event.type === 'platform-session') this.options.onPlatformSession?.(event.session)
+    if (event.type === 'starting') {
+      if (this.stopping || this.failureReported) return
+      if (this.runId !== undefined) {
+        this.fail(new Error('dsh desktop host repeated its authentication startup'))
+        child.kill('SIGTERM')
+        return
+      }
+      this.runId = event.runId
+      void this.authentication.deliver(child).then(() => { clearTimeout(this.startupTimer) })
+        .catch((error: Error) => { this.fail(error); child.kill('SIGTERM') })
+    } else if (event.type === 'ready') {
+      if (this.stopping || this.failureReported) return
+      if (this.readyReceived) {
+        this.fail(new Error('dsh desktop host repeated readiness'))
+        child.kill('SIGTERM')
+        return
+      }
+      this.readyReceived = true
+      void Promise.all([this.authentication.readyCookie(), this.modelHandoff]).then(() => {
+        if (this.child !== child || this.failureReported || this.stopping || !child.connected) return
+        this.clearStartupTimers()
+        this.ready = true
+        this.readyResolve({
+          url: event.url,
+          injections: event.injections,
+          ...(event.enabledPlugins === undefined ? {} : { enabledPlugins: event.enabledPlugins })
+        })
+      }).catch((error: Error) => { this.fail(error); child.kill('SIGTERM') })
+    } else if (event.type === 'platform-session') this.options.onPlatformSession?.(event.session)
     else if (event.type === 'shutdown-complete') {
       if (this.stopping) this.shutdownCompleted = true
       else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
@@ -331,24 +456,28 @@ export class DesktopHostProcess {
     return new Promise<void>((resolve, reject) => {
       let finished = false
       let sent = false
+      let timer: ReturnType<typeof setTimeout> | undefined
       const finish = (error?: Error): void => {
         if (finished) return
         finished = true
         clearTimeout(timer)
         this.privateHandoffListener = undefined
-        child.off('exit', exited)
-        child.off('error', errored)
+        this.cancelModelHandoff = undefined
         if (error === undefined) resolve()
         else reject(error)
       }
-      const exited = (): void => finish(new Error('Host exited before private model handoff'))
-      const errored = (): void => finish(new Error('Host failed before private model handoff'))
       const listener = (message: unknown): void => {
         if (finished || typeof message !== 'object' || message === null || !('kind' in message)) return
         const kind = message.kind
         if (kind === 'dsh-desktop:private-model-ready') {
           if (sent) return
+          if (this.runId === undefined) {
+            finish(new Error('Host requested private model handoff before Desktop authentication'))
+            return
+          }
           sent = true
+          timer = setTimeout(() => finish(new Error('Private model handoff timed out')), PRIVATE_HANDOFF_TIMEOUT_MS)
+          timer.unref?.()
           if (!child.connected || typeof child.send !== 'function') {
             finish(new Error('Host has no private message channel'))
             return
@@ -363,13 +492,17 @@ export class DesktopHostProcess {
         } else if (kind === 'dsh-desktop:private-model-received' && sent) {
           finish()
         } else if (kind === 'dsh-desktop:private-model-rejected' && sent) {
-          finish(new Error('Host rejected private model handoff'))
+          // A structured fatal event normally follows. Readiness is never
+          // accepted after rejection; timeout still covers a silent child.
+          this.privateHandoffListener = (next: unknown) => {
+            if (typeof next === 'object' && next !== null && 'kind' in next && next.kind === 'dsh-desktop:private-model-received') {
+              finish(new Error('Host acknowledged a rejected private model handoff'))
+            }
+          }
         }
       }
-      const timer = setTimeout(() => finish(new Error('Private model handoff timed out')), PRIVATE_HANDOFF_TIMEOUT_MS)
       this.privateHandoffListener = listener
-      child.once('exit', exited)
-      child.once('error', errored)
+      this.cancelModelHandoff = finish
     })
   }
 
@@ -410,13 +543,17 @@ export class DesktopHostProcess {
     }
   }
 
-  private clearReadyTimer(): void {
-    if (this.readyTimer !== undefined) clearTimeout(this.readyTimer)
+  private clearStartupTimers(): void {
+    clearTimeout(this.startupTimer)
+    this.startupTimer = undefined
+    clearTimeout(this.readyTimer)
     this.readyTimer = undefined
   }
 
   private fail(error: Error): void {
-    this.clearReadyTimer()
+    this.clearStartupTimers()
+    this.ready = false
+    this.cancelModelHandoff?.(error)
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
     this.options.onPlatformSession?.(null)
     this.readyReject(error)
@@ -449,7 +586,12 @@ export function readDesktopHostEvent(message: unknown): DesktopHostEvent | undef
     case 'shutdown-complete':
       return { type: 'shutdown-complete' }
     case 'ready':
-      return typeof candidate.url === 'string' ? { type: 'ready', url: candidate.url, injections: injections(candidate.injections) } : undefined
+      return typeof candidate.url === 'string' && isPrivateHostUrl(candidate.url) ? {
+        type: 'ready',
+        url: candidate.url,
+        injections: injections(candidate.injections),
+        ...pluginIds(candidate.enabledPlugins)
+      } : undefined
     case 'platform-session':
       return platformSession(candidate.session)
     case 'fatal':
@@ -485,8 +627,23 @@ export function readDesktopHostEvent(message: unknown): DesktopHostEvent | undef
   }
 }
 
+/** Ready carries only an owned loopback origin, never authentication parameters. */
+function isPrivateHostUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname === '127.0.0.1'
+      && url.port !== '' && url.username === '' && url.password === ''
+      && url.pathname === '/' && url.search === '' && url.hash === ''
+  } catch { return false }
+}
+
 function injections(value: unknown): readonly unknown[] | undefined {
   return Array.isArray(value) ? value : undefined
+}
+
+function pluginIds(value: unknown): { readonly enabledPlugins: readonly string[] } | Record<string, never> {
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) return {}
+  return { enabledPlugins: value }
 }
 
 function platformSession(session: unknown): PlatformSessionEvent | undefined {

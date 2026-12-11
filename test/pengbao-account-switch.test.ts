@@ -74,7 +74,7 @@ describe('controlled Pengbao account switch', () => {
 
   it.each(['zh', 'en'] as const)('exposes a native caption command in %s without a credential IPC', locale => {
     const run = vi.fn()
-    const menu = windowsMenuTemplate('application', locale, 1, { run, sendEditingKey: vi.fn() })
+    const menu = windowsMenuTemplate('application', locale, 1, { run, sendEditingKey: vi.fn() }, 'Pengbao AI')
     const item = menu.find(entry => entry.label === (locale === 'zh' ? '切换账号…' : 'Switch Account…'))
     expect(item).toBeDefined()
     // Electron supplies these arguments; this command does not consume them.

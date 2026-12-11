@@ -20,7 +20,7 @@ export async function readDisabledHostPlugins(dshHome: string): Promise<string[]
   try {
     source = await readFile(join(dshHome, STATE_FILE), 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [...DEFAULT_DISABLED_HOST_PLUGINS]
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw error
   }
   const state: unknown = JSON.parse(source)

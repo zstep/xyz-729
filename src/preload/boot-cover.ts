@@ -16,6 +16,7 @@ const MARK_ASPECT_RATIO = '1 / 1'
 export interface BootCoverOptions {
   document: Document
   locale: DesktopLocale
+  productName?: string
   stallMs?: number
   schedule?: (callback: () => void, delayMs: number) => number
   cancel?: (timer: number) => void
@@ -157,7 +158,9 @@ export function mountBootCover(href: string, options: BootCoverOptions): BootCov
   const relabel = (): void => {
     const active = desktopLocale(doc.documentElement?.lang) ?? locale
     const stalled = cover.hasAttribute('data-stalled')
-    title.textContent = updateText(active, stalled ? 'stalled' : 'starting')
+    // The product's Chinese name stays Chinese when the document language is zh.
+    const productName = options.productName ?? (active.startsWith('zh') ? '鹏宝 AI' : 'Pengbao AI')
+    title.textContent = updateText(active, stalled ? 'stalled' : 'starting', { app: productName })
     status.textContent = updateText(active, stalled ? 'stillLoading' : 'firstLaunch')
   }
   relabel()

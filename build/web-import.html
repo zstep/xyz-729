@@ -205,7 +205,7 @@
       if (navigator.platform.toLowerCase().startsWith('win')) {
         document.documentElement.dataset.platform = 'windows'
       }
-      document.title = model.heading || 'Pengbao AI'
+      document.title = model.brand || (model.locale === 'zh' ? '鹏宝 AI' : 'Pengbao AI')
       const setText = (id, value) => {
         const node = document.getElementById(id)
         if (node) node.textContent = value || ''

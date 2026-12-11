@@ -12,12 +12,12 @@ const defaults = () => ({ revision: 0, provider: 'bytedance', writable: true, ca
   profiles: Object.fromEntries(Object.entries(DEFAULTS).map(([name, value]) => [name, { ...value, configured: false }])) })
 async function mount(settings, handleSave, locale = 'en') {
   const source = await readFile(resolve('packages/dsh-image-generation/client.js'), 'utf8')
-  const primitives = await readFile(createRequire(resolve('package.json')).resolve('@deepseek-ai/dsh-client-ui-primitives'), 'utf8')
-  const exports = primitives.match(/export \{([^}]+)\}/)[1].split(',').map(value => value.trim())
+  const primitives = await readFile(createRequire(resolve('package.json')).resolve('@deepseek-ai/dsh-client-ui-primitives/client'), 'utf8')
+  const exports = [...primitives.matchAll(/\bexports\.([\w$]+)\s*=/g)].map(match => match[1])
   let plugin, translations
   const require = name => {
     if (name === 'react') return React
-    if (name === '@deepseek-ai/dsh-client-ui-primitives') return new Proxy({}, { get(_target, key) {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return new Proxy({}, { get(_target, key) {
       expect(exports).toContain(key)
       if (key === 'Menu') return ({ anchor, open, items, onSelect }) => React.createElement(React.Fragment, null, anchor,
         open && items.map(item => React.createElement('button', { key: item.id, type: 'button', 'data-option': item.id, onClick: () => onSelect(item.id) }, item.label)))
@@ -32,12 +32,12 @@ async function mount(settings, handleSave, locale = 'en') {
     locale: { register(_ns, value) { translations = value }, bind: () => key => translations[locale][key] || key },
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose) },
     slots: {
-      inject(name, fn) { if (['settings.plugins.tab', 'conversation.chat.node'].includes(name)) fn() },
+      inject(name, fn) { if (['settings.section', 'conversation.chat.node'].includes(name)) fn() },
       register(options, Component) { entries.push({ options, Component }) }
     }
   })
   expect(Object.keys(translations.zh).sort()).toEqual(Object.keys(translations.en).sort())
-  const entry = entries.find(item => item.options.name === 'settings.plugins.tab')
+  const entry = entries.find(item => item.options.name === 'settings.section')
   expect(entry.options.id).toBe('image-generation')
   const fetchMock = vi.fn(async (_url, options) => ({ ok: true, text: async () => JSON.stringify(options.method === 'POST' && handleSave ? await handleSave(JSON.parse(options.body), options) : settings) }))
   vi.stubGlobal('fetch', fetchMock)

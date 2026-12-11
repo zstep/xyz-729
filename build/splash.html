@@ -28,5 +28,10 @@
         <img class="mark" src="pengbao-b2-mark.png" width="480" height="480" alt="" />
       </div>
     </main>
+    <script>
+      const productName = new URLSearchParams(location.search).get('productName') || 'DSH Desktop'
+      document.title = productName
+      document.querySelector('main').setAttribute('aria-label', productName)
+    </script>
   </body>
 </html>

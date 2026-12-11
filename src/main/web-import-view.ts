@@ -1,4 +1,5 @@
 import type { WebHomePreview } from './profile/web-home-import'
+import { PENGBAO_PRODUCT } from './enterprise/config'
 
 export type WebImportLocale = 'en' | 'zh'
 
@@ -20,6 +21,7 @@ export interface WebImportViewModel {
 
 export function buildWebImportViewModel(options: {
   locale: WebImportLocale
+  productName?: string
   preview: WebHomePreview
   notice?: string
 }): WebImportViewModel {
@@ -44,7 +46,7 @@ export function buildWebImportViewModel(options: {
 
   return {
     locale: options.locale,
-    brand: '鹏宝 AI',
+    brand: options.productName ?? (zh ? PENGBAO_PRODUCT.name : PENGBAO_PRODUCT.nameEn),
     badge: zh ? '导入' : 'Import',
     heading: zh ? '发现网页版数据' : 'Web Harness data found',
     summary: zh

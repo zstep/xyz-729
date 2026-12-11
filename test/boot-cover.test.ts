@@ -75,6 +75,11 @@ describe('boot cover target', () => {
 })
 
 describe('boot cover lifecycle', () => {
+  it('renders the supplied product name as text during startup', () => {
+    const { doc, cover } = mountHarnessCover({ productName: 'Product <Dev>' })
+    expect(doc.getElementById(BOOT_COVER_ID)?.shadowRoot?.querySelector('h1')?.textContent).toBe('Starting Product <Dev>')
+    cover?.dispose()
+  })
   it('relabels startup and stalled text from the current Harness document language', async () => {
     const { doc, timers, cover } = mountHarnessCover()
     doc.documentElement.lang = 'ja'
@@ -131,7 +136,7 @@ expect(shadow?.querySelector('h1')?.textContent).toBe('Starting Pengbao AI')
     })
     expect(doc.body).toBeNull()
     const painted = doc.getElementById(BOOT_COVER_ID)
-expect(painted?.shadowRoot?.querySelector('h1')?.textContent).toBe('正在启动鹏宝 AI')
+expect(painted?.shadowRoot?.querySelector('h1')?.textContent).toBe('正在启动 鹏宝 AI')
     expect(painted?.shadowRoot?.querySelector('img.mark')?.getAttribute('src')).toBe(BOOT_COVER_MARK_URL)
     expect(doc.getElementById(BOOT_COVER_STYLE_ID)?.textContent).toContain('body, body *')
 
@@ -152,7 +157,7 @@ expect(painted?.shadowRoot?.querySelector('h1')?.textContent).toBe('正在启动
 
   it('uses the Chinese startup copy', () => {
     const { doc, cover } = mountHarnessCover({ locale: 'zh' })
-    expect(doc.getElementById(BOOT_COVER_ID)?.shadowRoot?.querySelector('h1')?.textContent).toBe('正在启动鹏宝 AI')
+    expect(doc.getElementById(BOOT_COVER_ID)?.shadowRoot?.querySelector('h1')?.textContent).toBe('正在启动 鹏宝 AI')
     cover?.dispose()
   })
 

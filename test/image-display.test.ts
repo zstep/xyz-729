@@ -7,7 +7,7 @@ const React = require('react')
 const { act } = React
 const { createRoot } = require('react-dom/client')
 import { describe, expect, it, vi } from 'vitest'
-import { patchPath, projectRoot } from './patch-path'
+import { projectRoot } from './patch-path'
 
 // A separate patched-copy root can validate patches without editing installed dependencies.
 const bundle = (name: string, file = 'client.js') => readFile(path.join(process.env.DSH_IMAGE_TEST_ROOT || projectRoot, 'node_modules/@deepseek-ai', name, 'lib', file), 'utf8')
@@ -15,7 +15,7 @@ const bundle = (name: string, file = 'client.js') => readFile(path.join(process.
 async function mediaHelpers() {
   const source = await bundle('dsh-client-ui-chat')
   const helpers = ['isWindowsStylePath', 'isAbsoluteWorkspacePath', 'resolveWorkspacePath', 'fileMediaUrl']
-    .map(name => source.match(new RegExp(`^(\\t*)function ${name}\\([^]*?^\\1\\}`, 'm'))?.[0]).join('\n')
+    .map(name => source.match(new RegExp(`function ${name}\\([^]*?}(?=function |const |let |var |\\r?\\n)`, 'm'))?.[0]).join('\n')
   return new Function(`${helpers}; return {fileMediaUrl, resolveWorkspacePath}`)() as {
     fileMediaUrl(base: string, path: string): string | undefined
     resolveWorkspacePath(cwd: string, path: string): string
@@ -23,32 +23,31 @@ async function mediaHelpers() {
 }
 
 describe('desktop image transport', () => {
-  it.each(['dsh-desktop://harness/', 'dsh-app://app/', 'http://127.0.0.1:43130/', 'https://example.com/prefix/'])(
+  it.each(['dsh-app://app/', 'http://127.0.0.1:43130/', 'https://example.com/prefix/'])(
     'resolves settled workspace images on %s', async base => {
       const { fileMediaUrl, resolveWorkspacePath } = await mediaHelpers()
       const file = resolveWorkspacePath('/workspace', 'generate/image/lighthouse.png')
       expect(fileMediaUrl(base, file)).toBe(new URL(`api/file?path=${encodeURIComponent(file)}`, base).href)
     })
 
-  it.each(['dsh-desktop://harness.evil/', 'dsh-desktop://user@harness/', 'dsh-desktop://harness:123/', 'dsh-desktop://desktop/', 'file:///tmp/', 'javascript:alert(1)'])(
+  it.each(['dsh-desktop://harness.evil/', 'dsh-desktop://user@harness/', 'dsh-desktop://harness:123/', 'file:///tmp/', 'javascript:alert(1)'])(
     'rejects unsupported file transports %s', async base => {
       expect((await mediaHelpers()).fileMediaUrl(base, '/workspace/image.png')).toBeUndefined()
     })
 
   it.each(['relative.png', '//server/image.png', '\\\\server\\image.png', '/workspace/bad\n.png'])(
     'retains file path restrictions for %j', async file => {
-      expect((await mediaHelpers()).fileMediaUrl('dsh-desktop://harness/', file)).toBeUndefined()
+      expect((await mediaHelpers()).fileMediaUrl('dsh-app://app/', file)).toBeUndefined()
     })
 
   it('restricts rewritten desktop sources to the authenticated file endpoint', async () => {
-    const source = await bundle('dsh-client-ui-primitives', 'index.js')
-    const routes = source.match(/const DESKTOP_MEDIA_ROUTES = \[[^]*?\n\]/)?.[0]
-    const helper = source.match(/function vocabularyImageUrl\([^]*?\n\}/)?.[0]
+    const source = await bundle('dsh-client-ui-primitives')
+    const routes = source.match(/const DESKTOP_MEDIA_ROUTES =?\s*\[[^\]]+\]/)?.[0]
+      ?? source.match(/const DESKTOP_MEDIA_ROUTES=\[[^\]]+\]/)?.[0]
+    const helper = source.match(/function vocabularyImageUrl\([^]*?}(?=function |\r?\n)/)?.[0]
     const allow = new Function(`${routes}; ${helper}; return vocabularyImageUrl`)()
-    expect(allow('dsh-desktop://harness/api/file?path=%2Fworkspace%2Fa.png')).toBe('dsh-desktop://harness/api/file?path=%2Fworkspace%2Fa.png')
-    for (const url of ['dsh-desktop://harness.evil/api/file?path=x', 'dsh-desktop://user@harness/api/file?path=x', 'dsh-desktop://harness/api/other?path=x', 'file:///tmp/a.png']) expect(allow(url)).toBeUndefined()
-    expect(await readFile(patchPath('@deepseek-ai/dsh-client-ui-chat'), 'utf8')).toContain('dsh-desktop://harness/')
-    expect(await readFile(patchPath('@deepseek-ai/dsh-client-ui-primitives'), 'utf8')).toContain('dsh-desktop://harness/api/file?')
+    expect(allow('dsh-app://app/api/file?path=%2Fworkspace%2Fa.png')).toBe('dsh-app://app/api/file?path=%2Fworkspace%2Fa.png')
+    for (const url of ['dsh-app://app.evil/api/file?path=x', 'dsh-app://user@app/api/file?path=x', 'dsh-app://app/api/other?path=x', 'file:///tmp/a.png']) expect(allow(url)).toBeUndefined()
   })
 })
 
@@ -85,12 +84,13 @@ it.each([false, true])('mounts the built-in generated image using the current ga
   vi.stubGlobal('fetch', fetchMock)
   if (retry) fetchMock.mockRejectedValueOnce(new Error('Preview unavailable'))
   const gallery = vi.fn((_name: string, props: any) => React.createElement('img', { src: props.images[0].preview.url }))
+  const loadImage = vi.fn(async () => 'blob:ordinary-attachment')
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
   try {
     await act(async () => root.render(React.createElement(Component, {
       node: { data: { sha256: 'a'.repeat(64), width: 128, height: 96 } },
-      ...options.inject('session/fixture'), renderFactorySlot: gallery, t: (key: string) => key
+      ...options.inject('session/fixture'), loadImage, renderFactorySlot: gallery, t: (key: string) => key
     })))
     if (retry) {
       expect(container.querySelector('button')?.textContent).toBe('previewRetry')
@@ -98,8 +98,9 @@ it.each([false, true])('mounts the built-in generated image using the current ga
     }
     expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:fixture-image')
     expect(gallery).toHaveBeenCalledWith('conversation.images.content', {
-      images: [{ preview: { url: 'blob:fixture-image', width: 128, height: 96, name: 'generatedImage' } }], align: 'start'
+      images: [{ preview: { url: 'blob:fixture-image', width: 128, height: 96, name: 'generatedImage' } }], loadImage, align: 'start'
     })
+    expect(loadImage).not.toHaveBeenCalled()
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/image-generation.preview?session=session%2Ffixture&asset=${'a'.repeat(64)}`)
   } finally {
     await act(async () => root.unmount()); container.remove(); disposers.reverse().forEach(dispose => dispose()); vi.unstubAllGlobals()

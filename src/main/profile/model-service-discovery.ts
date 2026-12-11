@@ -50,7 +50,7 @@ interface StaticSource {
 }
 
 const ADAPTERS = new Map<string, { version: string; adapter: ReviewedAdapter; capabilities: ModelServiceCapability[] }>([
-  ['@deepseek-ai/dsh-llm-pi-ai', { version: '0.2.2-rc.1', adapter: 'llm-pi-ai', capabilities: ['chat.completions'] }],
+  ['@deepseek-ai/dsh-llm-pi-ai', { version: '0.2.3-alpha.3', adapter: 'llm-pi-ai', capabilities: ['chat.completions'] }],
   ['dsh-desktop-imagegen', { version: '0.1.0', adapter: 'desktop-imagegen', capabilities: ['chat.completions', 'image.generate'] }],
   ['dsh-image-generation', { version: '0.1.0', adapter: 'image-generation', capabilities: ['image.generate'] }]
 ])
@@ -221,7 +221,7 @@ async function inspectCandidate(candidate: Candidate): Promise<ModelServiceConsu
     if (!adapter && !declaration) {
       // Reviewed runtime bundles compose infrastructure, not model consumers.
       // Never hide declarations or unknown/replaced versions of these packages.
-      if (resolved.installationOwned && pkg.version === '0.2.2-alpha.2' &&
+      if (resolved.installationOwned && pkg.version === '0.2.3-alpha.3' &&
         ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'].includes(candidate.id)) return undefined
       return ADAPTERS.has(candidate.id) || candidate.showUnsupported
         ? { id: candidate.id, version: pkg.version, status: 'needs-adapter', capabilities: [] }

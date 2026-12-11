@@ -34,11 +34,9 @@ export function bundledHarnessVersion(appPath: string): string | undefined {
 export function aboutDetail(
   desktopVersion: string,
   harnessVersion: string | undefined,
-  locale: DesktopLocale
+  locale: DesktopLocale,
+  productName = 'Pengbao AI'
 ): string {
-const harness = harnessVersion ?? updateText(locale, 'unknown')
-  if (locale === 'zh') {
-    return `鹏宝 AI 版本：${desktopVersion}\n内置 Harness 版本：${harness}\n\nHarness 随鹏宝 AI 更新。`
-  }
-  return `Pengbao AI version: ${desktopVersion}\nBundled Harness version: ${harness}\n\nHarness is updated with Pengbao AI.`
+  const harness = harnessVersion ?? updateText(locale, 'unknown')
+  return `${updateText(locale, 'desktopVersion', { version: desktopVersion, app: productName })}\n${updateText(locale, 'harnessVersion', { version: harness })}\n\n${updateText(locale, 'harnessUpdated', { app: productName })}`
 }

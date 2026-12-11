@@ -267,11 +267,12 @@ export async function installPluginConfigurationRuntime(ctx) {
     const approved = entry.options.config
     return controller.resolve(entry.options.id, approved === undefined ? resolved : approved, resolved)
   }, { global: true, prepend: true })
-  unhookUpdate = ctx.on('internal/update', function (config, noSave, next) {
-    const entry = this?.entry
-    if (!entry || carrier(entry) || this?.parent?.fiber?.entry === entry) return next()
-    const guarded = controller.guardUpdate(entry.options.id, config, noSave)
-    return next(guarded, noSave)
+  // Cordis 4.2 emits the raw value before the loader persists it. The update
+  // waterfall runs later, on resolved values that may hold a live credential.
+  unhookUpdate = ctx.on('internal/commit', (fiber, raw) => {
+    const entry = fiber?.entry
+    if (!entry || carrier(entry) || fiber?.parent?.fiber?.entry === entry) return
+    controller.guardUpdate(entry.options.id, raw, false)
   }, { global: true, prepend: true })
   try {
     for (const record of await readPluginConfigurations(profile.dir)) {

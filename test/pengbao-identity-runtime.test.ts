@@ -59,9 +59,8 @@ export function apply(ctx) {
       primaryRuntime: join(home, 'unused-runtime')
     })
     const ready = await host.start()
-    const login = await fetch(ready.url, { redirect: 'manual' })
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-    await login.body?.cancel()
+    // The Host admits only the parent-delivered credential; no URL token or cookie handoff.
+    const cookie = await host.readyCookie()
     const response = await fetch(new URL('/api/identity-fixture', ready.url), {
       method: 'POST', headers: { Cookie: cookie }, signal: AbortSignal.timeout(15_000)
     })

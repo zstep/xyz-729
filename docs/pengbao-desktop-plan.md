@@ -181,6 +181,17 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 本地包锁文件与 manifest 的依赖、peer 及 link 元数据一致。dsh／app-boot／settings 三份权威补丁均通过 Git 与 patch-package 语法、临时副本重放及 JS 语法检查；app-boot 使用匹配锁文件 SHA-512 的原始缓存包，另两份使用安装副本反向还原并核对已有原始 blob；settings 声明文件缺少原始 blob，未取得该文件的独立 pristine 证明。本次未执行全新 npm ci／完整 postinstall，不能将局部补丁重放等同于全新安装验收。
 - 未读取真实供应商密钥、改线上配置、部署后端、自动收费测试、关闭用户应用或清除数据；未构建新安装包、提交推送、签名、公证或发布。现有安装包不会自动获得这些源码变更。
 
+### 2026-12-11 上游同步完成候选
+
+- `main` 已快进到 `624eaddd`（上游 V0.15.0 之后）并推送到 fork。`prod` 基于 `822baefc` 试合并 `main`，在独立工作树解决全部 58 个冲突；合并提交尚未推送，待完整回归。
+- 移植要点：保留 `src/host` 私有模型凭据接缝并在 `0.2.3-alpha.3` 适配器补丁中重放（一次注册、仅本机网关、推理路由同时校验 profile 与模型级 baseURL，模型发现不再借道令牌）；`prepareHost` 改为根 `runProfile` 钩子，在插件行挂载前安装配置运行时；配置持久化守卫改挂 Cordis 4.2 的 `internal/commit(fiber, raw)`。
+- 插件契约：图片与模型连接页从已移除的 `settings.plugins.tab` 迁到 `settings.section`；预览 loader 改名 `loadGeneratedImage` 并向官方 `conversation.images.content` 传入真实 `loadImage`；`dsh-image-generation` 客户端改用 `primitives/client`；模型消费者与连接检查精确版本升到 `0.2.3-alpha.3`。
+- 组合与分发：`dsh-image-generation` 恢复到普通 Profile；`dsh-desktop-model-service`、`dsh-image-generation`、`dsh-desktop-imagegen` 通过根 `dshDesktopHostPlugins` 与 `build.extraMetadata` 声明为安装插件，产品补丁避免重复插入；Safe Mode 只保留安装锚点可解析的客户端界面，不挂模型服务或图片。市场安装器继续不进入默认组合。
+- 品牌与更新：桌面语言菜单改为 `{app}` 模板并用鹏宝名称；更新保持鹏宝网站更新路径，远端遥测关闭；启动日志保留阶段耗时。
+- 已知遗留：Studio 内“管理模型”按钮派发的 `dsh-desktop-model-service:open` 事件在 alpha 设置壳中暂无监听，用户需从设置页手动进入；旧 `dsh-settings-plugins:select` 导航及其测试随旧设置页移除。需后续用官方设置壳入口补齐并做真实界面验收。
+- 合并后补强：插件管理器 alpha 补丁重新挂入 immutable replacement（不先删除即可替换 generation）；app-boot 补丁恢复安装自有默认行的可编辑语义（Studio/模型连接设置可被 Profile 覆盖）；启动封面中文名改用“鹏宝 AI”；真实 Host 身份测试改用父进程凭据；产品边界用例按鹏宝网站更新与可选 CUA 包适配。
+- 验证：隔离工作树完整 `npm ci`（postinstall 补丁全量重放）通过；锁定的 Windows Electron 44.7.0 下类型检查、Host 进程鉴权、设置/图片/菜单/锁文件/打包闭包定向回归通过，普通与 Safe Mode 真实 Host 启动通过；PPT 与 Office 资源按锁定输入重建。完整测试套件与安装包门禁尚需本轮合并提交后执行。
+
 ## 实施顺序
 
 ### 1. 固定协议与产品配置
