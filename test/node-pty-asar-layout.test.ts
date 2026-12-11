@@ -50,6 +50,7 @@ describe.runIf(process.platform === 'darwin')('node-pty in the packaged asar lay
     const exitCode = await new Promise<number>(resolve => terminal.onExit(({ exitCode }) => resolve(exitCode)))
 
     expect(exitCode).toBe(0)
-    expect(output).toContain('dsh-pty-ok')
+    // Data frames can arrive just after the exit callback under CI load.
+    await vi.waitFor(() => { expect(output).toContain('dsh-pty-ok') }, { timeout: 2000 })
   })
 })

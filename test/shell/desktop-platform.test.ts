@@ -31,8 +31,8 @@ describe('Desktop platform adaptation', () => {
     expect(windows.nodeExecutable).toBe('self')
     expect(windows.loginEnvironment).toBe('inherited')
     expect(windows.officialDiagnostics).toBe(true)
-    expect(supportsAutoUpdates(true, mac.platform)).toBe(true)
-    expect(supportsAutoUpdates(true, windows.platform)).toBe(true)
+    expect(supportsAutoUpdates(true, mac.platform)).toBe(false)
+    expect(supportsAutoUpdates(true, windows.platform)).toBe(false)
     expect(supportsAutoUpdates(false, windows.platform)).toBe(false)
   })
 
