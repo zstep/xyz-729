@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { ToolRuntime } from '@deepseek-ai/dsh-tools'
-import * as nativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as nativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { SkillRegistry } from '@deepseek-ai/dsh-skill'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
@@ -88,10 +88,23 @@ async function server() {
 }
 async function fixture() {
   const home = await temp(); const workspace = await temp()
-  const ctx = new Context()
-  for (const [plugin, config] of [[SystemPrompt, {}], [ToolRuntime, {}], [nativeExecutor, {}], [SkillRegistry, {}], [LocalSandboxProvider, {}], [LocalSubprocessRuntime, {}], [LocalCredentialProvider, { dshHome: home, watch: false }]]) {
-    const fork = ctx.plugin(plugin, config); await fork; cleanups.push(() => fork.dispose())
-  }
+  const root = new Context()
+  const ctx = root
+  // Cordis 4.2 provides services to the owning fiber's descendants; build the
+  // fixture runtime inside one plugin context so its services are visible.
+  let serviceCtx
+  const runtime = root.plugin({ name: 'image-fixture', apply(c) {
+    serviceCtx = c
+    new SystemPrompt(c, {})
+    new ToolRuntime(c)
+    nativeExecutor.apply(c, {})
+    new SkillRegistry(c)
+    new LocalSandboxProvider(c, LocalSandboxProvider.Config({}))
+    new LocalSubprocessRuntime(c, LocalSubprocessRuntime.Config ? LocalSubprocessRuntime.Config({}) : {})
+    new LocalCredentialProvider(c, LocalCredentialProvider.Config ? LocalCredentialProvider.Config({ dshHome: home, watch: false }) : { dshHome: home, watch: false })
+  } })
+  await runtime
+  cleanups.push(() => runtime.dispose())
   const log = vi.fn(); let mode = 'workspace-write'
   const services = { credentials: ctx.credentials, sandbox: ctx.sandbox, subprocess: ctx.subprocess, logger: { info: log }, sandboxPolicy: { resolve: () => ({ mode, workspaceRoot: workspace }) } }
   const settings = createSettings(services)

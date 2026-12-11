@@ -107,30 +107,6 @@ window.__ModuleLoader__.load({
       return React.createElement(DesktopBrandMark, props)
     }
 
-    function OpenUnpreviewableFile({ absolutePath, openWorkspacePath, t }) {
-      const [error, setError] = React.useState('')
-      const label = t('openLocal')
-      return React.createElement(
-        React.Fragment,
-        null,
-        React.createElement('button', {
-          type: 'button',
-          'data-textpreview-open-local': true,
-          onClick: () => {
-            setError('')
-            // Archive utilities may extract and close without a visible window.
-            const request = /\.(zip|7z|rar|tar|gz|tgz|bz2)$/i.test(absolutePath)
-              ? { path: absolutePath, action: 'reveal' }
-              : { path: absolutePath }
-            void openWorkspacePath(request).catch((reason) => {
-              setError(reason instanceof Error ? reason.message : String(reason))
-            })
-          }
-        }, label),
-        error && React.createElement('span', { role: 'alert' }, error)
-      )
-    }
-
     function DeleteSessionMenuItem({ sessionId, displayTitle, useMenuOpenState, deleteSession, t }) {
       const [, setMenuOpen] = useMenuOpenState()
       const label = t('deleteSession')
@@ -609,16 +585,6 @@ window.__ModuleLoader__.load({
             publish: (path) => publishWorkspaceHtml(ctx.remote, sessionId, path)
           })
         }, PublishHtmlActionSlot)
-      )
-      ctx.slots.inject('sidebar.right.tab.document.unpreviewable', () =>
-        ctx.slots.register({
-          name: 'sidebar.right.tab.document.unpreviewable',
-          id: 'desktop-open-local', locale: ACTIONS_NS,
-          inject: () => ({
-            t: actionText,
-            openWorkspacePath: (request) => ctx.remote.session.openWorkspacePath(request)
-          })
-        }, OpenUnpreviewableFile)
       )
       ctx.slots.inject('sidebar.workspaces.session.menu.item', () =>
         ctx.slots.register({

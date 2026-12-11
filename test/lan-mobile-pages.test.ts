@@ -25,9 +25,9 @@ describe('LAN mobile page', () => {
     }
     const pinData = /const T=(.*?);\s*async function submitPin/s.exec(pin)?.[1]
     expect(JSON.parse(pinData ?? '{}').unavailable).toContain(productName)
-    expect(renderMobilePage({ locale: 'en' })).toContain('<title>DSH Mobile</title>')
-    expect(renderPairingPinPage('en')).toContain('<title>Pairing DSH</title>')
-    expect(renderMobileReconnectPage('en')).toContain('<title>Reconnect DSH</title>')
+    expect(renderMobilePage({ locale: 'en' })).toContain('<title>Pengbao AI</title>')
+    expect(renderPairingPinPage('en')).toContain('<title>Pairing Pengbao AI</title>')
+    expect(renderMobileReconnectPage('en')).toContain('<title>Reconnect Pengbao AI</title>')
   })
 
   it('emits parseable browser JavaScript', () => {

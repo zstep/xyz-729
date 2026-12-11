@@ -45,7 +45,7 @@ export function applyPendingCreatedSessions(
   return stillPending
 }
 
-export function renderMobilePage({ locale, productName = 'DSH Desktop' }: MobilePageOptions): string {
+export function renderMobilePage({ locale, productName = 'Pengbao AI' }: MobilePageOptions): string {
   const mobileName = productName === 'DSH Desktop' ? 'DSH Mobile' : productName
   const zh = locale === 'zh'
   return `<!doctype html>
@@ -576,7 +576,7 @@ export function renderDesktopPairingPage(options: {
   </script></body></html>`
 }
 
-export function renderPairingPinPage(locale: 'en' | 'zh', productName = 'DSH Desktop'): string {
+export function renderPairingPinPage(locale: 'en' | 'zh', productName = 'Pengbao AI'): string {
   const shortName = productName === 'DSH Desktop' ? 'DSH' : productName
   const zh = locale === 'zh'
   const text = {

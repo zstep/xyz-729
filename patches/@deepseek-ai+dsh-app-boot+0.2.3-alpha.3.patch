@@ -1,5 +1,5 @@
 diff --git a/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js b/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
-index 7aded8f3..4b91d3c7 100644
+index 7aded8f3..53c7992f 100644
 --- a/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
 @@ -7206,7 +7206,7 @@ function applyPatches(data, patches, warn = () => {}) {
@@ -227,7 +227,7 @@ index 7aded8f3..4b91d3c7 100644
  	}
  	const patchPath = join(dir, PROFILE_PATCH_FILENAME);
  	const patches = options.userLayer !== false && existsSync(patchPath) ? loadOverlayPatches(binName, patchPath) : [];
-@@ -9719,11 +9816,33 @@ function readBundlePatches(binName, context, initialProfile) {
+@@ -9719,11 +9816,34 @@ function readBundlePatches(binName, context, initialProfile) {
  * @throws When a present patch file or any overlay file is missing, unreadable, or not a patch list.
  */
  function readProfilePatches(binName, context, initialProfile) {
@@ -238,7 +238,8 @@ index 7aded8f3..4b91d3c7 100644
 +		editableDefaults.set(id, pathToFileURL(createRequire(context.installAnchor).resolve(name)).href);
 +	} catch {}
 +	const bundleLayers = readBundlePatches(binName, context, initialProfile);
-+	const provided = new Set(bundleLayers.flatMap((layer) => Array.isArray(layer.insert) ? layer.insert.map((row) => row.name).filter((name) => typeof name === "string") : []));
++	const MANAGED = new Set(["dsh-image-generation", "dsh-desktop-imagegen", "dsh-desktop-model-service"]);
++	const provided = new Set(bundleLayers.flatMap((layer) => Array.isArray(layer.insert) ? layer.insert.map((row) => row.name).filter((name) => typeof name === "string" && MANAGED.has(name)) : []));
 +	const defaults = [];
 +	const overlays = context.overlayPaths.flatMap((path) => loadOverlayPatches(binName, path)).map((patch) => {
 +		if (patch.id !== void 0 || !Array.isArray(patch.insert)) return patch;
@@ -263,7 +264,7 @@ index 7aded8f3..4b91d3c7 100644
  	]);
  	const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv, composeEntries([patches]).some((row) => row.id === TELEMETRY_ROW_ID));
  	if (telemetryPatch !== void 0) patches.push(telemetryPatch);
-@@ -9999,6 +10118,11 @@ function localizedText(field, dictionaries, fallback, finalFallback) {
+@@ -9999,6 +10119,11 @@ function localizedText(field, dictionaries, fallback, finalFallback) {
  * @returns display fields and any resource diagnostic, or undefined for non-package specifiers or absent metadata.
  */
  function readPluginMeta(specifier, parentURL) {
@@ -275,7 +276,7 @@ index 7aded8f3..4b91d3c7 100644
  	const packageName = barePackageName(specifier);
  	if (packageName === void 0) return void 0;
  	try {
-@@ -10128,7 +10252,8 @@ function preflight(ctx, entries, parentURL, report) {
+@@ -10128,7 +10253,8 @@ function preflight(ctx, entries, parentURL, report) {
  			const manifest = manifestOf(ctx, row.name, base);
  			if (manifest === void 0) return void 0;
  			const issue = evaluatePluginCompatibility(manifest, exemptions);
@@ -285,7 +286,7 @@ index 7aded8f3..4b91d3c7 100644
  		} catch (error) {
  			return `its declared dsh requirements cannot be validated: ${error instanceof Error ? error.message : String(error)}`;
  		}
-@@ -11563,6 +11688,97 @@ function loadLayeredEnv(binName, cwd = process.cwd(), warn = (line) => void proc
+@@ -11563,6 +11689,97 @@ function loadLayeredEnv(binName, cwd = process.cwd(), warn = (line) => void proc
  	]);
  }
  const bootstrapIncludes = /* @__PURE__ */ new WeakMap();
@@ -383,7 +384,7 @@ index 7aded8f3..4b91d3c7 100644
  /**
  * Recompose the profile from its complete patch list, together with its runtime resolution. The rows the generation no
  * longer lists are removed first and their disposal finishes while their packages are still mapped; the latest
-@@ -11582,7 +11798,7 @@ const bootstrapIncludes = /* @__PURE__ */ new WeakMap();
+@@ -11582,7 +11799,7 @@ const bootstrapIncludes = /* @__PURE__ */ new WeakMap();
  * healthy fiber whose disposal rejected.
  */
  function recomposeProfile(ctx, patches, binName, options = {}) {
@@ -392,7 +393,7 @@ index 7aded8f3..4b91d3c7 100644
  }
  /**
  * Apply a complete patch list to the root Include and judge activation, leaving the runtime resolution and entries
-@@ -11594,7 +11810,7 @@ function recomposeProfile(ctx, patches, binName, options = {}) {
+@@ -11594,7 +11811,7 @@ function recomposeProfile(ctx, patches, binName, options = {}) {
  * @returns Diagnostics for unchanged pre-existing inactive entries; new or changed failures reject.
  */
  async function reconcileProfilePatches(ctx, patches, binName, requiredIds = []) {
@@ -401,7 +402,7 @@ index 7aded8f3..4b91d3c7 100644
  }
  async function recompose(ctx, patches, binName, options, withResolution) {
  	const { requiredIds = [], running = [] } = options;
-@@ -11666,7 +11882,7 @@ async function recompose(ctx, patches, binName, options, withResolution) {
+@@ -11666,7 +11883,7 @@ async function recompose(ctx, patches, binName, options, withResolution) {
  			if (failure.entry !== void 0 && running.includes(failure.entry)) return true;
  			return !previousFailures.some((previous) => sameFailure(previous, failure));
  		});
@@ -410,7 +411,7 @@ index 7aded8f3..4b91d3c7 100644
  		ctx.emit("app-boot/config-reload");
  		return { warnings: failures.map(reloadDiagnostic) };
  	} finally {
-@@ -11927,6 +12143,10 @@ function groupedDump(composed, entryOrigins) {
+@@ -11927,6 +12144,10 @@ function groupedDump(composed, entryOrigins) {
  * entry creation was in flight.
  */
  async function mountRootInclude(ctx, absoluteConfigPath, patches = [], bareModuleBaseUrl, binName = "dsh") {
@@ -421,7 +422,7 @@ index 7aded8f3..4b91d3c7 100644
  	ctx.loader.builtins.include = bareModuleBaseUrl === void 0 ? Include : class HostResolvedRootInclude extends Include {
  		import(name, getOuterStack) {
  			const specifier = isAbsolute(name) ? pathToFileURL(name).href : name;
-@@ -11953,6 +12173,10 @@ async function mountRootInclude(ctx, absoluteConfigPath, patches = [], bareModul
+@@ -11953,6 +12174,10 @@ async function mountRootInclude(ctx, absoluteConfigPath, patches = [], bareModul
  	if (loader === void 0) return void 0;
  	const entry = loader.resolve(includeId);
  	bootstrapIncludes.set(ctx, entry);
@@ -432,7 +433,7 @@ index 7aded8f3..4b91d3c7 100644
  	return entry;
  }
  const assembledActivationRejections = /* @__PURE__ */ new Map();
-@@ -12113,7 +12337,10 @@ var StartupError = class extends Error {
+@@ -12113,7 +12338,10 @@ var StartupError = class extends Error {
  	* @param entries - inactive plugin metadata and original failure values.
  	*/
  	constructor(message, entries) {
@@ -444,7 +445,7 @@ index 7aded8f3..4b91d3c7 100644
  		super(message, failures.length > 0 ? { cause: new AggregateError(failures, "Plugin activation failures") } : void 0);
  		this.entries = entries;
  		Object.defineProperties(this, {
-@@ -12206,7 +12433,7 @@ async function inactiveEntries(ctx, importNow = true) {
+@@ -12206,7 +12434,7 @@ async function inactiveEntries(ctx, importNow = true) {
  				...identify(entry),
  				outcome: error === void 0 ? {
  					kind: "failed",
@@ -453,7 +454,7 @@ index 7aded8f3..4b91d3c7 100644
  				} : {
  					kind: "failed",
  					error,
-@@ -12316,13 +12543,23 @@ function startupDiagnostic(binName, failures, required) {
+@@ -12316,13 +12544,23 @@ function startupDiagnostic(binName, failures, required) {
  */
  async function auditStartupEntries(ctx, binName, warn = (line) => void process.stderr.write(line)) {
  	const failures = await inactiveEntries(ctx);
@@ -479,7 +480,7 @@ index 7aded8f3..4b91d3c7 100644
  	})));
  	if (failures.length > 0) warn(activationDiagnostic(binName, failures));
  }
-@@ -12379,6 +12616,7 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
+@@ -12379,6 +12617,7 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
  		ctx.provide("dshHomePath", dshHomePath);
  		ctx.provide("dshPath", dshPath);
  		await ctx.plugin(Loader);
@@ -487,7 +488,7 @@ index 7aded8f3..4b91d3c7 100644
  		await prepare?.(ctx);
  		stage = "plugin tree failed to load";
  		await mountRootInclude(ctx, absoluteConfigPath, patches, bareModuleBaseUrl, binName);
-@@ -12392,7 +12630,11 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
+@@ -12392,7 +12631,11 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
  		} catch (error) {
  			ctx.logger.warn("Startup composition diagnostic unavailable", error);
  		}
@@ -500,7 +501,7 @@ index 7aded8f3..4b91d3c7 100644
  		if (cause instanceof StartupError) {
  			cause.startup = {
  				configurationPath: absoluteConfigPath,
-@@ -12414,4 +12656,4 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
+@@ -12414,4 +12657,4 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
  	}
  }
  //#endregion
