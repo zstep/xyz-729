@@ -354,7 +354,13 @@ export function setupPluginConfiguration(ctx, service) {
           const code = error?.name === 'AbortError' ? 'ANALYSIS_CANCELLED' : allowed.includes(error?.code) ? error.code : 'UNAVAILABLE'
           // Diagnostics contain only fixed safe codes; never serialize model output or evidence.
           const detail = typeof error?.detail === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(error.detail) ? ` [${error.detail}]` : ''
-          console.warn(`[model-service] configuration.${action} failed: ${code}${error?.code && error.code !== code ? ` (${error.code})` : ''}${detail}`)
+          // An unexpected exception has no code, so the fallback alone cannot
+          // tell a broken editor service from a broken plugin schema. The error
+          // name is a fixed JavaScript identifier and never carries config values.
+          const kind = code === 'UNAVAILABLE' && typeof error?.name === 'string' && /^[A-Za-z]{1,40}$/.test(error.name)
+            ? ` [${error.name}]`
+            : ''
+          console.warn(`[model-service] configuration.${action} failed: ${code}${error?.code && error.code !== code ? ` (${error.code})` : ''}${detail}${kind}`)
           // Only a host approval denial may carry a fixed-vocabulary reason to the client.
           const rejection = code === 'FORBIDDEN' && typeof error?.detail === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(error.detail) ? error.detail : undefined
           return Response.json({ code, ...(rejection ? { detail: rejection } : {}) }, { status: code === 'INVALID_REQUEST' ? 400 : code === 'FORBIDDEN' ? 403 : 409,

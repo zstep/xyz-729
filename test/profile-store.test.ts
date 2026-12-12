@@ -47,6 +47,25 @@ describe('the profile’s pnpm store', () => {
     expect(configuredStoreDir(NPMRC)).toBeUndefined()
   })
 
+  it('unescapes the Windows path a quoted .modules.yaml records', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-store-win-'))
+    homes.push(home)
+    const profile = join(home, 'profiles', 'web')
+    await mkdir(join(profile, 'node_modules'), { recursive: true })
+    await writeFile(join(profile, 'package.json'), '{}', 'utf8')
+    // pnpm writes YAML, so a real Windows store is escaped: C:\\Users\\…
+    await writeFile(
+      join(profile, 'node_modules', '.modules.yaml'),
+      '  "storeDir": "C:\\\\Users\\\\fixture\\\\AppData\\\\Local\\\\pnpm\\\\store\\\\v11",\n',
+      'utf8'
+    )
+    await expect(recordedStoreDir(profile)).resolves.toBe('C:\\Users\\fixture\\AppData\\Local\\pnpm\\store\\v11')
+    // The .npmrc pin must not carry the YAML escape into pnpm's path.
+    await expect(ensureStoreDirPinned(home)).resolves.toBe('C:\\Users\\fixture\\AppData\\Local\\pnpm\\store')
+    expect(await readFile(join(profile, '.npmrc'), 'utf8'))
+      .toBe('store-dir=C:\\Users\\fixture\\AppData\\Local\\pnpm\\store\n')
+  })
+
   it('pins the directory above the store’s version segment', () => {
     // pnpm records …/v10 but the setting names its parent.
     expect(storeDirSetting('/p/web/.pnpm-store/v10')).toBe('/p/web/.pnpm-store')
@@ -76,6 +95,25 @@ describe('the profile’s pnpm store', () => {
     )
     // Second launch has nothing left to do.
     await expect(ensureStoreDirPinned(home)).resolves.toBeUndefined()
+  })
+
+  it('pins the named Profile and leaves the legacy web Profile alone', async () => {
+    const { home, profile } = await profileHome({ npmrc: NPMRC })
+    const desktop = join(home, 'profiles', 'desktop')
+    await mkdir(join(desktop, 'node_modules'), { recursive: true })
+    await writeFile(join(desktop, 'package.json'), '{}', 'utf8')
+    await writeFile(join(desktop, '.npmrc'), NPMRC, 'utf8')
+    await writeFile(
+      join(desktop, 'node_modules', '.modules.yaml'),
+      `  "nodeLinker": "hoisted",\n  "storeDir": "${join('/p/desktop', '.pnpm-store')}/v11",\n`,
+      'utf8'
+    )
+
+    await expect(ensureStoreDirPinned(home, 'desktop')).resolves.toBe(join('/p/desktop', '.pnpm-store'))
+    expect(await readFile(join(desktop, '.npmrc'), 'utf8'))
+      .toBe(`${NPMRC}store-dir=${join('/p/desktop', '.pnpm-store')}\n`)
+    // The production shell only runs `desktop`; webbing that name must not pin `web`.
+    expect(await readFile(join(profile, '.npmrc'), 'utf8')).toBe(NPMRC)
   })
 
   it('has nothing to state for a profile that never installed anything', async () => {

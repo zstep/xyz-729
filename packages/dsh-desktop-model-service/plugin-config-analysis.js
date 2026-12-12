@@ -168,7 +168,15 @@ async function inventory(ctx) {
   const profileHome = ctx.profileContext?.home
   if (typeof profileHome !== 'string' || !isAbsolute(profileHome)) fail('ANALYSIS_UNAVAILABLE')
   const profilesRoot = await realpath(resolve(profileHome, 'profiles')).catch(() => resolve(profileHome, 'profiles'))
-  const descriptors = typeof ctx?.settings?.describe === 'function' ? await ctx.settings.describe({ redactSecrets: true }) : []
+  // Settings descriptors carry the form revision and the volatile-field schema.
+  // A plugin whose live configuration cannot be projected there must not hide
+  // every other plugin: the runtime Config below remains the source of truth for
+  // what is configurable. A missing descriptor reads as revision 0.
+  let descriptors = []
+  if (typeof ctx?.settings?.describe === 'function') {
+    try { descriptors = await ctx.settings.describe({ redactSecrets: true }) }
+    catch { descriptors = [] }
+  }
   if (!Array.isArray(rows) || !Array.isArray(descriptors) || rows.length > 4096 || descriptors.length > 4096) fail('ANALYSIS_UNAVAILABLE')
   const namespaces = new Map()
   const ids = new Map()
