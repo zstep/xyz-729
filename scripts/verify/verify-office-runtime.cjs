@@ -6,7 +6,23 @@ const os = require('node:os')
 const { promisify } = require('node:util')
 const execFile = promisify(require('node:child_process').execFile)
 
-async function verifyOfficeRuntime(resources, executable, smokeScript = path.join(__dirname, '..', 'office-runtime', 'smoke.py'), execute = execFile) {
+// The CLI names its own deadline in a fixed JSON line; a watchdog kill has no
+// such marker and is not retried.
+const isCliTimeout = cause => typeof cause?.stderr === 'string' && cause.stderr.includes('"code":"timeout"')
+
+async function convertWithRetry(execute, executable, args, options, retryTimeouts) {
+  try {
+    return await execute(executable, args, options)
+  } catch (cause) {
+    // LibreOffice on slow Intel CI runners has reported its own deadline for a
+    // single format while the other conversions in the same run succeeded.
+    // One retry tells that apart from a payload that cannot convert at all.
+    if (!retryTimeouts || !isCliTimeout(cause)) throw cause
+    return execute(executable, args, options)
+  }
+}
+
+async function verifyOfficeRuntime(resources, executable, smokeScript = path.join(__dirname, '..', 'office-runtime', 'smoke.py'), execute = execFile, { retryTimeouts = true } = {}) {
   const payload = path.join(resources, 'office-runtime', 'primary-runtime')
   const metadata = path.join(payload, 'runtime.json')
   const manifest = JSON.parse(await fs.readFile(metadata, 'utf8'))
@@ -37,7 +53,7 @@ async function verifyOfficeRuntime(resources, executable, smokeScript = path.joi
       // smoke.py reopens each document and checks content and OPC paths;
       // current upstream skills no longer ship scripts/check_office.py.
       stage = `${extension.toUpperCase()} to PDF conversion`
-      await execute(executable, [cli, 'convert', '--input', input, '--output', path.join(scratch, `${extension}.pdf`), '--timeout-ms', '240000'], { ...options, timeout: 300_000 })
+      await convertWithRetry(execute, executable, [cli, 'convert', '--input', input, '--output', path.join(scratch, `${extension}.pdf`), '--timeout-ms', '240000'], { ...options, timeout: 300_000 }, retryTimeouts)
       stage = `${extension.toUpperCase()} PDF validation`
       const pdf = await fs.readFile(path.join(scratch, `${extension}.pdf`))
       if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new Error(`Office ${extension} conversion did not produce PDF`)

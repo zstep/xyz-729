@@ -15,7 +15,7 @@ afterEach(async () => {
   }
 })
 
-async function fixture({ failAt, failure, invalidPdf = false } = {}) {
+async function fixture({ failAt, failure, invalidPdf = false, timeoutOnceAt, retryTimeouts = false } = {}) {
   const resources = await mkdtemp(join(tmpdir(), 'dsh-office-gate-test-'))
   temporary.push(resources)
   const payload = join(resources, 'office-runtime', 'primary-runtime')
@@ -27,13 +27,16 @@ async function fixture({ failAt, failure, invalidPdf = false } = {}) {
     calls.push({ file, args, options })
     if (!temporary.includes(options.cwd)) temporary.push(options.cwd)
     if (calls.length === 1) await writeFile(join(options.cwd, 'sample.xlsx'), 'authoring evidence')
+    if (calls.length === timeoutOnceAt) throw Object.assign(new Error('Command failed'), {
+      code: 1, signal: null, killed: false, stdout: '', stderr: '{"code":"timeout","error":"LibreOffice conversion timed out."}\n'
+    })
     if (calls.length === failAt) throw failure
     if (args[1] === 'convert') {
       await writeFile(args[args.indexOf('--output') + 1], invalidPdf ? 'invalid' : '%PDF-1.7\n')
     }
     return { stdout: '', stderr: '' }
   }
-  return { resources, calls, diagnostic: () => diagnostics.mock.calls.map(args => args.join(' ')).join('\n'), run: () => gate.verifyOfficeRuntime(resources, 'packaged-helper', undefined, execute) }
+  return { resources, calls, diagnostic: () => diagnostics.mock.calls.map(args => args.join(' ')).join('\n'), run: () => gate.verifyOfficeRuntime(resources, 'packaged-helper', undefined, execute, { retryTimeouts }) }
 }
 
 describe('packaged Office gate', () => {
@@ -113,6 +116,22 @@ describe('packaged Office gate', () => {
     expect(diagnostic()).toContain('native stderr tail')
     expect(diagnostic().length).toBeLessThan(18_000)
     expect(error.stderr).toBe(failure.stderr)
+  })
+
+  it('retries one CLI-declared conversion timeout and accepts the second attempt', async () => {
+    const { calls, run } = await fixture({ timeoutOnceAt: 7, retryTimeouts: true })
+    await run()
+    const conversions = calls.filter(call => call.args[1] === 'convert')
+    expect(conversions).toHaveLength(4)
+    expect(conversions.at(-1).args.join(' ')).toContain('sample.xlsx')
+    // Success removes the scratch, so the retried call itself is the evidence.
+    expect(conversions.at(-1).args[conversions.at(-1).args.indexOf('--output') + 1]).toContain('xlsx.pdf')
+  })
+
+  it('does not retry a conversion timeout when the caller disables it', async () => {
+    const { calls, run } = await fixture({ timeoutOnceAt: 7 })
+    await expect(run()).rejects.toThrow('Command failed')
+    expect(calls.filter(call => call.args[1] === 'convert')).toHaveLength(3)
   })
 
   it('still rejects invalid PDF output and preserves the failed validation evidence', async () => {
