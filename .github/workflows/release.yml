@@ -492,7 +492,7 @@ jobs:
     # "Windows x64" instead of letting the job disappear as skipped.
     if: >-
       always() && !cancelled() &&
-      needs.validate-dispatch.result == 'success' &&
+      needs['validate-dispatch'].result == 'success' &&
       inputs.mode != 'publish' && (startsWith(github.ref, 'refs/tags/v') ||
       github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' &&
@@ -501,7 +501,7 @@ jobs:
     runs-on: windows-2022
     steps:
       - name: Fail when a Windows test phase failed
-        if: needs.windows-tests.result == 'failure'
+        if: needs['windows-tests'].result == 'failure'
         run: exit 1
       - name: Preserve shared asset fingerprints during checkout
         shell: bash

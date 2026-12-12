@@ -602,9 +602,10 @@ describe('prerelease parity workflow', () => {
 
   it('gates signing and both publish jobs so prerelease and release never overlap', async () => {
     const yml = await load()
+    const windowsStart = yml.indexOf('\n  windows-x64:')
     const windowsIf = yml.slice(
-      yml.indexOf('\n  windows-x64:'),
-      yml.indexOf('runs-on: windows-2022')
+      windowsStart,
+      yml.indexOf('runs-on: windows-2022', windowsStart)
     )
     const signWindows = yml.slice(
       yml.indexOf('\n  sign-windows:'),

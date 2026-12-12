@@ -18,7 +18,11 @@ function enabled(expression, { event = 'workflow_dispatch', ref = 'refs/heads/te
     matrix: { arch },
     inputs: { mode: 'development', target: 'all', ...inputs },
     startsWith: (value, prefix) => value.startsWith(prefix),
-    always: () => true
+    always: () => true,
+    cancelled: () => false,
+    failure: () => false,
+    success: () => true,
+    needs: new Proxy({}, { get: () => ({ result: 'success' }) })
   })
 }
 
@@ -95,7 +99,7 @@ describe('release CI scheduling', () => {
     expect(jobs['prepare-shared-runtime-assets']).toBeUndefined()
     expect(jobs['validate-shared-runtime']).toBeUndefined()
     expect(jobs.macos.needs).toBe('validate-dispatch')
-    expect(jobs['windows-x64'].needs).toBe('validate-dispatch')
+    expect(jobs['windows-x64'].needs).toEqual(['validate-dispatch', 'windows-tests'])
   })
 
   it.each([
@@ -106,7 +110,7 @@ describe('release CI scheduling', () => {
     [{ event: 'push', ref: 'refs/tags/v1.0.0' }, true, false, true]
   ])('runs shared checks exactly once for %j', (input, macFull, winFull, winFocused) => {
     expect(scheduled('macos', 'Run shared tests on macOS', input)).toBe(macFull)
-    expect(scheduled('windows-x64', 'Run complete Windows test suite', input)).toBe(winFull)
+    expect(scheduled('windows-tests', 'Run Windows test phase', input)).toBe(winFull)
     expect(scheduled('windows-x64', 'Run focused Windows regressions', input)).toBe(winFocused)
     expect(scheduled('macos', 'Typecheck shared code on macOS', input)).toBe(macFull)
     expect(scheduled('windows-x64', 'Typecheck shared code on Windows', input)).toBe(winFull)
@@ -117,7 +121,7 @@ describe('release CI scheduling', () => {
   it('allows explicitly repeating the full suite on Windows when diagnosing all-platform builds', () => {
     const input = { target: 'all', checks: 'extended' }
     expect(scheduled('macos', 'Run shared tests on macOS', input)).toBe(true)
-    expect(scheduled('windows-x64', 'Run complete Windows test suite', input)).toBe(true)
+    expect(scheduled('windows-tests', 'Run Windows test phase', input)).toBe(true)
     expect(scheduled('windows-x64', 'Run focused Windows regressions', input)).toBe(false)
   })
 
@@ -205,9 +209,10 @@ describe('release CI scheduling', () => {
   })
 
   it('splits the complete Windows test suite into parallel unit/contract and serial integration phases', () => {
-    const windowsFull = step('windows-x64', 'Run complete Windows test suite')
-    expect(windowsFull.run).toContain('vitest run --mode windows-parallel')
-    expect(windowsFull.run).toContain('vitest run --mode windows-serial')
+    // The complete suite runs as one job per phase so passes overlap.
+    const windowsFull = step('windows-tests', 'Run Windows test phase')
+    expect(windowsFull.run).toContain('vitest run --mode ${{ matrix.phase }}')
+    expect(jobs['windows-tests'].strategy.matrix.phase).toEqual(['windows-parallel', 'windows-serial'])
 
     const parallel = resolveVitestConfig('windows-parallel').test
     const serial = resolveVitestConfig('windows-serial').test
