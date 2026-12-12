@@ -1,12 +1,14 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { prepareDesktopProfileForHost } from '../../src/main/shell/profile-startup'
 import { DesktopBackendController } from '../../src/main/shell/backend/backend-controller'
 
-const deps = vi.hoisted(() => ({ repair: vi.fn(), project: vi.fn(), lease: vi.fn(), pin: vi.fn() }))
+const deps = vi.hoisted(() => ({ repair: vi.fn(), project: vi.fn(), lease: vi.fn(), pin: vi.fn(), align: vi.fn() }))
 vi.mock('../../src/main/profile/profile-maintenance', () => ({ cleanProfiles: deps.repair, prepareProfileWithLease: deps.lease }))
 vi.mock('../../src/main/profile/generation-launch', () => ({ prepareGenerationsForLaunch: deps.project }))
-vi.mock('../../src/main/profile/profile-store', () => ({ ensureStoreDirPinned: deps.pin }))
+vi.mock('../../src/main/profile/profile-store', () => ({ ensureStoreDirPinned: deps.pin, alignRecordedPnpm: deps.align }))
 
 const options = () => ({
   dshHome: '/fixture/home', runtimeDir: '/fixture/installation', safeMode: false, note: vi.fn()
@@ -19,6 +21,7 @@ describe('desktop Profile startup', () => {
     deps.lease.mockImplementation(async (_options: unknown, _name: string, run: () => Promise<void>) => run())
     deps.project.mockResolvedValue(undefined)
     deps.pin.mockResolvedValue(undefined)
+    deps.align.mockResolvedValue(undefined)
   })
 
   it('skips normal Profile repair and generation preparation entirely in Safe Mode', async () => {
@@ -89,7 +92,34 @@ expect(deps.repair).not.toHaveBeenCalled()
     expect(input.note).toHaveBeenCalledWith('[desktop] pinned Profile pnpm store: /p/store')
   })
 
-  it('preserves generation preparation failures and does not create a Host', async () => {
+  it('aligns Profile pnpm metadata to the bundled runtime before pinning the store', async () => {
+    const runtimeDir = await mkdtemp(join(tmpdir(), 'dsh-runtime-'))
+    try {
+      await mkdir(join(runtimeDir, 'node_modules', 'pnpm'), { recursive: true })
+      await writeFile(join(runtimeDir, 'node_modules', 'pnpm', 'package.json'), JSON.stringify({ name: 'pnpm', version: '10.34.5' }))
+      const order: string[] = []
+      deps.align.mockImplementation(async () => { order.push('align'); return { from: 'pnpm@11.0.9', to: 'pnpm@10.34.5' } })
+      deps.pin.mockImplementation(async () => { order.push('pin'); return undefined })
+      deps.project.mockImplementation(async () => { order.push('project') })
+      const input = { ...options(), runtimeDir }
+      await prepareDesktopProfileForHost(input)
+      // A tree whose recorded packageManager/storeDir belong to pnpm 11 makes
+      // every later Profile operation fail under the bundled pnpm 10.
+      expect(deps.align).toHaveBeenCalledExactlyOnceWith(input.dshHome, 'desktop', '10.34.5')
+      expect(order).toEqual(['align', 'pin', 'project'])
+      expect(input.note).toHaveBeenCalledWith('[desktop] aligned Profile pnpm metadata: pnpm@11.0.9 -> pnpm@10.34.5')
+    } finally {
+      await rm(runtimeDir, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves Profile metadata alone when the build ships no pnpm', async () => {
+    await prepareDesktopProfileForHost(options())
+    expect(deps.align).not.toHaveBeenCalled()
+    expect(deps.pin).toHaveBeenCalledTimes(1)
+  })
+
+it('preserves generation preparation failures and does not create a Host', async () => {
     const failure = new Error('generation projection failed')
     deps.project.mockRejectedValue(failure)
     const create = vi.fn()

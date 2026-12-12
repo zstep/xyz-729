@@ -548,6 +548,40 @@ nested:
     expect(await readdir(staging).catch(() => [])).toEqual([])
   })
 
+  it('reports a stopped install as a timeout, not as a pnpm exit code', async () => {
+    const home = await freshHome()
+    const result = await installGeneration({
+      dshHome: home,
+      pluginSpec: 'slow',
+      nodeExecutablePath: 'node',
+      pnpmEntryPath: 'pnpm',
+      runInstall: async () => ({ code: 1, output: 'Progress: resolved 3, reused 0, downloaded 1', timedOut: true })
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.detail).toContain('did not finish within')
+    expect(result.detail).not.toContain('pnpm exited')
+    expect(await listGenerations(home)).toEqual([])
+  })
+
+  it('stops a pnpm run that outlives an explicit low ceiling', async () => {
+    const home = await freshHome()
+    const slowEntry = join(home, 'slow-pnpm.mjs')
+    await writeFile(slowEntry, 'setTimeout(() => {}, 60000)\n')
+    const result = await installGeneration({
+      dshHome: home,
+      pluginSpec: 'slow',
+      nodeExecutablePath: process.execPath,
+      pnpmEntryPath: slowEntry,
+      installTimeoutMs: 300
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.detail).toContain('did not finish within 300ms')
+    expect(await listGenerations(home)).toEqual([])
+    expect(await readdir(registryLayout(home).staging).catch(() => [])).toEqual([])
+  })
+
   it('reuses an existing generation when the inputs are identical', async () => {
     const home = await freshHome()
     const install = () =>
@@ -706,7 +740,7 @@ nested:
     )
   })
 
-  it('accepts named Harness fallback links without trusting the rest of the checkout', async () => {
+  it('accepts named Harness fallback links without trusting the rest of the checkout', async (context) => {
     const home = await freshHome()
     const directory = join(home, 'profiles', '.generations', 'live', 'linked-host')
     const plugin = join(directory, 'node_modules', 'root-plugin')
@@ -748,7 +782,19 @@ nested:
     await writeFile(join(checkout, 'escaped-util', 'package.json'), JSON.stringify({
       name: 'escaped-util', main: 'index.js'
     }))
-    await symlink(sibling, join(checkout, 'escaped-util', 'index.js'))
+    try {
+      await symlink(sibling, join(checkout, 'escaped-util', 'index.js'))
+    } catch (error) {
+      // Windows denies file symlinks without Developer Mode or elevation; the
+      // escape scenario cannot be built there, and the sibling test above
+      // already covers the same guard with the same skip.
+      const code = error instanceof Error && 'code' in error ? (error as { code?: unknown }).code : undefined
+      if (process.platform === 'win32' && typeof code === 'string' && ['EPERM', 'EACCES', 'ENOTSUP'].includes(code)) {
+        context.skip()
+        return
+      }
+      throw error
+    }
     await symlink(join(checkout, 'escaped-util'), join(closure, 'escaped-util'), 'junction')
     await writeFile(join(plugin, 'package.json'), JSON.stringify({
       name: 'root-plugin', dependencies: { 'escaped-util': '*' }

@@ -118,6 +118,88 @@ export async function ensureStoreDirPinned(dshHome: string, profile = 'web'): Pr
 }
 
 /**
+ * pnpm 10+ isolates its store by major version (`…/store/v10`); the older
+ * content-addressed layout used `v3`.
+ */
+export function storeVersionSuffix(major: number): string {
+  return major >= 10 ? `v${major}` : 'v3'
+}
+
+function majorOf(version: string | undefined): number | undefined {
+  const major = version === undefined ? NaN : Number.parseInt(version, 10)
+  return Number.isSafeInteger(major) && major > 0 ? major : undefined
+}
+
+/** The pnpm version `.modules.yaml` says produced the tree, if it says. */
+export function recordedPackageManager(modulesYaml: string): string | undefined {
+  return /^\s*"?packageManager"?\s*:\s*"pnpm@([^"]+)"/mu.exec(modulesYaml)?.[1]
+}
+
+/** Rewrite the two facts pnpm compares before treating `node_modules` as foreign. */
+export function alignModulesYaml(
+  modulesYaml: string,
+  pnpmVersion: string,
+  storeDir: string
+): string | undefined {
+  const manager = /^(\s*"?packageManager"?\s*:\s*")[^"]*(")/mu
+  const stored = /^(\s*"?storeDir"?\s*:\s*")[^"]*(")/mu
+  if (!manager.test(modulesYaml) || !stored.test(modulesYaml)) return undefined
+  const escaped = storeDir.replace(/\\/gu, '\\\\')
+  // Replacer functions: a store path may contain `$`, which a replacement
+  // string would read as a capture reference.
+  return modulesYaml
+    .replace(manager, (_match, before: string, after: string) => `${before}pnpm@${pnpmVersion}${after}`)
+    .replace(stored, (_match, before: string, after: string) => `${before}${escaped}${after}`)
+}
+
+/**
+ * pnpm refuses a tree produced by a different major ("Aborted removal of
+ * modules directory" or ERR_PNPM_UNEXPECTED_STORE) because the recorded
+ * `packageManager` and the recorded versioned store both belong to the old
+ * runtime. Profiles written by a user's global pnpm 11 are otherwise unusable
+ * from the bundled pnpm 10 — every install, update and removal dies there.
+ *
+ * The v10+ layouts share the same isolated node_modules; only the metadata
+ * names differ. Restate them for the bundled runtime so the existing tree is
+ * accepted. Older (v3) layouts are left alone: their on-disk shape differs.
+ * @returns the previous and aligned pnpm versions, or undefined when equal,
+ * absent, or not safely alignable.
+ */
+export async function alignRecordedPnpm(
+  dshHome: string,
+  profile: string,
+  pnpmVersion: string
+): Promise<{ from: string; to: string } | undefined> {
+  const bundledMajor = majorOf(pnpmVersion)
+  if (bundledMajor === undefined) return undefined
+  const profileDirectory = dirname(profilePackageJsonPath(dshHome, profile))
+  const modulesPath = join(profileDirectory, 'node_modules', '.modules.yaml')
+  let raw: string
+  try {
+    raw = await readFile(modulesPath, 'utf8')
+  } catch {
+    return undefined
+  }
+  const recorded = recordedPackageManager(raw)
+  const recordedMajor = majorOf(recorded)
+  if (recorded === undefined || recordedMajor === undefined || recordedMajor < 10) return undefined
+  if (recordedMajor === bundledMajor) return undefined
+  const recordedStore = await recordedStoreDir(profileDirectory)
+  if (recordedStore === undefined || !/[/\\]v\d+$/u.test(recordedStore)) return undefined
+  const base = storeDirSetting(recordedStore)
+  const separator = base.includes('\\') ? '\\' : '/'
+  const alignedStore = `${base}${separator}${storeVersionSuffix(bundledMajor)}`
+  const aligned = alignModulesYaml(raw, pnpmVersion, alignedStore)
+  if (aligned === undefined) return undefined
+  try {
+    await writeFileAtomically(modulesPath, aligned)
+  } catch {
+    return undefined
+  }
+  return { from: `pnpm@${recorded}`, to: `pnpm@${pnpmVersion}` }
+}
+
+/**
  * Whether a profile is about to meet ERR_PNPM_UNEXPECTED_STORE.
  * @returns a sentence naming the mismatch, or undefined when the two agree —
  * or when there is nothing recorded yet to disagree with.

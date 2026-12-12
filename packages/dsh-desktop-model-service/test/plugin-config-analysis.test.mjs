@@ -451,6 +451,22 @@ test('keeps the inventory available when a settings descriptor cannot be read', 
   assert.equal(evidence.revision, 0)
 })
 
+test('keeps the inventory available when the config editor cannot reread the profile', async () => {
+  const { ctx, entry } = await fixture()
+  entry.fiber.runtime.Config = z.object({ endpoint: z.string().role('endpoint'), chatModel: z.string() })
+  entry.parent.tree.ctx.fiber = { entry: { id: 'include' } }
+  // configuration() rereads profile layers synchronously; a bundle that cannot
+  // resolve throws there. The live Loader entry still describes the plugin.
+  ctx.configEditor.configuration = () => { throw new Error('cannot resolve profile bundle') }
+  ctx.loader = { entries: () => [entry] }
+  const inventory = await listConfigurablePlugins(ctx)
+  assert.deepEqual(inventory.map(row => row.namespace), [entry.options.id])
+  assert.equal(inventory[0].supported, true)
+  // Without a Loader there is nothing to fall back to, so the failure stays loud.
+  delete ctx.loader
+  await assert.rejects(() => listConfigurablePlugins(ctx), /cannot resolve profile bundle/)
+})
+
 test('prefers full runtime Config over volatile descriptor fields without reviving callbacks', async () => {
   const { ctx, entry, schema } = await fixture()
   const serialized = schema.toJSON()

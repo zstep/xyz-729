@@ -1,7 +1,18 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cleanProfiles, prepareProfileWithLease } from '../profile/profile-maintenance'
 import { prepareGenerationsForLaunch } from '../profile/generation-launch'
-import { ensureStoreDirPinned } from '../profile/profile-store'
+import { alignRecordedPnpm, ensureStoreDirPinned } from '../profile/profile-store'
+
+/** The pnpm the Host receives as its package manager, if this build ships one. */
+async function bundledPnpmVersion(runtimeDir: string): Promise<string | undefined> {
+  try {
+    const raw = JSON.parse(await readFile(join(runtimeDir, 'node_modules', 'pnpm', 'package.json'), 'utf8')) as { version?: unknown }
+    return typeof raw.version === 'string' && /^\d+\./u.test(raw.version) ? raw.version : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export interface DesktopProfileStartupOptions {
   dshHome: string
@@ -21,6 +32,15 @@ await cleanProfiles({
   await prepareProfileWithLease({
     dshHome: options.dshHome, bundledNodeModulesPath: join(options.runtimeDir, 'node_modules'), note: options.note
   }, 'desktop', async () => {
+    // A Profile last written by another pnpm major records that major in
+    // `node_modules/.modules.yaml`; the bundled pnpm then treats the tree as
+    // foreign and aborts or purges it. Restate the metadata for the bundled
+    // runtime first, then state the store it should use.
+    const pnpmVersion = await bundledPnpmVersion(options.runtimeDir)
+    if (pnpmVersion !== undefined) {
+      const aligned = await alignRecordedPnpm(options.dshHome, 'desktop', pnpmVersion)
+      if (aligned !== undefined) options.note(`[desktop] aligned Profile pnpm metadata: ${aligned.from} -> ${aligned.to}`)
+    }
     // pnpm refuses every operation — install, update, removal and repair alike —
     // when the store it would use differs from the one `node_modules` was
     // linked from (ERR_PNPM_UNEXPECTED_STORE). State the recorded store before
