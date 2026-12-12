@@ -24,7 +24,7 @@ export interface GenerationInstallOptions {
    * pnpm on whatever `~/.npmrc` says.
    */
   registry?: string | null
-  /** Hard ceiling for the pnpm subprocess; defaults to 90 seconds. */
+  /** Hard ceiling for the pnpm subprocess; defaults to 5 minutes. */
   installTimeoutMs?: number
   spawnProcess?: unknown
   environment?: NodeJS.ProcessEnv
@@ -32,7 +32,7 @@ export interface GenerationInstallOptions {
   onOutput?: (chunk: string) => void
   registerChild?: (child: ChildProcess) => void
   /** A second phase fills providers from the staged manifest using the existing lock. */
-  runInstall?: (stagingDir: string, phase?: 'peers') => Promise<{ code: number; output: string }>
+  runInstall?: (stagingDir: string, phase?: 'peers') => Promise<{ code: number; output: string; timedOut?: boolean }>
 }
 
 export interface GenerationInstallResult {

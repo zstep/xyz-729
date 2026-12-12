@@ -41,7 +41,11 @@ const PINNED_GITHUB_TARGET_PATTERN = /^github:(?<owner>[A-Za-z0-9_.-]+)\/(?<repo
 // path-only keys can refer to different bytes on the next installation.
 const FILE_ALLOW_BUILD_PATTERN = /^[A-Za-z0-9@/_.-]+@file:source\/[a-f0-9]{64}(?:\.tgz)?$/u
 const PINNED_GIT_APPROVAL_PATTERN = /@git\+ssh:\/\/git@github\.com\//u
-const GENERATION_INSTALL_TIMEOUT_MS = 90 * 1000
+// The ceiling only exists to stop a hung child from stalling the operation
+// forever. A download that is merely slow still makes progress, and mirrors can
+// drop to a few KiB/s: 90s killed installs that would have finished (a real
+// Connector install was killed at 90039ms mid-download). Keep it generous.
+const GENERATION_INSTALL_TIMEOUT_MS = 5 * 60 * 1000
 
 function isHostSingleton(name) {
   return HOST_SINGLETON_PATTERNS.some((pattern) => pattern.test(name))
@@ -295,23 +299,31 @@ async function defaultRunInstall(options, stagingDir) {
       }
     )
     let output = ''
+    let timedOut = false
     const collect = (chunk) => {
       output = `${output}${chunk.toString()}`.slice(-64 * 1024)
       options.onOutput?.(chunk.toString())
     }
     child.stdout?.on('data', collect)
     child.stderr?.on('data', collect)
+    const timeoutMs = options.installTimeoutMs ?? GENERATION_INSTALL_TIMEOUT_MS
     // Do not leave a launch or generation operation stalled indefinitely; the
     // caller may override this ceiling when a longer explicit operation is
     // appropriate.
-    const timer = setTimeout(
-      () => child.kill('SIGKILL'),
-      options.installTimeoutMs ?? GENERATION_INSTALL_TIMEOUT_MS
-    )
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGKILL')
+    }, timeoutMs)
     options.registerChild?.(child)
     child.once('close', (code) => {
       clearTimeout(timer)
-      resolve({ code: code ?? 1, output })
+      if (timedOut) {
+        // A killed child reports no exit code and the caller turns that into 1,
+        // which reads like a pnpm failure. Record the real cause so the log and
+        // the surfaced detail both say the install was stopped, not rejected.
+        output = `${output}\ninstall did not finish within ${timeoutMs}ms`
+      }
+      resolve({ code: code ?? 1, output, timedOut })
     })
     child.once('error', (error) => {
       clearTimeout(timer)
@@ -470,14 +482,21 @@ export async function installGeneration(options) {
       installPhase: phase
     }, dir))
     const started = Date.now()
-    const { code, output } = await runInstall(stagingDir)
+    const { code, output, timedOut } = await runInstall(stagingDir)
     if (code !== 0) {
-      trace(`pnpm exited ${code} after ${Date.now() - started}ms`)
+      trace(timedOut === true
+        ? `pnpm was stopped after ${options.installTimeoutMs ?? GENERATION_INSTALL_TIMEOUT_MS}ms`
+        : `pnpm exited ${code} after ${Date.now() - started}ms`)
       for (const line of output.split(/\r?\n/u).slice(-8)) {
         if (line.trim()) trace(`output| ${line.trim()}`)
       }
       await cleanupStaging()
-      return { ok: false, detail: diagnosticLine(output) ?? `pnpm exited ${code}` }
+      return {
+        ok: false,
+        detail: timedOut === true
+          ? `install did not finish within ${options.installTimeoutMs ?? GENERATION_INSTALL_TIMEOUT_MS}ms`
+          : (diagnosticLine(output) ?? `pnpm exited ${code}`)
+      }
     }
     trace(`installed in ${Date.now() - started}ms`)
 

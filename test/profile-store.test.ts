@@ -3,12 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  alignRecordedPnpm,
   configuredStoreDir,
   ensureStoreDirPinned,
   inspectStoreConsistency,
   pinStoreDir,
+  recordedPackageManager,
   recordedStoreDir,
-  storeDirSetting
+  storeDirSetting,
+  storeVersionSuffix
 } from '../src/main/profile/profile-store'
 
 const NPMRC = 'package-import-method=clone-or-copy\nchild-concurrency=1\n'
@@ -114,6 +117,45 @@ describe('the profile’s pnpm store', () => {
       .toBe(`${NPMRC}store-dir=${join('/p/desktop', '.pnpm-store')}\n`)
     // The production shell only runs `desktop`; webbing that name must not pin `web`.
     expect(await readFile(join(profile, '.npmrc'), 'utf8')).toBe(NPMRC)
+  })
+
+  it('restates metadata written by another pnpm major for the bundled runtime', async () => {
+    // A Profile last written by the user's global pnpm 11 records that version
+    // and a v11 store. The bundled pnpm 10 then aborts or purges the tree.
+    const { home, profile } = await profileHome()
+    await writeFile(
+      join(profile, 'node_modules', '.modules.yaml'),
+      '  "packageManager": "pnpm@11.0.9",\n  "storeDir": "C:\\\\Users\\\\fixture\\\\pnpm-store\\\\v11",\n  "virtualStoreDir": ".pnpm",\n',
+      'utf8'
+    )
+    expect(recordedPackageManager(await readFile(join(profile, 'node_modules', '.modules.yaml'), 'utf8'))).toBe('11.0.9')
+
+    await expect(alignRecordedPnpm(home, 'web', '10.34.5')).resolves.toEqual({ from: 'pnpm@11.0.9', to: 'pnpm@10.34.5' })
+    expect(await readFile(join(profile, 'node_modules', '.modules.yaml'), 'utf8')).toBe(
+      '  "packageManager": "pnpm@10.34.5",\n  "storeDir": "C:\\\\Users\\\\fixture\\\\pnpm-store\\\\v10",\n  "virtualStoreDir": ".pnpm",\n'
+    )
+    // The pin still names the directory above the aligned version segment.
+    await expect(ensureStoreDirPinned(home)).resolves.toBe('C:\\Users\\fixture\\pnpm-store')
+    // A second launch must not rewrite the file again.
+    await expect(alignRecordedPnpm(home, 'web', '10.34.5')).resolves.toBeUndefined()
+  })
+
+  it('leaves metadata from the same major or an older layout alone', async () => {
+    const same = await profileHome()
+    await writeFile(join(same.profile, 'node_modules', '.modules.yaml'),
+      '  "packageManager": "pnpm@10.20.0",\n  "storeDir": "/p/store/v10",\n', 'utf8')
+    await expect(alignRecordedPnpm(same.home, 'web', '10.34.5')).resolves.toBeUndefined()
+
+    // pnpm 9's v3 layout is not the v10+ tree; renaming it would lie about the shape.
+    const legacy = await profileHome({ recorded: '/p/store/v3' })
+    await writeFile(join(legacy.profile, 'node_modules', '.modules.yaml'),
+      '  "packageManager": "pnpm@9.15.0",\n  "storeDir": "/p/store/v3",\n', 'utf8')
+    await expect(alignRecordedPnpm(legacy.home, 'web', '10.34.5')).resolves.toBeUndefined()
+    expect(storeVersionSuffix(10)).toBe('v10')
+    expect(storeVersionSuffix(9)).toBe('v3')
+
+    const absent = await profileHome({ npmrc: NPMRC })
+    await expect(alignRecordedPnpm(absent.home, 'web', '10.34.5')).resolves.toBeUndefined()
   })
 
   it('has nothing to state for a profile that never installed anything', async () => {

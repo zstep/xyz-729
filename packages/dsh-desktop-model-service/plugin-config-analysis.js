@@ -161,10 +161,29 @@ function normalizedSchema(input) {
 
 export function configurationSchemaDigest(schema) { return hash(JSON.stringify(normalizedSchema(schema))) }
 
+/** Active Loader entries the config editor exposes, without rereading profile files. */
+function liveIncludeRows(ctx) {
+  const candidates = [...ctx.loader.entries()].filter(entry => entry?.parent?.tree?.ctx?.fiber?.entry?.id === 'include')
+  const counts = new Map()
+  for (const entry of candidates) counts.set(entry.options?.id, (counts.get(entry.options?.id) ?? 0) + 1)
+  return candidates.filter(entry => counts.get(entry.options?.id) === 1).map(entry => ({ entry }))
+}
+
 async function inventory(ctx) {
   if (typeof ctx?.configEditor?.configuration !== 'function' || typeof ctx?.pluginPackages?.packageOf !== 'function') fail('ANALYSIS_UNAVAILABLE')
   // Deliberately project only entry/schema metadata. base/user/value/inherited/override are live config.
-  const rows = await ctx.configEditor.configuration()
+  let rows
+  try {
+    rows = await ctx.configEditor.configuration()
+  } catch (error) {
+    // configuration() rereads every profile layer on each call. A bundle that
+    // cannot resolve or a patch file being rewritten throws there, which used
+    // to hide the whole plugin list while the Loader still knew every active
+    // entry. The inventory only consumes `entry`, so fall back to live entries.
+    if (typeof ctx?.loader?.entries !== 'function') throw error
+    rows = liveIncludeRows(ctx)
+    console.warn('[model-service] configuration.inventory used live loader entries')
+  }
   const profileHome = ctx.profileContext?.home
   if (typeof profileHome !== 'string' || !isAbsolute(profileHome)) fail('ANALYSIS_UNAVAILABLE')
   const profilesRoot = await realpath(resolve(profileHome, 'profiles')).catch(() => resolve(profileHome, 'profiles'))
