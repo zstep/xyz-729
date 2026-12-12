@@ -288,8 +288,11 @@ describe('harness restart prepareStart', () => {
     const stepsSource = source.slice(start, end)
     expect(stepsSource).toContain('prepareStart:')
     expect(stepsSource).toContain('prepareStart: () => Promise.resolve()')
-    expect(stepsSource).toContain('backend.start(prepareDesktopHost)')
+    // The restart registers its backend start with the boot session before
+    // awaiting it, so a late boot injection cannot target the previous Host.
+    expect(stepsSource).toContain('const restarted = backend.start(prepareDesktopHost)')
     expect(stepsSource).toContain('bootSession.track(restarted)')
+    expect(stepsSource).toContain('await restarted')
     const preparation = source.slice(source.indexOf('async function prepareDesktopHost'), source.indexOf('const startup = backend.start'))
     expect(preparation).toContain('await prepareDesktopProfileForHost({')
     expect(preparation).toContain('harnessLog.note(line)')

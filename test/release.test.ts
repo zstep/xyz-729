@@ -603,6 +603,7 @@ describe('prerelease parity workflow', () => {
   it('gates signing and both publish jobs so prerelease and release never overlap', async () => {
     const yml = await load()
     const windowsStart = yml.indexOf('\n  windows-x64:')
+    // The Windows test-phase job also runs on windows-2022 and comes first.
     const windowsIf = yml.slice(
       windowsStart,
       yml.indexOf('runs-on: windows-2022', windowsStart)

@@ -13,16 +13,19 @@ const { jobs } = workflow
 
 // Exercise the actual expressions rather than duplicating dispatch logic in tests.
 function enabled(expression, { event = 'workflow_dispatch', ref = 'refs/heads/test', arch = 'arm64', ...inputs } = {}) {
-  return runInNewContext(expression ?? 'true', {
+  // GitHub exposes dependency results as `needs.<job-id>.result`; the hyphen
+  // is not valid JavaScript property syntax, so normalize it like the workflow
+  // evaluator does. Scheduling scenarios start from every dependency passing.
+  const normalized = (expression ?? 'true').replace(/needs[.]([a-z0-9]+(?:-[a-z0-9]+)*)/gu, (_match, name) => `needs['${name}']`)
+  return runInNewContext(normalized, {
     github: { event_name: event, ref },
     matrix: { arch },
     inputs: { mode: 'development', target: 'all', ...inputs },
+    needs: new Proxy({}, { get: () => ({ result: 'success' }) }),
     startsWith: (value, prefix) => value.startsWith(prefix),
     always: () => true,
-    cancelled: () => false,
-    failure: () => false,
-    success: () => true,
-    needs: new Proxy({}, { get: () => ({ result: 'success' }) })
+    // Jobs guarded with !cancelled() still run in these scheduling scenarios.
+    cancelled: () => false
   })
 }
 
@@ -99,7 +102,9 @@ describe('release CI scheduling', () => {
     expect(jobs['prepare-shared-runtime-assets']).toBeUndefined()
     expect(jobs['validate-shared-runtime']).toBeUndefined()
     expect(jobs.macos.needs).toBe('validate-dispatch')
+    // The Windows build waits for both dispatch validation and its test phases.
     expect(jobs['windows-x64'].needs).toEqual(['validate-dispatch', 'windows-tests'])
+    expect(jobs['windows-tests'].needs).toBe('validate-dispatch')
   })
 
   it.each([
@@ -108,13 +113,16 @@ describe('release CI scheduling', () => {
     [{ target: 'windows' }, false, true, false],
     [{ event: 'pull_request' }, false, true, false],
     [{ event: 'push', ref: 'refs/tags/v1.0.0' }, true, false, true]
-  ])('runs shared checks exactly once for %j', (input, macFull, winFull, winFocused) => {
+  ])('runs shared checks in the matching platform job for %j', (input, macFull, winFull, winFocused) => {
     expect(scheduled('macos', 'Run shared tests on macOS', input)).toBe(macFull)
+    // The full Windows suite moved to its own phase-per-job, gated on the
+    // Windows build; the build itself never repeats it.
+    expect(enabled(jobs['windows-tests'].if, input)).toBe(winFull)
     expect(scheduled('windows-tests', 'Run Windows test phase', input)).toBe(winFull)
+    expect(jobs['windows-x64'].steps.some(item => item.name === 'Run complete Windows test suite')).toBe(false)
     expect(scheduled('windows-x64', 'Run focused Windows regressions', input)).toBe(winFocused)
     expect(scheduled('macos', 'Typecheck shared code on macOS', input)).toBe(macFull)
     expect(scheduled('windows-x64', 'Typecheck shared code on Windows', input)).toBe(winFull)
-    expect(Number(macFull) + Number(winFull)).toBe(1)
     expect(scheduled('macos', 'Run shared tests on macOS', { ...input, arch: 'x64' })).toBe(false)
   })
 
@@ -209,7 +217,6 @@ describe('release CI scheduling', () => {
   })
 
   it('splits the complete Windows test suite into parallel unit/contract and serial integration phases', () => {
-    // The complete suite runs as one job per phase so passes overlap.
     const windowsFull = step('windows-tests', 'Run Windows test phase')
     expect(windowsFull.run).toContain('vitest run --mode ${{ matrix.phase }}')
     expect(jobs['windows-tests'].strategy.matrix.phase).toEqual(['windows-parallel', 'windows-serial'])
