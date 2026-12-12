@@ -213,6 +213,14 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 已发布未签名下载包（版本 `0.15.1.1`）：`pengbao-ai-0.15.1.1-48990772169-1-mac-arm64.dmg`（452,604,568 字节，SHA-256 `dcb163ad798721533189ceab0666f5336a3818c08cdad16f241e6866e6eab524`）、`...-mac-x64.dmg`（462,067,552，`8aca4b5281bf995f27d4b2bfe6c98ca15ed45d1ea5977fe50f017136ef249d6f`）、`...-windows-x64-setup.exe`（347,103,082，`7a6eb2a4133945ab373ce34f4fe2d8ea8ea1aa1888fe30819c21aa2f5d82b5b5`）。下载目录 `https://pengbao.ecombus.net/api/desktop/downloads` 已返回该版本，三个地址以二进制 Accept 实测 200 且长度一致。
 - 发布过程中修复的阻塞：workbenches 与自有插件的旧 schemastery/alpha peer 声明导致 npm ci 失配；Windows pnpm store 路径在非 Windows 主机上的分隔符解析；图片测试对 alpha.4 “Session 为类型、工具读 session.header.cwd” 的适配。仍未签名、未公证、不创建 GitHub Release（download 模式设计如此）。
 
+### 2026-12-13 0.15.1.2 下载构建与发布
+
+- 版本为 `0.15.1+pengbao.2`，对外 `0.15.1.2`，提交 `8ea88995`。GitHub Actions `download` 工作流三平台全部通过（run 49022499029），`Publish Pengbao AI downloads to OSS` 完成上传、SHA-256 回读校验并切换下载目录。
+- 已发布未签名下载包（版本 `0.15.1.2`）：`pengbao-ai-0.15.1.2-49022499029-1-mac-arm64.dmg`（452,589,722 字节，SHA-256 `e404fc5c9518086c886e99f6dfa32869cfb940e1374510ed2bdd2ed36d4ae89d`）、`...-mac-x64.dmg`（462,061,501，`65a36ad85c276823791b3714e8de957b0fd42a13af460c84f7b86ec48276f667`）、`...-windows-x64-setup.exe`（347,103,993，`cd6f45098b27a93c315e5e35d2ac08b457f2a1566d14016413788d14ebacf646`）。下载目录 `https://pengbao.ecombus.net/api/desktop/downloads` 已返回该版本，三个地址以二进制 Accept 头实测 200 且长度一致。
+- 发布过程中修复的阻塞：macOS Intel 的 `dmgbuild` 卸载挂载盘偶发 `Resource busy`、Windows 宿主 runner 失去连接，均属 CI 瞬时故障，重新发起完整构建即恢复；Office 冒烟门禁对 CLI 自报超时的等待上限与转换重试分别在 `f8ee7c14`、`6e93ba19`、`1254a63c` 放宽。
+- 下载发布作业曾连续两次在三个构建全部成功后被跳过：`windows-tests` 在 download 构建中按设计跳过，GitHub 的隐式 `success()` 沿 `windows-x64` 的 needs 链把该跳过状态传给 `publish-downloads`。`8ea88995` 改为 `always()` 并显式校验 `validate-dispatch`、`macos`、`windows-x64` 均成功，真实构建失败仍会阻止发布；`test/download-release.test.ts` 增加对应契约断言（本地已运行通过）。
+- 本次仍为未签名、未公证、不创建 GitHub Release（download 模式设计如此）；本机 Office 模板受企业 DRM 限制未做本地打包验证，由 CI 的有效 OOXML 门禁覆盖。
+
 ## 实施顺序
 
 ### 1. 固定协议与产品配置
