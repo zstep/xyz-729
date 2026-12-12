@@ -12,7 +12,7 @@ import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { SkillRegistry } from '@deepseek-ai/dsh-skill'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import sharp from 'sharp'
 import { apply, CONFIGURED_IMAGE_PROMPT, IMAGE_PROMPT_SECTION, imageEditTool, imageTool, UNCONFIGURED_IMAGE_PROMPT } from '../packages/dsh-image-generation/index.js'
 import { createSettings } from '../packages/dsh-image-generation/lib/settings.js'
@@ -109,7 +109,8 @@ async function fixture() {
   const services = { credentials: ctx.credentials, sandbox: ctx.sandbox, subprocess: ctx.subprocess, logger: { info: log }, sandboxPolicy: { resolve: () => ({ mode, workspaceRoot: workspace }) } }
   const settings = createSettings(services)
   const id = SessionId(randomUUID())
-  const agent = { session: Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: Date.now(), isSeeded: false, cwd: workspace }) }
+  // Alpha.4 exposes Session as a type; the tool only reads the workspace scope.
+  const agent = { session: { id, cwd: workspace } }
   return { ctx, home, workspace, services, settings, log, agent, setMode: value => { mode = value } }
 }
 const saveInput = (provider, baseUrl, revision = 0) => ({ provider, baseUrl, model: DEFAULTS[provider].model, apiKey: 'test-image-key', revision })

@@ -1,5 +1,5 @@
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { profilePackageJsonPath } from '../recovery/plugin-recovery'
 
 /**
@@ -77,7 +77,9 @@ async function writeFileAtomically(path: string, contents: string): Promise<void
  * names the directory above it.
  */
 export function storeDirSetting(recorded: string): string {
-  return /[/\\]v\d+$/u.test(recorded) ? dirname(recorded) : recorded
+  if (!/[/\\]v\d+$/u.test(recorded)) return recorded
+  // A Windows pnpm store recorded on another host still uses backslashes.
+  return recorded.includes('\\') && !recorded.includes('/') ? win32.dirname(recorded) : dirname(recorded)
 }
 
 /**
