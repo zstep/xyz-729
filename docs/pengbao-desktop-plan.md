@@ -201,6 +201,14 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 发布过程中修复的阻塞：合并补丁重复段导致 postinstall 失败；工作区 Office 模板被本机 DRM 加密后误提交；组合去重误伤预设；聊天状态与手机页品牌缺失；macOS 平台的更新策略断言与 node-pty 输出时序。Office 模板在本机因企业 DRM 无法解包，相关本地验证按环境限制跳过，CI 使用仓库中的有效 OOXML 通过门禁。
 - 该模式按设计不生成签名包、不创建 GitHub Release，也不做公证；正式签名发布仍需按 release runbook 另行授权。
 
+
+### 2026-12-12 上游 V0.15.1（Harness 0.2.3-alpha.4）同步
+
+- `main` 已快进到 `d7cbdccb`（V0.15.1）并推送；`prod` 基于 `origin/prod` 在独立工作树合并，解决 9 个冲突后把鹏宝五处定制重放到 alpha.4：私有模型凭据接缝、安装自有默认行与受管包去重、插件管理器 immutable replacement、设置密钥 nonempty 脱敏、聊天“鹏宝 AI 思考中”文案与品牌图标。
+- 上游 alpha.4 已自带 `prepareHost` 钩子，无需再补根 profile-boot 补丁；安全模式页新增的 profile 维护能力与本地产品牌冲突按“保留上游能力 + 鹏宝名称”合并。
+- 版本提升为 `0.13.2+pengbao.25`。隔离工作树完整 `npm ci`（含全部补丁重放）通过；typecheck 通过；定向 32 文件 316 项通过（含真实普通／Safe Mode Host 启动、身份注入、图片/设置/组合/插件管理器/品牌/锁文件契约）。
+- 本机 `generation-installer` 的 symlink 用例因 Windows 权限失败，属环境限制；GitHub macOS 共享测试与该文件不冲突。下载构建与下载页更新待本轮推送后执行。
+
 ## 实施顺序
 
 ### 1. 固定协议与产品配置

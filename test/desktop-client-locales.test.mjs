@@ -37,6 +37,7 @@ it('uses Harness locale for every desktop client action and keeps registrations 
   plugin.apply({
     theme: { overrideTokens: () => () => undefined },
     effect: (setup) => { const dispose = setup(); if (dispose) effects.push(dispose) },
+    theme: { overrideTokens: () => () => undefined },
     locale: {
       register: (ns, messages) => { dictionaries.set(ns, messages); return () => dictionaries.delete(ns) },
       bind: (ns) => (key, params = {}) => {
@@ -98,6 +99,7 @@ async function mountUtilities(bridge) {
   plugin.apply({
     theme: { overrideTokens: () => () => undefined },
     effect: setup => { const cleanup = setup(); if (cleanup) effects.push(cleanup) },
+    theme: { overrideTokens: () => () => undefined },
     locale: {
       register: (ns, messages) => { dictionaries.set(ns, messages); return () => dictionaries.delete(ns) },
       // Like Harness bind(), this function identity stays stable across switches.
