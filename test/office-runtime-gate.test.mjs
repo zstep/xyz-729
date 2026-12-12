@@ -65,11 +65,11 @@ describe('packaged Office gate', () => {
       expect(calls[index + 4].file).toBe('packaged-helper')
       expect(calls[index + 4].args).toEqual([
         join(resources, 'office-cli.mjs'), 'convert', '--input', join(scratch, `sample.${extension}`),
-        '--output', join(scratch, `${extension}.pdf`), '--timeout-ms', '120000'
+        '--output', join(scratch, `${extension}.pdf`), '--timeout-ms', '240000'
       ])
     }
     for (const { args, options } of calls) {
-      expect(options).toMatchObject({ cwd: scratch, timeout: args[1] === 'convert' ? 150_000 : 120_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 })
+      expect(options).toMatchObject({ cwd: scratch, timeout: args[1] === 'convert' ? 300_000 : 240_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 })
       expect(options.env.ELECTRON_RUN_AS_NODE).toBe('1')
     }
     await expect(access(scratch)).rejects.toMatchObject({ code: 'ENOENT' })

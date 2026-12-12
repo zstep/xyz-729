@@ -16,8 +16,11 @@ async function verifyOfficeRuntime(resources, executable, smokeScript = path.joi
   const diagnosticsDirectory = process.env.DSH_OFFICE_SMOKE_DIAGNOSTICS_DIR || os.tmpdir()
   await fs.mkdir(diagnosticsDirectory, { recursive: true })
   const scratch = await fs.mkdtemp(path.join(diagnosticsDirectory, 'dsh-office-smoke-'))
-  // Let the CLI report its own 120-second deadline before the process watchdog fires.
-  const options = { cwd: scratch, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 120_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }
+  // Let the CLI report its own deadline before the process watchdog fires. Slow
+  // Intel CI runners have needed more than two minutes for a cold LibreOffice
+  // start (probe or first conversion), which is a runner-speed symptom rather
+  // than a broken payload, so both ceilings stay generous.
+  const options = { cwd: scratch, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 240_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }
   let stage = 'Python authoring smoke'
   try {
     await execute(python, ['-I', '-B', smokeScript, scratch, metadata], options)
@@ -34,7 +37,7 @@ async function verifyOfficeRuntime(resources, executable, smokeScript = path.joi
       // smoke.py reopens each document and checks content and OPC paths;
       // current upstream skills no longer ship scripts/check_office.py.
       stage = `${extension.toUpperCase()} to PDF conversion`
-      await execute(executable, [cli, 'convert', '--input', input, '--output', path.join(scratch, `${extension}.pdf`), '--timeout-ms', '120000'], { ...options, timeout: 150_000 })
+      await execute(executable, [cli, 'convert', '--input', input, '--output', path.join(scratch, `${extension}.pdf`), '--timeout-ms', '240000'], { ...options, timeout: 300_000 })
       stage = `${extension.toUpperCase()} PDF validation`
       const pdf = await fs.readFile(path.join(scratch, `${extension}.pdf`))
       if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new Error(`Office ${extension} conversion did not produce PDF`)
