@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { prepareDesktopProfileForHost } from '../../src/main/shell/profile-startup'
 import { DesktopBackendController } from '../../src/main/shell/backend/backend-controller'
 
-const deps = vi.hoisted(() => ({ repair: vi.fn(), project: vi.fn(), lease: vi.fn() }))
+const deps = vi.hoisted(() => ({ repair: vi.fn(), project: vi.fn(), lease: vi.fn(), pin: vi.fn() }))
 vi.mock('../../src/main/profile/profile-maintenance', () => ({ cleanProfiles: deps.repair, prepareProfileWithLease: deps.lease }))
 vi.mock('../../src/main/profile/generation-launch', () => ({ prepareGenerationsForLaunch: deps.project }))
+vi.mock('../../src/main/profile/profile-store', () => ({ ensureStoreDirPinned: deps.pin }))
 
 const options = () => ({
   dshHome: '/fixture/home', runtimeDir: '/fixture/installation', safeMode: false, note: vi.fn()
@@ -17,11 +18,14 @@ describe('desktop Profile startup', () => {
     deps.repair.mockResolvedValue([])
     deps.lease.mockImplementation(async (_options: unknown, _name: string, run: () => Promise<void>) => run())
     deps.project.mockResolvedValue(undefined)
+    deps.pin.mockResolvedValue(undefined)
   })
 
   it('skips normal Profile repair and generation preparation entirely in Safe Mode', async () => {
     await prepareDesktopProfileForHost({ ...options(), safeMode: true })
-    expect(deps.repair).not.toHaveBeenCalled()
+expect(deps.repair).not.toHaveBeenCalled()
+    expect(deps.lease).not.toHaveBeenCalled()
+    expect(deps.pin).not.toHaveBeenCalled()
     expect(deps.project).not.toHaveBeenCalled()
   })
 
@@ -67,6 +71,22 @@ describe('desktop Profile startup', () => {
     await backend.start(() => prepareDesktopProfileForHost(input))
     expect(deps.repair).toHaveBeenCalledTimes(3)
     await backend.stop()
+  })
+
+  it('states the recorded pnpm store for the desktop Profile before projecting', async () => {
+    const order: string[] = []
+    deps.pin.mockImplementation(async () => {
+      order.push('pin')
+      return '/p/store'
+    })
+    deps.project.mockImplementation(async () => { order.push('project') })
+    const input = options()
+    await prepareDesktopProfileForHost(input)
+    // node_modules records the store it was linked from; an unpinned .npmrc
+    // makes every later pnpm operation fail with ERR_PNPM_UNEXPECTED_STORE.
+    expect(deps.pin).toHaveBeenCalledExactlyOnceWith(input.dshHome, 'desktop')
+    expect(order).toEqual(['pin', 'project'])
+    expect(input.note).toHaveBeenCalledWith('[desktop] pinned Profile pnpm store: /p/store')
   })
 
   it('preserves generation preparation failures and does not create a Host', async () => {

@@ -437,6 +437,20 @@ test('discovers nonvolatile full runtime Config without a settings descriptor', 
   assert.equal((await listConfigurablePlugins(ctx))[0].supported, true)
 })
 
+test('keeps the inventory available when a settings descriptor cannot be read', async () => {
+  const { ctx, entry } = await fixture()
+  entry.fiber.runtime.Config = z.object({ endpoint: z.string().role('endpoint'), chatModel: z.string() })
+  ctx.settings.describe = () => { throw new TypeError('descriptor projection failed') }
+  // One plugin whose live form cannot be projected must not hide the others,
+  // which is the state the model foundation page showed as "cannot read the plugin list".
+  const inventory = await listConfigurablePlugins(ctx)
+  assert.equal(inventory.length, 1)
+  assert.equal(inventory[0].supported, true)
+  assert.equal(inventory[0].namespace, entry.options.id)
+  const evidence = await collectPluginEvidence(ctx, entry.options.id)
+  assert.equal(evidence.revision, 0)
+})
+
 test('prefers full runtime Config over volatile descriptor fields without reviving callbacks', async () => {
   const { ctx, entry, schema } = await fixture()
   const serialized = schema.toJSON()

@@ -27,7 +27,11 @@ export async function recordedStoreDir(profileDirectory: string): Promise<string
     const quoted = /^\s*"?storeDir"?\s*:\s*"([^"]+)"/mu.exec(raw)
     const bare = /^\s*"?storeDir"?\s*:\s*([^"\s][^,\n]*?)\s*,?\s*$/mu.exec(raw)
     const value = (quoted?.[1] ?? bare?.[1])?.trim()
-    return value ? value : undefined
+    if (!value) return undefined
+    // A double-quoted YAML scalar escapes backslashes; a Windows store path is
+    // therefore written as `C:\\Users\\…`. The `.npmrc` this feeds is not YAML,
+    // so the escape has to be removed or pnpm compares a doubled path.
+    return quoted === null ? value : value.replace(/\\\\/gu, '\\')
   } catch {
     return undefined
   }
@@ -86,8 +90,8 @@ export function storeDirSetting(recorded: string): string {
  * other repairs, so the operations that follow can actually run.
  * @returns the pinned store, or undefined when nothing needed doing.
  */
-export async function ensureStoreDirPinned(dshHome: string): Promise<string | undefined> {
-  const profileDirectory = dirname(profilePackageJsonPath(dshHome))
+export async function ensureStoreDirPinned(dshHome: string, profile = 'web'): Promise<string | undefined> {
+  const profileDirectory = dirname(profilePackageJsonPath(dshHome, profile))
   const recorded = await recordedStoreDir(profileDirectory)
   if (recorded === undefined) return undefined
 
@@ -116,8 +120,8 @@ export async function ensureStoreDirPinned(dshHome: string): Promise<string | un
  * @returns a sentence naming the mismatch, or undefined when the two agree —
  * or when there is nothing recorded yet to disagree with.
  */
-export async function inspectStoreConsistency(dshHome: string): Promise<string | undefined> {
-  const profileDirectory = dirname(profilePackageJsonPath(dshHome))
+export async function inspectStoreConsistency(dshHome: string, profile = 'web'): Promise<string | undefined> {
+  const profileDirectory = dirname(profilePackageJsonPath(dshHome, profile))
   const recorded = await recordedStoreDir(profileDirectory)
   if (recorded === undefined) return undefined
 

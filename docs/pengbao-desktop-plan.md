@@ -206,7 +206,7 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 
 - `main` 已快进到 `d7cbdccb`（V0.15.1）并推送；`prod` 基于 `origin/prod` 在独立工作树合并，解决 9 个冲突后把鹏宝五处定制重放到 alpha.4：私有模型凭据接缝、安装自有默认行与受管包去重、插件管理器 immutable replacement、设置密钥 nonempty 脱敏、聊天“鹏宝 AI 思考中”文案与品牌图标。
 - 上游 alpha.4 已自带 `prepareHost` 钩子，无需再补根 profile-boot 补丁；安全模式页新增的 profile 维护能力与本地产品牌冲突按“保留上游能力 + 鹏宝名称”合并。
-- 版本提升为 `0.13.2+pengbao.25`。隔离工作树完整 `npm ci`（含全部补丁重放）通过；typecheck 通过；定向 32 文件 316 项通过（含真实普通／Safe Mode Host 启动、身份注入、图片/设置/组合/插件管理器/品牌/锁文件契约）。
+- 版本提升为 `0.15.1+pengbao.1`。隔离工作树完整 `npm ci`（含全部补丁重放）通过；typecheck 通过；定向 32 文件 316 项通过（含真实普通／Safe Mode Host 启动、身份注入、图片/设置/组合/插件管理器/品牌/锁文件契约）。
 - 本机 `generation-installer` 的 symlink 用例因 Windows 权限失败，属环境限制；GitHub macOS 共享测试与该文件不冲突。下载构建与下载页更新待本轮推送后执行。
 
 ## 实施顺序
