@@ -46,6 +46,9 @@ describe('public unsigned download release', () => {
     const publish = flow.jobs['publish-downloads']
     expect(publish.needs).toEqual(['validate-dispatch', 'macos', 'windows-x64'])
     expect(publish.if).toContain("inputs.mode == 'download'")
+    // A skipped windows-tests ancestor must not skip publication after both builds pass.
+    expect(publish.if).toContain("needs['windows-x64'].result == 'success'")
+    expect(publish.if).toContain("needs.macos.result == 'success'")
     const upload = publish.steps.find((step: any) => step.name?.startsWith('Upload and verify'))
     expect(upload.run).toContain('--build-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"')
     expect(upload.run).toContain('--source-sha "$GITHUB_SHA"')

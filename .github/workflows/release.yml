@@ -793,7 +793,15 @@ jobs:
   publish-downloads:
     name: Publish Pengbao AI downloads to OSS
     needs: [validate-dispatch, macos, windows-x64]
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'download'
+    # `windows-tests` is skipped for download builds, and that skip propagates
+    # through `windows-x64`'s needs chain: the implicit success() check then
+    # skipped this job even though every build succeeded. State the builds that
+    # must pass instead, so only a real build failure blocks publication.
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'download' &&
+      needs['validate-dispatch'].result == 'success' &&
+      needs.macos.result == 'success' &&
+      needs['windows-x64'].result == 'success'
     runs-on: ubuntu-24.04
     concurrency:
       group: pengbao-desktop-download-catalog
