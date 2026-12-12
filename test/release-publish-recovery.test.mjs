@@ -15,6 +15,7 @@ function enabled(job, inputs = {}, results = {}, ref = 'refs/heads/main', event 
     needs: Object.fromEntries(['validate-dispatch', 'macos', 'windows-x64', 'sign-windows'].map(name =>
       [name, { result: results[name] ?? 'success' }])),
     always: () => true,
+    cancelled: () => false,
     startsWith: (value, prefix) => value.startsWith(prefix)
   })
 }
