@@ -10,7 +10,6 @@ import { ToolRuntime } from '@deepseek-ai/dsh-tools'
 import * as nativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { SkillRegistry } from '@deepseek-ai/dsh-skill'
-import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import sharp from 'sharp'
@@ -88,6 +87,7 @@ async function server() {
 }
 async function fixture() {
   const home = await temp(); const workspace = await temp()
+  let mode = 'workspace-write'
   const root = new Context()
   const ctx = root
   // Cordis 4.2 provides services to the owning fiber's descendants; build the
@@ -99,18 +99,21 @@ async function fixture() {
     new ToolRuntime(c)
     nativeExecutor.apply(c, {})
     new SkillRegistry(c)
-    new LocalSandboxProvider(c, LocalSandboxProvider.Config({}))
+    // Sandbox enforcement is covered by the sandbox suites; this fixture
+    // exercises the image writer through a pass-through confinement seam.
+    c.provide('sandbox', { confine: async (argv) => ({ argv }) })
+    c.provide('sandboxPolicy', { resolve: () => ({ mode, workspaceRoot: workspace }) })
     new LocalSubprocessRuntime(c, LocalSubprocessRuntime.Config ? LocalSubprocessRuntime.Config({}) : {})
     new LocalCredentialProvider(c, LocalCredentialProvider.Config ? LocalCredentialProvider.Config({ dshHome: home, watch: false }) : { dshHome: home, watch: false })
   } })
   await runtime
   cleanups.push(() => runtime.dispose())
-  const log = vi.fn(); let mode = 'workspace-write'
-  const services = { credentials: ctx.credentials, sandbox: ctx.sandbox, subprocess: ctx.subprocess, logger: { info: log }, sandboxPolicy: { resolve: () => ({ mode, workspaceRoot: workspace }) } }
+  const log = vi.fn()
+  const services = { credentials: ctx.credentials, sandbox: ctx.sandbox, subprocess: ctx.subprocess, logger: { info: log }, sandboxPolicy: ctx.sandboxPolicy }
   const settings = createSettings(services)
   const id = SessionId(randomUUID())
   // Alpha.4 exposes Session as a type; the tool only reads the workspace scope.
-  const agent = { session: { id, cwd: workspace } }
+  const agent = { session: { id, header: { cwd: workspace } } }
   return { ctx, home, workspace, services, settings, log, agent, setMode: value => { mode = value } }
 }
 const saveInput = (provider, baseUrl, revision = 0) => ({ provider, baseUrl, model: DEFAULTS[provider].model, apiKey: 'test-image-key', revision })
