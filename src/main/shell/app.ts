@@ -1257,7 +1257,10 @@ async function main(): Promise<void> {
         }),
         restartHost: async () => {
           try {
-            await currentBackend.start(prepareDesktopHost)
+            mark('Host retry after configuration recovery')
+            const retry = currentBackend.start(prepareDesktopHost)
+            bootSession.track(retry)
+            await retry
           } catch (error: unknown) {
             // The failed retry publishes its own error. Do not enqueue it here.
             console.error(error)
@@ -1715,7 +1718,9 @@ async function main(): Promise<void> {
       },
       start: async () => {
         try {
-          await backend.start(prepareDesktopHost)
+          const restarted = backend.start(prepareDesktopHost)
+          bootSession.track(restarted)
+          await restarted
         } catch (error: unknown) {
           console.error(error)
           throw error
@@ -1996,8 +2001,12 @@ async function main(): Promise<void> {
       if (approved) finishQuit()
     }).catch((error: unknown) => { console.error('desktop quit: confirmation failed', error) })
   })
-  // The controller already queued this failure. Do not enqueue or report it again.
-  if (!await continueAfterHostStartup(startup)) return
+  // A configuration repair may replace the failed first attempt. Continue the
+  // window setup only once the queued recovery leaves a ready current Host.
+  if (!await continueAfterHostStartup(startup, {
+    whenIdle: () => hostFailures.whenIdle(),
+    isReady: () => !quitting && !window.isDestroyed() && backend.state.phase === 'ready'
+  })) return
   mark('Harness ready')
   hostReady = true
   backendReady = true

@@ -59,10 +59,15 @@ identity support; registration and a mounted panel are separate acceptance stage
 Run the core checks before submitting a change:
 
 ```bash
-npm test
+npx vitest run test/<name>.test.ts   # iteration: targeted files, no pretest
+npm run test:fast                    # parallel subset, skips serial native suites
+npm run test:full                    # two-phase Windows delivery run
+npm test                             # complete suite (macOS; includes Windows-excluded suites)
 npm run typecheck
 npm run build
 ```
+
+Testing layers, Windows performance constraints, and the rationale behind `test:fast`/`test:full` are defined in the [testing standard](testing.md). On Windows, never wrap the complete suite in `CI=true`: it disables file parallelism and turns a parallel pass into a single-file-at-a-time run.
 
 Static checks are not a substitute for runtime verification. Changes that affect startup, profiles, plugins, native dialogs, updates, mobile access, or packaging should also be exercised through the corresponding real application flow.
 

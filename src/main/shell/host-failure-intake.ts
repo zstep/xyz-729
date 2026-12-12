@@ -98,16 +98,21 @@ export function createHostFailureIntake(options: {
 }
 
 /**
- * Wait for the published startup attempt.
- * False means the normal continuation, including the application page, must not run.
- * The published error is already queued by the backend listener.
+ * Wait for initial startup and, if supplied, its queued configuration recovery.
+ * Only a ready replacement may resume the initial window setup. A declined or
+ * failed repair leaves the recovery/fatal page in control of the window.
  */
-export async function continueAfterHostStartup(startup: Promise<void>): Promise<boolean> {
+export async function continueAfterHostStartup(startup: Promise<void>, recovery?: {
+  whenIdle(): Promise<void>
+  isReady(): boolean
+}): Promise<boolean> {
   try {
     await startup
-    return true
+    return recovery?.isReady() ?? true
   } catch (error) {
     console.error(error)
-    return false
+    if (recovery === undefined) return false
+    await recovery.whenIdle()
+    return recovery.isReady()
   }
 }

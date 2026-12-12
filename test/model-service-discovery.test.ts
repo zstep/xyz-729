@@ -160,6 +160,14 @@ describe('static model consumer discovery follows Harness composition', () => {
     expect(await f.discover()).toEqual([])
   })
 
+  it('reports the invalid layer and YAML location without including its source', async () => {
+    const f = await fixture('desktop')
+    await f.patch('[]\n- id: private-fixture-value\n')
+    const request = f.discover()
+    await expect(request).rejects.toThrow(`Invalid model service patch (${join(f.directory, 'cordis.patch.yml')}:2:1)`)
+    await expect(request).rejects.not.toThrow('private-fixture-value')
+  })
+
   it('fails closed for malformed active layers and missing active bundles', async () => {
     const f = await fixture()
     await f.manifest(['missing-bundle'])

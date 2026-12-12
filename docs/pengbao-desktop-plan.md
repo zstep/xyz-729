@@ -208,6 +208,7 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 上游 alpha.4 已自带 `prepareHost` 钩子，无需再补根 profile-boot 补丁；安全模式页新增的 profile 维护能力与本地产品牌冲突按“保留上游能力 + 鹏宝名称”合并。
 - 版本提升为 `0.15.1+pengbao.1`。隔离工作树完整 `npm ci`（含全部补丁重放）通过；typecheck 通过；定向 32 文件 316 项通过（含真实普通／Safe Mode Host 启动、身份注入、图片/设置/组合/插件管理器/品牌/锁文件契约）。
 - 本机 `generation-installer` 的 symlink 用例因 Windows 权限失败，属环境限制；GitHub macOS 共享测试与该文件不冲突。
+- 本地 `prod` 的启动恢复提交 `d51adc70`（配置修复后仅在 Host 就绪时继续）与测试拆分 `cb705b4e` 已随本次合并并入线上代码。
 - GitHub Actions `download` 工作流三平台全部通过（run 48990772169，提交 `bc9df939`）：Windows 定向回归与打包门禁、macOS Apple Silicon 共享测试（含 alpha.4 会话夹具修正）、macOS Intel 打包与 Office 转换门禁均成功，OSS 发布任务完成上传、SHA-256 回读校验并切换下载目录。
 - 已发布未签名下载包（版本 `0.15.1.1`）：`pengbao-ai-0.15.1.1-48990772169-1-mac-arm64.dmg`（452,604,568 字节，SHA-256 `dcb163ad798721533189ceab0666f5336a3818c08cdad16f241e6866e6eab524`）、`...-mac-x64.dmg`（462,067,552，`8aca4b5281bf995f27d4b2bfe6c98ca15ed45d1ea5977fe50f017136ef249d6f`）、`...-windows-x64-setup.exe`（347,103,082，`7a6eb2a4133945ab373ce34f4fe2d8ea8ea1aa1888fe30819c21aa2f5d82b5b5`）。下载目录 `https://pengbao.ecombus.net/api/desktop/downloads` 已返回该版本，三个地址以二进制 Accept 实测 200 且长度一致。
 - 发布过程中修复的阻塞：workbenches 与自有插件的旧 schemastery/alpha peer 声明导致 npm ci 失配；Windows pnpm store 路径在非 Windows 主机上的分隔符解析；图片测试对 alpha.4 “Session 为类型、工具读 session.header.cwd” 的适配。仍未签名、未公证、不创建 GitHub Release（download 模式设计如此）。

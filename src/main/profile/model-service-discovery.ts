@@ -99,10 +99,16 @@ async function resolveProfilePackage(
 }
 
 /** Parse the Loader dialect as inert data. Never evaluate !!js or expand aliases. */
-function staticPatches(source: string, sourceId: number): StaticRow[] {
+function staticPatches(source: string, sourceId: number, path: string): StaticRow[] {
   if (Buffer.byteLength(source) > MAX_MANIFEST_BYTES * 4) throw new Error('Model service patch is too large')
   const document = parseDocument(source, { logLevel: 'silent' })
-  if (document.errors.length || !isSeq(document.contents)) throw new Error('Invalid model service patch')
+  const issue = document.errors[0]
+  if (issue || !isSeq(document.contents)) {
+    // YAML parser messages embed source excerpts; record location, not values.
+    const pos = issue?.linePos?.[0]
+    const location = pos ? `${path}:${pos.line}:${pos.col}` : path
+    throw new Error(`Invalid model service patch (${location}): ${issue?.code ?? 'expected a YAML sequence'}`)
+  }
   let remaining = 20_000
   const data = (node: unknown, depth = 0): unknown => {
     if (--remaining < 0 || depth > 64) throw new Error('Model service patch is too complex')
@@ -137,7 +143,7 @@ function staticPatches(source: string, sourceId: number): StaticRow[] {
 }
 
 async function optionalPatches(path: string, sourceId: number): Promise<StaticRow[]> {
-  try { return staticPatches(await readFile(path, 'utf8'), sourceId) }
+  try { return staticPatches(await readFile(path, 'utf8'), sourceId, path) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw error
@@ -267,7 +273,7 @@ export async function discoverModelServiceConsumers(
     const index = sourceId({ bundleId: id, resolved, host: false })
     const layer: StaticRow[] = []
     for (const patch of await bundlePatchFiles(resolved.root, manifest)) {
-      layer.push(...staticPatches(await readFile(patch, 'utf8'), index))
+      layer.push(...staticPatches(await readFile(patch, 'utf8'), index, patch))
     }
     bundleLayers.push(layer)
   }
@@ -280,7 +286,7 @@ export async function discoverModelServiceConsumers(
   if (desktopPatchPath) {
     const hostSource = sourceId({ host: true })
     const disabledHost = profile === SAFE_MODE_PROFILE ? [] : await readEffectiveDisabledHostPlugins(dshHome)
-    overlays = staticPatches(await readFile(desktopPatchPath, 'utf8'), hostSource)
+    overlays = staticPatches(await readFile(desktopPatchPath, 'utf8'), hostSource, desktopPatchPath)
     for (const patch of overlays) {
       if (!patch.insert) continue
       patch.insert = patch.insert.filter(row => !disabledHost.includes(row.name ?? ''))
