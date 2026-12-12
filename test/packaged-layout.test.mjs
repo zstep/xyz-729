@@ -128,7 +128,7 @@ describe.each(['linux', 'darwin', 'win32'])('%s verifier dispatch', platform => 
       expect(args).toContain(join(resources, 'app.asar'))
       if (file === 'verify-office-runtime.cjs') expect(args.at(-1)).toBe(calls[0][2].cwd)
       expect(options.env.ELECTRON_RUN_AS_NODE).toBe('1')
-      expect(options.timeout).toBe(120_000)
+      expect(options.timeout).toBe(file === 'verify-office-runtime.cjs' ? 240_000 : 120_000)
     }
   )
 })
