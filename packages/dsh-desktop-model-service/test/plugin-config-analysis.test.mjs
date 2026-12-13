@@ -474,6 +474,9 @@ test('keeps the inventory available when the config editor cannot reread the pro
   delete ctx.get
   ctx.loader = loader
   assert.equal((await listConfigurablePlugins(ctx))[0].supported, true)
+  // An unavailable config editor service must not hide the Loader's entries.
+  ctx.configEditor = undefined
+  assert.equal((await listConfigurablePlugins(ctx))[0].supported, true)
 })
 
 test('prefers full runtime Config over volatile descriptor fields without reviving callbacks', async () => {

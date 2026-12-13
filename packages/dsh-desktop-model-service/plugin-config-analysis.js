@@ -183,16 +183,16 @@ function liveIncludeRows(loader) {
 }
 
 async function inventory(ctx) {
-  if (typeof ctx?.configEditor?.configuration !== 'function' || typeof ctx?.pluginPackages?.packageOf !== 'function') fail('ANALYSIS_UNAVAILABLE')
   // Deliberately project only entry/schema metadata. base/user/value/inherited/override are live config.
   let rows
   try {
+    if (typeof ctx?.configEditor?.configuration !== 'function') throw new Error('configuration unavailable')
     rows = await ctx.configEditor.configuration()
   } catch (error) {
-    // configuration() rereads every profile layer on each call. A bundle that
-    // cannot resolve or a patch file being rewritten throws there, which used
-    // to hide the whole plugin list while the Loader still knew every active
-    // entry. The inventory only consumes `entry`, so fall back to live entries.
+    // configuration() rereads every profile layer on each call, and reading a
+    // service this fiber did not inject throws before that. Either way the
+    // whole list used to disappear while the Loader still knew every active
+    // entry. The inventory only consumes `entry`, so fall back to those.
     const loader = loaderOf(ctx)
     if (typeof loader?.entries !== 'function') throw error
     rows = liveIncludeRows(loader)
