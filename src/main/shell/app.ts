@@ -120,6 +120,8 @@ import {
   snapshotPluginRemovalLedger
 } from '../profile/plugin-removal'
 import { electronNodeExecutable } from './backend/electron-node-executable'
+import { prependEnvironmentPath } from './backend/node-environment'
+import { ensureProfilePnpmShim } from '../profile/profile-plugin-command'
 import { installedPluginVersion, pluginPnpmRunnerPath, pnpmEntryPath, upgradeTargets } from './plugin-maintenance'
 import { applyRepairNavigation, safeModeRepairPrompt, sidebarRepairPrompt } from './repair-session'
 import { runSafeModeManager } from './safe-mode-manager'
@@ -1377,6 +1379,29 @@ async function main(): Promise<void> {
   async function prepareDesktopHost(): Promise<void> {
     const result = await loginShell
     hostEnvironment = result.environment
+    if (!safeMode) {
+      // The market and the upstream plugin manager reach pnpm by name, so a
+      // global pnpm wins over the bundled runtime unless PATH says otherwise.
+      // Two pnpm majors read and write different store layouts, which is what
+      // made every package operation fail with ERR_PNPM_UNEXPECTED_STORE.
+      const pnpm = pnpmEntryPath(runtimeDir, existsSync)
+      if (pnpm !== undefined) {
+        try {
+          const bin = await ensureProfilePnpmShim({
+            dshHome,
+            profile: 'desktop',
+            nodeExecutablePath: electronNodeExecutable(process.execPath),
+            pnpmEntryPath: pnpm,
+            pnpmRunnerPath: pluginPnpmRunnerPath(runtimeDir)
+          })
+          hostEnvironment = prependEnvironmentPath(hostEnvironment, bin)
+          harnessLog.note(`[desktop] pnpm shim directory: ${bin}`)
+        } catch (error: unknown) {
+          // A broken install must still reach the Host's own diagnostics.
+          harnessLog.note(`[desktop] pnpm shim unavailable: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+    }
     await prepareDesktopProfileForHost({
       dshHome, runtimeDir, safeMode,
       note: line => { console.error(line); harnessLog.note(line) }

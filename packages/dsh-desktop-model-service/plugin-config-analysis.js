@@ -161,9 +161,22 @@ function normalizedSchema(input) {
 
 export function configurationSchemaDigest(schema) { return hash(JSON.stringify(normalizedSchema(schema))) }
 
+/**
+ * The Loader service, without the property accessor's own failure mode. Cordis
+ * throws when a fiber reads a service it did not inject, and that throw would
+ * replace the failure the fallback is trying to handle.
+ */
+function loaderOf(ctx) {
+  try {
+    return typeof ctx?.get === 'function' ? ctx.get('loader') : ctx?.loader
+  } catch {
+    return undefined
+  }
+}
+
 /** Active Loader entries the config editor exposes, without rereading profile files. */
-function liveIncludeRows(ctx) {
-  const candidates = [...ctx.loader.entries()].filter(entry => entry?.parent?.tree?.ctx?.fiber?.entry?.id === 'include')
+function liveIncludeRows(loader) {
+  const candidates = [...loader.entries()].filter(entry => entry?.parent?.tree?.ctx?.fiber?.entry?.id === 'include')
   const counts = new Map()
   for (const entry of candidates) counts.set(entry.options?.id, (counts.get(entry.options?.id) ?? 0) + 1)
   return candidates.filter(entry => counts.get(entry.options?.id) === 1).map(entry => ({ entry }))
@@ -180,8 +193,9 @@ async function inventory(ctx) {
     // cannot resolve or a patch file being rewritten throws there, which used
     // to hide the whole plugin list while the Loader still knew every active
     // entry. The inventory only consumes `entry`, so fall back to live entries.
-    if (typeof ctx?.loader?.entries !== 'function') throw error
-    rows = liveIncludeRows(ctx)
+    const loader = loaderOf(ctx)
+    if (typeof loader?.entries !== 'function') throw error
+    rows = liveIncludeRows(loader)
     console.warn('[model-service] configuration.inventory used live loader entries')
   }
   const profileHome = ctx.profileContext?.home

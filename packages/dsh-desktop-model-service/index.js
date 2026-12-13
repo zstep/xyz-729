@@ -56,7 +56,9 @@ export function apply(ctx, config) {
     })()
   })
   ctx.inject(['connection', 'settings', 'webServer'], child => { setupModelServiceConnections(child, service) })
-  ctx.inject(['connection', 'settings', 'webServer', 'configEditor', 'pluginPackages', 'profileContext'], child => {
+  // The Loader is what the inventory falls back to when the config editor
+  // cannot reread the profile layers; inject it so the fallback is available.
+  ctx.inject(['connection', 'settings', 'webServer', 'configEditor', 'pluginPackages', 'profileContext', 'loader'], child => {
     setupPluginConfiguration(child, service)
   })
   ctx.effect(() => () => service.dispose(), 'desktop model service')

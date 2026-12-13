@@ -458,13 +458,22 @@ test('keeps the inventory available when the config editor cannot reread the pro
   // configuration() rereads profile layers synchronously; a bundle that cannot
   // resolve throws there. The live Loader entry still describes the plugin.
   ctx.configEditor.configuration = () => { throw new Error('cannot resolve profile bundle') }
-  ctx.loader = { entries: () => [entry] }
+  // Production reaches the Loader through the service registry; a fiber that
+  // reads the property directly can throw its own error instead.
+  const loader = { entries: () => [entry] }
+  ctx.get = name => name === 'loader' ? loader : undefined
   const inventory = await listConfigurablePlugins(ctx)
   assert.deepEqual(inventory.map(row => row.namespace), [entry.options.id])
   assert.equal(inventory[0].supported, true)
   // Without a Loader there is nothing to fall back to, so the failure stays loud.
-  delete ctx.loader
+  ctx.get = () => undefined
   await assert.rejects(() => listConfigurablePlugins(ctx), /cannot resolve profile bundle/)
+  // A throwing property accessor must not replace the original failure either.
+  ctx.get = () => { throw new Error('service not registered') }
+  await assert.rejects(() => listConfigurablePlugins(ctx), /cannot resolve profile bundle/)
+  delete ctx.get
+  ctx.loader = loader
+  assert.equal((await listConfigurablePlugins(ctx))[0].supported, true)
 })
 
 test('prefers full runtime Config over volatile descriptor fields without reviving callbacks', async () => {
