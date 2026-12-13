@@ -242,6 +242,11 @@ export async function stagePnpmRunner(directory) {
     // copy cannot leave a runner that resolves the helper from .desktop-bin.
     await copyFile(helperSource, join(directory, 'windows-hide-console.mjs'))
     await copyFile(fileURLToPath(new URL('./registry-view.mjs', import.meta.url)), join(directory, 'registry-view.mjs'))
+    // The runner reads the generation registry when a removal targets a
+    // projected plugin, so the staged copy needs that sibling too.
+    const generations = join(directory, 'generations')
+    await mkdir(generations, { recursive: true })
+    await copyFile(fileURLToPath(new URL('./generations/registry.mjs', import.meta.url)), join(generations, 'registry.mjs'))
     await copyFile(source, staged)
     return staged
   } catch {
