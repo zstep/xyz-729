@@ -2,6 +2,12 @@
 
 DSH Desktop is an Electron host for the existing DeepSeek Harness runtime and Web UI. It does not maintain a second agent runtime or reimplement the Harness frontend.
 
+## 与上游的关系
+
+- 桌面壳来自 `dataelement/dsh-desktop`（DSH Desktop）；本仓库是其定制分支。`main` 与该上游 main 保持一致，`prod` 在上游之上叠加鹏宝定制：按账户 Profile、鹏宝网关/私有模型服务、产品补丁与构建发布流水线。
+- `packages/dsh-desktop-market-installer/generations/*`、Profile 中的 `dsh.desktop.generationProjection`、`desired.json`，以及 `src/main/profile/generation-*.ts` 都属于上游 Desktop 的设计，不是本仓库新增。修改这些文件时先对照上游行为；必要的行为差异记录在 `upstream-baseline.json` 的 `divergences`。
+- 根目录 `upstream-baseline.json` 的 `repository` 指向 `deepseek-ai/deepseek-harness`：那是 Harness 运行时基线，不含桌面 generation 概念，不要把两者混为一谈。
+
 ## Runtime topology
 
 ```mermaid

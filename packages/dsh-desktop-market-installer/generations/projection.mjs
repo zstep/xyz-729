@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
-import { registryLayout, resolveEnabledGenerations } from './registry.mjs'
-import { readDisabledPlugins } from '../plugin-state.mjs'
+import { readDesired, registryLayout, resolveEnabledGenerations, writeDesired } from './registry.mjs'
+import { readDisabledPlugins, setPluginDisabled } from '../plugin-state.mjs'
 
 /**
  * Make the enabled generations visible to Harness without teaching Harness
@@ -545,6 +545,15 @@ export async function exposeMissingGenerationLinks(dshHome, profile = 'web') {
   return linked
 }
 
+async function readPreviousLinkUsable(dir, pluginName) {
+  try {
+    const manifest = JSON.parse(await readFile(join(dir, 'node_modules', pluginName, 'package.json'), 'utf8'))
+    return manifest?.name === pluginName
+  } catch {
+    return false
+  }
+}
+
 async function prepareGenerationProjection(dshHome, profile) {
   const dir = profileDir(dshHome, profile)
   // Validate the authoritative Profile manifest before touching links. A
@@ -555,12 +564,59 @@ async function prepareGenerationProjection(dshHome, profile) {
   const enabled = await resolveEnabledGenerations(dshHome)
   const disabled = new Set(await readDisabledPlugins(dir).catch(() => []))
   manifestState.disabledPlugins = disabled
+  // An uninstall that removed the Profile dependency but not the generation
+  // must not be undone here. The market and the plugin manager each reach the
+  // manifest through different paths, and `desired.json` is what this
+  // projection adds back from — so a previously projected plugin that the
+  // manifest no longer declares is treated as uninstalled.
+  const previousProjection = manifestState.manifest.dsh?.desktop?.generationProjection
+  const previousPlugins = previousProjection?.version === PROJECTION_VERSION &&
+    typeof previousProjection.plugins === 'object' && previousProjection.plugins !== null
+    ? previousProjection.plugins
+    : undefined
+  if (previousPlugins !== undefined) {
+    const dependencies = manifestState.manifest.dependencies ?? {}
+    const uninstalled = []
+    for (const [pluginName, generation] of enabled) {
+      if (!Object.hasOwn(previousPlugins, pluginName) || Object.hasOwn(dependencies, pluginName)) continue
+      // Projection isolation deliberately drops the dependency while a pnpm
+      // operation runs and keeps the link; a crash mid-run must still restore
+      // it. A real uninstall removes the link as well, so only that is treated
+      // as the user's intent.
+      const link = join(dir, 'node_modules', pluginName)
+      const linked = await lstat(link).then(() => true, () => false)
+      if (!linked) uninstalled.push([pluginName, generation])
+    }
+    if (uninstalled.length > 0) {
+      const removedIds = new Set(uninstalled.map(([, generation]) => generation.id))
+      const desired = await readDesired(dshHome)
+      await writeDesired(dshHome, desired.filter(id => !removedIds.has(id)))
+      for (const [pluginName] of uninstalled) enabled.delete(pluginName)
+      console.warn(
+        `[desktop] generation(s) no longer declared by the Profile were disabled: ${uninstalled.map(([name]) => name).join(', ')}`
+      )
+    }
+  }
   const targets = new Map()
   for (const [pluginName, generation] of enabled) {
     try {
       targets.set(pluginName, await validateEnabledGenerationTarget(pluginName, generation))
     } catch (error) {
-      if (!disabled.has(pluginName)) throw error
+      if (disabled.has(pluginName)) continue
+      // A working previous version is still linked while a deferred replacement
+      // cannot be projected. Refuse the switch so the old package stays live;
+      // that is a recoverable state, unlike starting a plugin we cannot load.
+      const previousLinkUsable = await readPreviousLinkUsable(dir, pluginName)
+      if (previousLinkUsable) throw error
+      // A half-removed generation (interrupted update, deleted package) with no
+      // usable link must not block every start with a fatal projection error.
+      // Switch just that plugin off, keep the registry entry for the market to
+      // repair, and boot; the shared disable list is what every surface reads.
+      await setPluginDisabled(dir, pluginName, true).catch(() => undefined)
+      disabled.add(pluginName)
+      console.warn(
+        `[desktop] disabled the unusable generation for ${pluginName}: ${error instanceof Error ? error.message : String(error)}`
+      )
       // Keep the installed inventory/previous link for a disabled broken package,
       // so Plugin Manager can diagnose or remove it without blocking startup.
     }

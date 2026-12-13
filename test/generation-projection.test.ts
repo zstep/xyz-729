@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -629,16 +629,47 @@ describe('generation projection onto the app-boot contract', () => {
     await expectProjectionFailurePreservesProfile(fixture, /safe npm package name/u)
   })
 
-  it('preserves the existing projection when a desired generation loses its package root', async () => {
+  it('disables a desired generation that lost its package root instead of blocking startup', async () => {
     const fixture = await projectedProfileForMetadataFailure('missing-root')
     await rm(
       join(fixture.generationDirectory, 'node_modules', 'missing-root-plugin'),
       { recursive: true, force: true }
     )
 
-    await expectProjectionFailurePreservesProfile(
-      fixture,
-      /Enabled generation package root is missing or unreadable/u
-    )
+    // A half-removed generation (interrupted update, deleted package) must not
+    // brick every start: the plugin is switched off, the registry entry and the
+    // previous link stay for the market to repair or remove.
+    await projectGenerations(fixture.home)
+    const profile = join(fixture.home, 'profiles', 'web')
+    const state = JSON.parse(await readFile(join(profile, '.dsh-market', 'state.json'), 'utf8'))
+    expect(state.disabled).toContain('missing-root-plugin')
+    expect(JSON.parse(await readFile(join(fixture.home, 'profiles', '.generations', 'desired.json'), 'utf8')))
+      .toContain('missing-root+1+x')
+    expect((await lstat(fixture.linkPath)).isSymbolicLink()).toBe(true)
   })
-})
+
+  it('treats a removed dependency and link as an uninstall instead of re-projecting it', async () => {
+    const home = await freshHome()
+    await ensureRegistryDirectories(home)
+    await initProfile(home)
+    await fakeGeneration(home, 'gone+1+x', 'plugin-gone', '1.0.0')
+    await writeDesired(home, ['gone+1+x'])
+    await projectGenerations(home)
+
+    const profile = join(home, 'profiles', 'web')
+    const manifestPath = join(profile, 'package.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    // The market's uninstall removes the dependency and the link but never
+    // touches desired.json; the next projection used to add it straight back.
+    delete manifest.dependencies['plugin-gone']
+    await writeFile(manifestPath, JSON.stringify(manifest))
+    await unlink(join(profile, 'node_modules', 'plugin-gone'))
+
+    await projectGenerations(home)
+    const desired = JSON.parse(await readFile(registryLayout(home).desiredPointer, 'utf8'))
+    expect(desired).not.toContain('gone+1+x')
+    const projected = JSON.parse(await readFile(manifestPath, 'utf8'))
+    expect(projected.dependencies?.['plugin-gone']).toBeUndefined()
+  })
+
+  })

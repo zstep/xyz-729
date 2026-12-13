@@ -6,7 +6,9 @@
   "modules": [
     {
       "path": "src/main/shell/app.ts",
-      "upstream": ["apps/desktop/src/main.ts"],
+      "upstream": [
+        "apps/desktop/src/main.ts"
+      ],
       "divergences": [
         "数据目录是 userData/harness，不用 ~/.dsh",
         "不接入官方强制更新、欢迎窗、托盘和官方更新；启动页用现有鲸鱼页 splash.html",
@@ -34,19 +36,25 @@
     },
     {
       "path": "src/main/shell/paths.ts",
-      "upstream": ["apps/desktop/src/paths.ts"],
+      "upstream": [
+        "apps/desktop/src/paths.ts"
+      ],
       "divergences": [
         "数据目录用产品的 DSH_HOME，不用 ~/.dsh"
       ]
     },
     {
       "path": "src/main/shell/backend/backend-controller.ts",
-      "upstream": ["apps/desktop/src/backend-controller.ts"],
+      "upstream": [
+        "apps/desktop/src/backend-controller.ts"
+      ],
       "divergences": []
     },
     {
       "path": "src/main/shell/backend/host-process.ts",
-      "upstream": ["apps/desktop/src/host-process.ts"],
+      "upstream": [
+        "apps/desktop/src/host-process.ts"
+      ],
       "divergences": [
         "启动 Host 时设置 DSH_HOME",
         "Host 入口是本仓库构建的 host.js，启动参数用对象",
@@ -54,14 +62,17 @@
         "不把 Host 标准输出接到父进程，认证 URL 先去掉 token 再留在失败诊断里",
         "停止按子进程 exit 而非 stdout/stderr close 确认结束，避免插件后代继承管道导致重启误超时；spawn error 同样结束等待",
         "argv[4] 始终传入安装目录里的 primary runtime。空字符串会让 Host 改找 runtime 旁边的目录，和 office-runtime 布局不一致",
-        "P1 从 alpha.3 841f76d3 选择性移植父进程私有认证与退出检查 IPC，保留现有 spawn、停止及 primary-runtime 布局"
+        "P1 从 alpha.3 841f76d3 选择性移植父进程私有认证与退出检查 IPC，保留现有 spawn、停止及 primary-runtime 布局",
+        "Host 启动参数增加随包 pnpm、.desktop-bin 垫片目录与 lock-recovery runner，供 profileContext.packageManager 使用"
       ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3"
     },
     {
       "path": "src/main/shell/backend/host-protocol.ts",
-      "upstream": ["apps/desktop/src/host-protocol.ts"],
+      "upstream": [
+        "apps/desktop/src/host-protocol.ts"
+      ],
       "divergences": [
         "P1 从 alpha.3 841f76d3 选择性接入私有认证与退出检查消息校验，保留现有 Host 启停协议"
       ],
@@ -70,12 +81,16 @@
     },
     {
       "path": "src/main/shell/backend/node-environment.ts",
-      "upstream": ["apps/desktop/src/node-environment.ts"],
+      "upstream": [
+        "apps/desktop/src/node-environment.ts"
+      ],
       "divergences": []
     },
     {
       "path": "src/main/shell/backend/login-shell-environment.ts",
-      "upstream": ["apps/desktop/src/login-shell-environment.ts"],
+      "upstream": [
+        "apps/desktop/src/login-shell-environment.ts"
+      ],
       "divergences": [
         "Windows 不读 PowerShell profile，直接使用继承的注册表环境",
         "超时只解析 DSH_DESKTOP_LOGIN_SHELL_TIMEOUT_MS，不依赖官方 duration-env.ts",
@@ -84,26 +99,34 @@
     },
     {
       "path": "src/main/shell/backend/startup-error.ts",
-      "upstream": ["apps/desktop/src/startup-error.ts"],
+      "upstream": [
+        "apps/desktop/src/startup-error.ts"
+      ],
       "divergences": []
     },
     {
       "path": "src/main/shell/window/web-document.ts",
-      "upstream": ["apps/desktop/src/web-document.ts"],
+      "upstream": [
+        "apps/desktop/src/web-document.ts"
+      ],
       "divergences": [
         "静态路径拒绝 ..、反斜杠和编码斜线"
       ]
     },
     {
       "path": "src/main/shell/window/platform-view.ts",
-      "upstream": ["apps/desktop/src/platform-view.ts"],
+      "upstream": [
+        "apps/desktop/src/platform-view.ts"
+      ],
       "divergences": [
         "Linux 和其它未支持平台在创建分区、窗口或凭据请求前明确拒绝账号视图"
       ]
     },
     {
       "path": "src/main/shell/window/ipc.ts",
-      "upstream": ["apps/desktop/src/ipc.ts"],
+      "upstream": [
+        "apps/desktop/src/ipc.ts"
+      ],
       "divergences": [
         "Platform 通道先放在这个文件；文件、快捷键和浏览器 API 等对应模块移植",
         "不暴露官方更新渠道读写桥，更新仍走产品自己的检查、下载和安装"
@@ -111,7 +134,9 @@
     },
     {
       "path": "src/host/index.ts",
-      "upstream": ["apps/desktop-host/src/index.ts"],
+      "upstream": [
+        "apps/desktop-host/src/index.ts"
+      ],
       "divergences": [
         "profile 名读取 DSH_DESKTOP_PROFILE，缺省 desktop",
         "Host 在首次读取 Profile 前持有进程生命周期 lease，与多 Profile 清理、增量维修及 desktop 启动投影互斥；发现未完成安装标记时拒绝启动",
@@ -127,14 +152,18 @@
     },
     {
       "path": "src/host/operation-diagnostics.ts",
-      "upstream": ["apps/desktop-host/src/operation-diagnostics.ts"],
+      "upstream": [
+        "apps/desktop-host/src/operation-diagnostics.ts"
+      ],
       "divergences": [
         "事件订阅和卸载经过 src/host/upstream-api.ts"
       ]
     },
     {
       "path": "src/main/shell/operation-journal.ts",
-      "upstream": ["apps/desktop/src/operation-journal.ts"],
+      "upstream": [
+        "apps/desktop/src/operation-journal.ts"
+      ],
       "divergences": [
         "文件句柄用 try/finally 关闭",
         "调用方决定目录，新壳使用 userData/plugin-operations"
@@ -142,7 +171,9 @@
     },
     {
       "path": "src/main/shell/keyboard.ts",
-      "upstream": ["apps/desktop/src/keyboard.ts"],
+      "upstream": [
+        "apps/desktop/src/keyboard.ts"
+      ],
       "divergences": [
         "侧边栏浏览器客人可以接收快捷键",
         "没有强制更新遮罩，所以不按遮罩挡住按键",
@@ -151,28 +182,36 @@
     },
     {
       "path": "src/host/file-drag.ts",
-      "upstream": ["apps/desktop-host/src/file-drag.ts"],
+      "upstream": [
+        "apps/desktop-host/src/file-drag.ts"
+      ],
       "divergences": [
         "会话地址解析经过 src/host/upstream-api.ts"
       ]
     },
     {
       "path": "src/main/shell/file-drag.ts",
-      "upstream": ["apps/desktop/src/file-drag.ts"],
+      "upstream": [
+        "apps/desktop/src/file-drag.ts"
+      ],
       "divergences": [
         "请求字段用属性读取校验，不用类型断言"
       ]
     },
     {
       "path": "src/main/shell/file-drag-files.ts",
-      "upstream": ["apps/desktop/src/file-drag-files.ts"],
+      "upstream": [
+        "apps/desktop/src/file-drag-files.ts"
+      ],
       "divergences": [
         "准备句柄的品牌转换集中在一个函数"
       ]
     },
     {
       "path": "src/main/shell/crash-report.ts",
-      "upstream": ["apps/desktop/src/crash-report.ts"],
+      "upstream": [
+        "apps/desktop/src/crash-report.ts"
+      ],
       "divergences": [
         "报告正文里的 token 查询参数先抹掉",
         "渲染控制台超限时用空值判断丢掉最旧一行"
@@ -180,51 +219,67 @@
     },
     {
       "path": "src/main/shell/operation-history.ts",
-      "upstream": ["apps/desktop/src/operation-history.ts"],
+      "upstream": [
+        "apps/desktop/src/operation-history.ts"
+      ],
       "divergences": [
         "文件句柄用 try/finally 关闭"
       ]
     },
     {
       "path": "src/main/shell/operation-report.ts",
-      "upstream": ["apps/desktop/src/operation-report.ts"],
+      "upstream": [
+        "apps/desktop/src/operation-report.ts"
+      ],
       "divergences": []
     },
     {
       "path": "src/main/shell/operation-report-job.ts",
-      "upstream": ["apps/desktop/src/operation-report-job.ts"],
+      "upstream": [
+        "apps/desktop/src/operation-report-job.ts"
+      ],
       "divergences": [
         "Worker 由壳构建单独产出 operation-report-worker.js"
       ]
     },
     {
       "path": "src/main/shell/operation-report-worker.ts",
-      "upstream": ["apps/desktop/src/operation-report-worker.ts"],
+      "upstream": [
+        "apps/desktop/src/operation-report-worker.ts"
+      ],
       "divergences": [
         "输入用字段读取校验，不增加 zod 依赖"
       ]
     },
     {
       "path": "src/main/shell/keybindings.ts",
-      "upstream": ["apps/desktop/src/keybindings.ts"],
+      "upstream": [
+        "apps/desktop/src/keybindings.ts"
+      ],
       "divergences": [
         "缺文件用错误码判断，不用类型断言"
       ]
     },
     {
       "path": "src/preload/app.ts",
-      "upstream": ["apps/desktop/src/preload-app.ts"],
+      "upstream": [
+        "apps/desktop/src/preload-app.ts"
+      ],
       "divergences": [
         "不安装强制更新遮罩，也不挂官方更新渠道桥；应用页挂上现有 desktop storage、快捷键桥和侧边栏浏览器，Safe Mode 时再盖上现有安全模式页；Linux 复用 Windows 命名的 Harness 标题栏接缝，保留真实平台标识",
         "P1 从 alpha.3 841f76d3 选择性移植客人键盘校验和 about: 导航保护，拆到 guest-keyboard/app-navigation，保留上述产品注入"
       ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
-      "splitUpstream": ["apps/desktop/src/preload-app.ts"]
+      "splitUpstream": [
+        "apps/desktop/src/preload-app.ts"
+      ]
     },
     {
       "path": "src/main/shell/backend/parent-authentication.ts",
-      "upstream": ["apps/desktop/src/parent-authentication.ts"],
+      "upstream": [
+        "apps/desktop/src/parent-authentication.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -233,7 +288,9 @@
     },
     {
       "path": "src/host/authentication.ts",
-      "upstream": ["apps/desktop-host/src/authentication.ts"],
+      "upstream": [
+        "apps/desktop-host/src/authentication.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -242,27 +299,37 @@
     },
     {
       "path": "src/host/authentication-provider.ts",
-      "upstream": ["packages/host/authentication-desktop/src/index.ts"],
+      "upstream": [
+        "packages/host/authentication-desktop/src/index.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
         "拆出纯 Cookie 验证，使用 timingSafeEqual 并拒绝重复 Cookie；不复制官方插件结构"
       ],
-      "splitUpstream": ["packages/host/authentication-desktop/src/index.ts"]
+      "splitUpstream": [
+        "packages/host/authentication-desktop/src/index.ts"
+      ]
     },
     {
       "path": "src/host/upstream-api.ts",
-      "upstream": ["packages/host/authentication-desktop/src/index.ts"],
+      "upstream": [
+        "packages/host/authentication-desktop/src/index.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
         "认证 provider 注册和 Context 版本敏感调用集中在适配边界；原有文件拖放、诊断适配继续保留"
       ],
-      "splitUpstream": ["packages/host/authentication-desktop/src/index.ts"]
+      "splitUpstream": [
+        "packages/host/authentication-desktop/src/index.ts"
+      ]
     },
     {
       "path": "src/host/quit-inspection.ts",
-      "upstream": ["apps/desktop-host/src/quit-inspection.ts"],
+      "upstream": [
+        "apps/desktop-host/src/quit-inspection.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -271,7 +338,9 @@
     },
     {
       "path": "src/host/fatal-diagnostic.ts",
-      "upstream": ["apps/desktop-host/src/fatal-diagnostic.ts"],
+      "upstream": [
+        "apps/desktop-host/src/fatal-diagnostic.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -280,7 +349,9 @@
     },
     {
       "path": "src/main/shell/quit-confirmation.ts",
-      "upstream": ["apps/desktop/src/quit-confirmation.ts"],
+      "upstream": [
+        "apps/desktop/src/quit-confirmation.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -289,7 +360,9 @@
     },
     {
       "path": "src/main/shell/quit-messages.ts",
-      "upstream": ["apps/desktop/src/locale.ts"],
+      "upstream": [
+        "apps/desktop/src/locale.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -298,27 +371,37 @@
     },
     {
       "path": "src/preload/guest-keyboard.ts",
-      "upstream": ["apps/desktop/src/preload-app.ts"],
+      "upstream": [
+        "apps/desktop/src/preload-app.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
         "从官方 preload 拆出客人按键焦点校验，按本仓库 sidebar/HTML iframe 标记和 name 拒绝过期输入"
       ],
-      "splitUpstream": ["apps/desktop/src/preload-app.ts"]
+      "splitUpstream": [
+        "apps/desktop/src/preload-app.ts"
+      ]
     },
     {
       "path": "src/preload/app-navigation.ts",
-      "upstream": ["apps/desktop/src/preload-app.ts"],
+      "upstream": [
+        "apps/desktop/src/preload-app.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
         "从官方 preload 拆出 Navigation API about: 导航保护，只作用顶层 dsh-app://app，监听幂等且可清理"
       ],
-      "splitUpstream": ["apps/desktop/src/preload-app.ts"]
+      "splitUpstream": [
+        "apps/desktop/src/preload-app.ts"
+      ]
     },
     {
       "path": "src/main/update/http-executor.ts",
-      "upstream": ["apps/desktop/src/updates/electron-updater/http-executor.ts"],
+      "upstream": [
+        "apps/desktop/src/updates/electron-updater/http-executor.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -327,7 +410,9 @@
     },
     {
       "path": "scripts/release/runtime-manifest.cjs",
-      "upstream": ["apps/desktop/src/runtime-tree.ts"],
+      "upstream": [
+        "apps/desktop/src/runtime-tree.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -336,7 +421,9 @@
     },
     {
       "path": "scripts/release/runtime-requirements.cjs",
-      "upstream": ["apps/desktop/src/core-package-set.ts"],
+      "upstream": [
+        "apps/desktop/src/core-package-set.ts"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -345,7 +432,9 @@
     },
     {
       "path": "scripts/verify/verify-update-qualification.mjs",
-      "upstream": ["apps/desktop/scripts/test-signed-updates.mjs"],
+      "upstream": [
+        "apps/desktop/scripts/test-signed-updates.mjs"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
@@ -354,7 +443,9 @@
     },
     {
       "path": "test/fixtures/update-signed.mjs",
-      "upstream": ["apps/desktop/tests/fixtures/signed-updates.mjs"],
+      "upstream": [
+        "apps/desktop/tests/fixtures/signed-updates.mjs"
+      ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
