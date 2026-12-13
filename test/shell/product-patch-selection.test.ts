@@ -63,7 +63,10 @@ describe('explicit Desktop product plugin selection', () => {
       expect(rows.find(row => row.id === 'dsh-desktop-workbenches')).toEqual({
         id: 'dsh-desktop-workbenches',
         name: 'dsh-desktop-workbenches',
-        config: { root: { __jsExpr: "dshHomePath('desktop-workbenches')" } }
+        config: {
+          root: { __jsExpr: "dshHomePath('desktop-workbenches')" },
+          catalogUrl: 'https://market.dshdesktop.com/index.json'
+        }
       })
       expect(rows.find(row => row.id === 'dsh-ppt-composer')).toEqual({
         id: 'dsh-ppt-composer',

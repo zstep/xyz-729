@@ -8,7 +8,7 @@ const clone = value => structuredClone(value)
 const equal = (left, right) => configurationDigest(left) === configurationDigest(right)
 /** Loader reports an absent config as undefined; the raw layer stores {} for it. */
 const configOf = entry => entry.options.config ?? {}
-const fail = code => { throw Object.assign(new Error(code), { code }) }
+const fail = (code, detail) => { throw Object.assign(new Error(code), detail === undefined ? { code } : { code, detail }) }
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const exact = (value, keys) => plain(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 const badKeys = new Set(['__proto__', 'constructor', 'prototype', '__jsExpr'])
@@ -128,7 +128,7 @@ export function createPluginConfigurationController(ctx, service) {
     if (rows.length !== 1 || rows[0].entry.disabled || rows[0].entry.fiber?.state !== 2) fail('PLUGIN_UNAVAILABLE')
     return rows[0]
   }
-  const assertLive = () => { if (disposed) fail('UNAVAILABLE') }
+  const assertLive = () => { if (disposed) fail('UNAVAILABLE', 'controller-disposed') }
   return Object.freeze({
     async inventory() {
       assertLive()
@@ -339,8 +339,9 @@ async function readInput(request, origin) {
 
 export function setupPluginConfiguration(ctx, service) {
   const controller = createPluginConfigurationController(ctx, service)
+  const unregisterRoutes = []
   for (const action of ['inventory', 'analyze', 'cancel', 'apply', 'rollback']) {
-    ctx.connection.fetch.register({ path: `/api/model-service.configuration.${action}`, methods: [action === 'inventory' ? 'GET' : 'POST'], requestBody: 'buffered',
+    unregisterRoutes.push(ctx.connection.fetch.register({ path: `/api/model-service.configuration.${action}`, methods: [action === 'inventory' ? 'GET' : 'POST'], requestBody: 'buffered',
       async fetch(request) {
         try {
           const origin = ctx.webServer.getOrigin()
@@ -366,8 +367,17 @@ export function setupPluginConfiguration(ctx, service) {
           return Response.json({ code, ...(rejection ? { detail: rejection } : {}) }, { status: code === 'INVALID_REQUEST' ? 400 : code === 'FORBIDDEN' ? 403 : 409,
             headers: { 'Cache-Control': 'no-store' } })
         }
-      } })
+      } }))
   }
-  ctx.effect(() => () => controller.dispose(), 'plugin configuration assistant')
+  // The webserver keeps a route until its disposer runs. A Loader reload of
+  // this entry otherwise leaves the old, disposed controller answering every
+  // later request (UNAVAILABLE) and makes the replacement registration fail as
+  // a duplicate route.
+  ctx.effect(() => () => {
+    for (const unregister of unregisterRoutes) {
+      try { unregister() } catch { /* The webserver may already be gone. */ }
+    }
+    controller.dispose()
+  }, 'plugin configuration assistant')
   return controller
 }

@@ -30,6 +30,7 @@ import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hideConsoleImportArguments } from './windows-hide-console.mjs'
+import { disableGeneration } from './generations/registry.mjs'
 
 export const SIDELINE_MARKER = '.dsh-old-'
 export const RETRY_DELAY_MS = 750
@@ -100,6 +101,39 @@ const ALLOW_BUILDS_BLOCK_PATTERN = /allowBuilds:[ \t]*\r?\n((?:[ \t]+[^\r\n]*\r?
 
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const REMOVAL_COMMANDS = new Set(['remove', 'uninstall', 'rm'])
+
+/** The bare package name in `name`, `name@range`, `@scope/name@range`. */
+function packageNameOfSpec(spec) {
+  if (typeof spec !== 'string' || spec === '' || spec.startsWith('-')) return undefined
+  const at = spec.lastIndexOf('@')
+  const name = at > 0 ? spec.slice(0, at) : spec
+  return PACKAGE_NAME_PATTERN.test(name) ? name : undefined
+}
+
+/** Packages a `pnpm remove` invocation names, so isolation can keep them visible. */
+export function removalTargets(args) {
+  if (!REMOVAL_COMMANDS.has(args[1])) return new Set()
+  const names = new Set()
+  for (const token of args.slice(2)) {
+    const name = packageNameOfSpec(token)
+    if (name !== undefined) names.add(name)
+  }
+  return names
+}
+
+/** Projected plugins the Profile manifest currently names. */
+async function projectedPluginsOf(profileDirectory) {
+  try {
+    const manifest = JSON.parse(await readFile(join(profileDirectory, 'package.json'), 'utf8'))
+    const projection = manifest?.dsh?.desktop?.generationProjection
+    if (projection?.version !== PROJECTION_VERSION || !isRecord(projection.plugins)) return new Set()
+    return new Set(Object.keys(projection.plugins).filter((name) => PACKAGE_NAME_PATTERN.test(name)))
+  } catch {
+    return new Set()
+  }
 }
 
 async function writeJsonAtomically(path, value) {
@@ -211,7 +245,7 @@ async function approveGitPrepareRetry(profileDirectory, output) {
  * The ownership marker survives the temporary manifest so a crash is safe:
  * cold start can always derive the visible fields again from desired.json.
  */
-export async function suspendGenerationProjectionForPnpm(profileDirectory) {
+export async function suspendGenerationProjectionForPnpm(profileDirectory, { except = new Set() } = {}) {
   const manifestPath = join(profileDirectory, 'package.json')
   let text
   try {
@@ -232,8 +266,11 @@ export async function suspendGenerationProjectionForPnpm(profileDirectory) {
   }
 
   const projection = manifest.dsh?.desktop?.generationProjection
+  // A package the running command is explicitly removing must stay visible to
+  // pnpm: hiding it produces ERR_PNPM_CANNOT_REMOVE_MISSING_DEPS for a
+  // dependency the Profile manifest still declares.
   const projectedPlugins = projection?.version === PROJECTION_VERSION && isRecord(projection.plugins)
-    ? Object.keys(projection.plugins).filter((name) => PACKAGE_NAME_PATTERN.test(name))
+    ? Object.keys(projection.plugins).filter((name) => PACKAGE_NAME_PATTERN.test(name) && !except.has(name))
     : []
   if (projectedPlugins.length === 0) {
     return { plugins: [], restore: async () => undefined }
@@ -607,12 +644,32 @@ export async function runWithLockRecovery(executable, args, options = {}) {
   const profileDirectory = options.profileDirectory ?? process.cwd()
   const isolateProjection = options.isolateProjection ?? suspendGenerationProjectionForPnpm
   const report = options.report ?? ((message) => process.stderr.write(`${MARKER} ${message}\n`))
-  const isolation = await isolateProjection(profileDirectory)
+  // A generation-managed plugin the command explicitly removes stays in pnpm's
+  // manifest view; hiding it made every such removal fail before it started.
+  const projected = await projectedPluginsOf(profileDirectory)
+  const removed = new Set([...removalTargets(args)].filter((name) => projected.has(name)))
+  const isolation = await isolateProjection(profileDirectory, { except: removed })
   if (isolation.plugins.length > 0) {
     report(`excluded ${isolation.plugins.length} generation projection(s) from pnpm`)
   }
   try {
-    return await runWithLockRecoveryUnisolated(executable, args, options)
+    const result = await runWithLockRecoveryUnisolated(executable, args, options)
+    // `desired.json` is what the next projection derives the Profile from, so
+    // a plain pnpm removal is undone unless the generation is disabled too.
+    if (result.code === 0 && removed.size > 0) {
+      const home = options.dshHome ?? process.env.DSH_HOME
+      const disable = options.disableGeneration ?? disableGeneration
+      if (typeof home === 'string' && home !== '') {
+        for (const name of removed) {
+          try {
+            if (await disable(home, name)) report(`disabled the ${name} generation`)
+          } catch (error) {
+            report(`could not disable the ${name} generation: ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
+      }
+    }
+    return result
   } finally {
     await isolation.restore()
     if (isolation.plugins.length > 0) {

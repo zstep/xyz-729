@@ -11,6 +11,7 @@ import {
   gitPrepareApprovalKey,
   lockedRenameTarget,
   mergeApprovedGitPrepareKey,
+  removalTargets,
   runWithLockRecovery,
   sidelinePath,
   suspendGenerationProjectionForPnpm
@@ -88,6 +89,55 @@ describe('packaged pnpm runner', () => {
     expect(result.code).toBe(0)
     expect(isolateProjection).not.toHaveBeenCalled()
     expect(calls[0].options.env.DSH_DESKTOP_REGISTRY_VIEW).toMatch(/registry-view\.mjs$/u)
+  })
+
+  it('names the packages a removal command targets and leaves them visible to pnpm', async () => {
+    expect([...removalTargets(['/pnpm.cjs', 'remove', '@scope/plugin@1.2.3', '--config.x=1', 'plain'])]).toEqual(['@scope/plugin', 'plain'])
+    expect(removalTargets(['/pnpm.cjs', 'add', '@scope/plugin']).size).toBe(0)
+
+    const profile = await mkdtemp(join(tmpdir(), 'dsh-pnpm-remove-'))
+    const manifestPath = join(profile, 'package.json')
+    try {
+      await writeFile(manifestPath, JSON.stringify({
+        name: 'dsh-profile-web',
+        dependencies: { '@scope/plugin': '1.2.3', 'other-plugin': '2.0.0' },
+        pnpm: {
+          overrides: {
+            '@scope/plugin': 'link:../.generations/live/scoped/npm/@scope/plugin',
+            'other-plugin': 'link:../.generations/live/other/node_modules/other-plugin'
+          }
+        },
+        dsh: { desktop: { generationProjection: { version: 1, plugins: {
+          '@scope/plugin': { generationId: 'scoped', visibleVersion: '1.2.3' },
+          'other-plugin': { generationId: 'other', visibleVersion: '2.0.0' }
+        } } } }
+      }))
+      const { spawnProcess } = { spawnProcess: () => {
+        const child = new EventEmitter()
+        child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.pid = 7
+        child.kill = () => true
+        queueMicrotask(() => child.emit('exit', 0, null))
+        return child
+      } }
+      const disable = vi.fn(async () => true)
+      const result = await runWithLockRecovery('/node', ['/pnpm.cjs', 'remove', '@scope/plugin'], {
+        profileDirectory: profile,
+        spawnProcess,
+        wait: async () => undefined,
+        dshHome: '/dsh-home',
+        disableGeneration: disable,
+        report: () => undefined
+      })
+      expect(result.code).toBe(0)
+      // desired.json is the projection's authority; without this the next
+      // launch would re-add the dependency pnpm just removed.
+      expect(disable).toHaveBeenCalledWith('/dsh-home', '@scope/plugin')
+      expect(disable).toHaveBeenCalledTimes(1)
+      const restored = JSON.parse(await readFile(manifestPath, 'utf8'))
+      expect(restored.dependencies).toHaveProperty('other-plugin', '2.0.0')
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
   })
 
   it('extracts only a safe exact key from pnpm git prepare failures', () => {
@@ -180,6 +230,16 @@ describe('packaged pnpm runner', () => {
           }
         }
       }))
+
+      // A package the command removes stays visible to pnpm; hiding it is what
+      // produced ERR_PNPM_CANNOT_REMOVE_MISSING_DEPS for a declared dependency.
+      const removalView = await suspendGenerationProjectionForPnpm(profile, { except: new Set(['generation-plugin']) })
+      expect(removalView.plugins).toEqual([])
+      expect(JSON.parse(await readFile(manifestPath, 'utf8')).dependencies).toEqual({
+        'generation-plugin': '1.0.0',
+        'shared-plugin': '2.0.0'
+      })
+      await removalView.restore()
 
       const isolation = await suspendGenerationProjectionForPnpm(profile)
       expect(isolation.plugins).toEqual(['generation-plugin'])

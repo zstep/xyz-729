@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { registerPrivatePluginConfiguration } from '../private.js'
 import { installPluginConfigurationRuntime, readPluginConfigurations } from '../plugin-configuration-runtime.js'
-import { createPluginConfigurationController } from '../plugin-configuration.js'
+import { createPluginConfigurationController, setupPluginConfiguration } from '../plugin-configuration.js'
 import { collectPluginEvidence } from '../plugin-config-analysis.js'
 import { createModelServiceConnections } from '../connections.js'
 
@@ -134,6 +134,35 @@ async function fixture({ image = false, collections = false, video = false } = {
   }
   return { root, profileDir, entry, ctx, service, effects }
 }
+
+test('unregisters its routes when the owning fiber unloads', () => {
+  const routes = new Set()
+  const effects = []
+  const ctx = {
+    profileContext: { dir: join(tmpdir(), 'unused-profile') },
+    connection: { fetch: { register(route) {
+      if (routes.has(route.path)) throw new Error(`duplicate route ${route.path}`)
+      routes.add(route.path)
+      return () => routes.delete(route.path)
+    } } },
+    webServer: { getOrigin: () => 'http://127.0.0.1:1' },
+    get: () => undefined,
+    effect(factory) {
+      const cleanup = factory()
+      if (typeof cleanup === 'function') effects.push(cleanup)
+      return cleanup
+    },
+    logger: { warn: () => {} }
+  }
+  setupPluginConfiguration(ctx, {})
+  assert.equal(routes.size, 5)
+  // A Loader reload disposes the old fiber; its routes must leave the webserver
+  // or the replacement registration throws and the disposed controller answers.
+  for (const cleanup of effects.splice(0)) cleanup()
+  assert.equal(routes.size, 0)
+  setupPluginConfiguration(ctx, {})
+  assert.equal(routes.size, 5)
+})
 
 async function gateway() {
   const brokerToken = token('b')
