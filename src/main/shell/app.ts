@@ -1243,6 +1243,7 @@ async function main(): Promise<void> {
   // package operation, when this install ships a runtime pnpm.
   let pnpmShimDirectory: string | undefined
   let pnpmEntry: string | undefined
+  let pnpmRunner: string | undefined
   const harnessRestarts = new HarnessRestartSessions()
   let backend!: DesktopBackendController<{ start: () => Promise<void>, stop: () => Promise<void> }>
   const hostFailures = createHostFailureIntake({
@@ -1333,7 +1334,7 @@ async function main(): Promise<void> {
         packageManager: {
           pnpm: pnpmEntry,
           nodeBin: pnpmShimDirectory,
-          runner: pluginPnpmRunnerPath(runtimeDir)
+          ...(pnpmRunner === undefined ? {} : { runner: pnpmRunner })
         }
       }),
       primaryRuntime,
@@ -1401,15 +1402,17 @@ async function main(): Promise<void> {
       const pnpm = pnpmEntryPath(runtimeDir, existsSync)
       if (pnpm !== undefined) {
         try {
+          const runner = pluginPnpmRunnerPath(runtimeDir)
           const bin = await ensureProfilePnpmShim({
             dshHome,
             profile: 'desktop',
             nodeExecutablePath: electronNodeExecutable(process.execPath),
             pnpmEntryPath: pnpm,
-            pnpmRunnerPath: pluginPnpmRunnerPath(runtimeDir)
+            pnpmRunnerPath: runner
           })
           pnpmShimDirectory = bin
           pnpmEntry = pnpm
+          pnpmRunner = runner
           hostEnvironment = prependEnvironmentPath(hostEnvironment, bin)
           harnessLog.note(`[desktop] pnpm shim directory: ${bin}`)
         } catch (error: unknown) {
