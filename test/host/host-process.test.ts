@@ -278,6 +278,17 @@ describe('host launch arguments', () => {
       hideConsoleBootstrapPath: undefined,
       inspectPort: undefined
     }, {}, 'win32')[1]).toBe(entry)
+    // The Host publishes this runtime as profileContext.packageManager, and the
+    // optional runner keeps profile operations on the lock-recovery path.
+    const packaged = { ...options, hideConsoleBootstrapPath: undefined, inspectPort: undefined }
+    expect(hostLaunchArguments({
+      ...packaged,
+      packageManager: { pnpm: 'pnpm.cjs', nodeBin: 'shim', runner: 'runner.mjs' }
+    }, {}, 'win32').slice(-3)).toEqual(['pnpm.cjs', 'shim', 'runner.mjs'])
+    expect(hostLaunchArguments({
+      ...packaged,
+      packageManager: { pnpm: 'pnpm.cjs', nodeBin: 'shim' }
+    }, {}, 'win32').slice(-2)).toEqual(['pnpm.cjs', 'shim'])
   })
 })
 

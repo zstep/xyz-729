@@ -1239,6 +1239,10 @@ async function main(): Promise<void> {
   activeOperationJournal = operationJournal
   let desktopHost: DesktopHostProcess | undefined
   let hostEnvironment: NodeJS.ProcessEnv = process.env
+  // `<dshHome>/.desktop-bin`: the node/pnpm shims the Host hands to every
+  // package operation, when this install ships a runtime pnpm.
+  let pnpmShimDirectory: string | undefined
+  let pnpmEntry: string | undefined
   const harnessRestarts = new HarnessRestartSessions()
   let backend!: DesktopBackendController<{ start: () => Promise<void>, stop: () => Promise<void> }>
   const hostFailures = createHostFailureIntake({
@@ -1322,6 +1326,16 @@ async function main(): Promise<void> {
         ...(safeMode ? {} : officeEnvironment(primaryRuntime))
       },
       hideConsoleBootstrapPath: packagedPagePath('windows-hide-console-import.mjs'),
+      // The market and the upstream plugin manager prefer the Host's own
+      // package manager over PATH; publish the bundled runtime so neither can
+      // pick a differently-versioned global pnpm and a foreign store layout.
+      ...(safeMode || pnpmEntry === undefined || pnpmShimDirectory === undefined ? {} : {
+        packageManager: {
+          pnpm: pnpmEntry,
+          nodeBin: pnpmShimDirectory,
+          runner: pluginPnpmRunnerPath(runtimeDir)
+        }
+      }),
       primaryRuntime,
       privateHandoff: () => providerPatchPath === undefined
         ? undefined
@@ -1394,6 +1408,8 @@ async function main(): Promise<void> {
             pnpmEntryPath: pnpm,
             pnpmRunnerPath: pluginPnpmRunnerPath(runtimeDir)
           })
+          pnpmShimDirectory = bin
+          pnpmEntry = pnpm
           hostEnvironment = prependEnvironmentPath(hostEnvironment, bin)
           harnessLog.note(`[desktop] pnpm shim directory: ${bin}`)
         } catch (error: unknown) {

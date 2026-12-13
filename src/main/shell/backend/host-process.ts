@@ -132,7 +132,7 @@ export interface DesktopHostProcessOptions {
    */
   hideConsoleBootstrapPath?: string
   primaryRuntime?: string
-  packageManager?: { readonly pnpm: string, readonly nodeBin: string }
+  packageManager?: { readonly pnpm: string, readonly nodeBin: string, readonly runner?: string }
   /** Readiness deadline measured from spawn; defaults to HOST_READY_TIMEOUT_MS. */
   readyTimeoutMs?: number
   /**
@@ -171,7 +171,11 @@ export function hostLaunchArguments(
     options.runtimeDir,
     options.projectDir,
     options.primaryRuntime,
-    ...(options.packageManager === undefined ? [] : [options.packageManager.pnpm, options.packageManager.nodeBin])
+    ...(options.packageManager === undefined ? [] : [
+      options.packageManager.pnpm,
+      options.packageManager.nodeBin,
+      ...(options.packageManager.runner === undefined ? [] : [options.packageManager.runner])
+    ])
   ]
 }
 

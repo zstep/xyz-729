@@ -94,9 +94,16 @@ async function main(): Promise<void> {
     privateDelivery?.reject()
     throw error
   }
+  // argv[5] is the bundled pnpm entry, argv[6] the directory holding the
+  // node/pnpm shims, and the optional argv[7] is the lock-recovery runner that
+  // every profile package operation is meant to go through.
   const packageManager = process.argv[5] === undefined ? undefined : {
     command: process.execPath,
-    args: ['--expose-internals', process.argv[5]],
+    args: [
+      '--expose-internals',
+      ...(process.argv[7] === undefined ? [] : [process.argv[7]]),
+      process.argv[5]
+    ],
     env: packageManagerEnvironment(process.env, process.execPath, process.argv[6] ?? '')
   }
   const application = runHostProfile(runtimeDir, {
