@@ -151,8 +151,12 @@ export function createModelServiceConnections(ctx, service, { videoModels = opti
       // Mirror the server's own resolution: its configured default, else the first model.
       const defaultModel = models.find(model => model.default === true)?.id ?? models[0]?.id ?? ''
       return { available: rows.length > 0, reason: rows.length ? 'available' : 'no-models', models, defaultModel }
-    } catch { return { available: false, reason: 'unavailable', models: [], defaultModel: '' } }
-    finally { if (onAbort) signal.removeEventListener('abort', onAbort) }
+    } catch (error) {
+      // The page only says "temporarily unavailable"; keep the cause in the log.
+      const kind = typeof error?.name === 'string' && /^[A-Za-z]{1,40}$/u.test(error.name) ? error.name : 'Error'
+      console.warn(`[model-service] video catalog unavailable: ${kind}: ${String(error?.message ?? '').slice(0, 200)}`)
+      return { available: false, reason: 'unavailable', models: [], defaultModel: '' }
+    } finally { if (onAbort) signal.removeEventListener('abort', onAbort) }
   }
   const remember = (map, record) => {
     for (const [id, item] of map) if (item.expires <= Date.now()) map.delete(id)

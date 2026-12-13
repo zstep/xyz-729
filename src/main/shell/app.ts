@@ -386,8 +386,6 @@ async function buildPrivateHandoff(
     desktopPatchPath,
     additionalOverlayPaths
   )
-  const chatConsumers = consumers.filter(consumer =>
-    consumer.status === 'declared' && consumer.capabilities.includes('chat.completions'))
   const imageConsumers = consumers.filter(consumer =>
     consumer.status === 'declared' && consumer.capabilities.includes('image.generate'))
 
@@ -416,7 +414,10 @@ async function buildPrivateHandoff(
     }
   }
 
-  const grant = chatConsumers.length > 0 ? gateway.createModelServiceGrant(['chat.completions']) : undefined
+  // The private chat service powers the account's model foundation page and the
+// DSH default model, not only plugins that declare themselves as consumers.
+  // Declared access is still enforced per consumer inside the service.
+  const grant = profile === SAFE_MODE_PROFILE ? undefined : gateway.createModelServiceGrant(['chat.completions'])
   privateModelServiceGrant = grant
   const modelService: PrivateHandoffPacket['modelService'] = grant === undefined ? undefined : {
     contractVersion: 1,
