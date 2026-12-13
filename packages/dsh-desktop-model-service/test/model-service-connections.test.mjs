@@ -332,6 +332,33 @@ test('redacted settings are not writable by default actions', async () => {
   await assert.rejects(f.controller.plan({ action: 'default-image', modelId: 'image-model' }), { code: 'READ_ONLY' })
 })
 
+test('unregisters its routes when the owning fiber unloads', () => {
+  const f = fixture()
+  const routes = new Map()
+  const effects = []
+  const ctx = {
+    ...f.ctx,
+    connection: { fetch: { register(route) {
+      if (routes.has(route.path)) throw new Error(`duplicate route ${route.path}`)
+      routes.set(route.path, route)
+      return () => routes.delete(route.path)
+    } } },
+    effect(factory) {
+      const cleanup = factory()
+      if (typeof cleanup === 'function') effects.push(cleanup)
+      return cleanup
+    }
+  }
+  setupModelServiceConnections(ctx, f.service)
+  assert.equal(routes.size, 4)
+  // A Loader reload disposes the old fiber; leaked routes keep answering with
+  // a disposed controller and block the replacement registration.
+  for (const cleanup of effects.splice(0)) cleanup()
+  assert.equal(routes.size, 0)
+  setupModelServiceConnections(ctx, f.service)
+  assert.equal(routes.size, 4)
+})
+
 test('normalized carrier URL accepts only the listener-owned browser origin, never forwarded authority', async () => {
   const f = fixture()
   const routes = new Map()

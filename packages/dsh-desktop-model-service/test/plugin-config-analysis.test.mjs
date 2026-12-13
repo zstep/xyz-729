@@ -479,6 +479,14 @@ test('keeps the inventory available when the config editor cannot reread the pro
   assert.equal((await listConfigurablePlugins(ctx))[0].supported, true)
 })
 
+test('names the inventory stage when an unexpected error escapes', async () => {
+  const { ctx } = await fixture()
+  // A service accessor that throws is the one failure shape the route could
+  // not explain: it becomes UNAVAILABLE with no stage in the log.
+  Object.defineProperty(ctx, 'profileContext', { get() { throw new Error('service unavailable') } })
+  await assert.rejects(() => listConfigurablePlugins(ctx), error => error.detail === 'inventory-profile-home')
+})
+
 test('prefers full runtime Config over volatile descriptor fields without reviving callbacks', async () => {
   const { ctx, entry, schema } = await fixture()
   const serialized = schema.toJSON()

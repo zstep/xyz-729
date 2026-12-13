@@ -184,72 +184,85 @@ function liveIncludeRows(loader) {
 
 async function inventory(ctx) {
   // Deliberately project only entry/schema metadata. base/user/value/inherited/override are live config.
-  let rows
+  let stage = 'rows'
   try {
-    if (typeof ctx?.configEditor?.configuration !== 'function') throw new Error('configuration unavailable')
-    rows = await ctx.configEditor.configuration()
-  } catch (error) {
-    // configuration() rereads every profile layer on each call, and reading a
-    // service this fiber did not inject throws before that. Either way the
-    // whole list used to disappear while the Loader still knew every active
-    // entry. The inventory only consumes `entry`, so fall back to those.
-    const loader = loaderOf(ctx)
-    if (typeof loader?.entries !== 'function') throw error
-    rows = liveIncludeRows(loader)
-    console.warn('[model-service] configuration.inventory used live loader entries')
-  }
-  const profileHome = ctx.profileContext?.home
-  if (typeof profileHome !== 'string' || !isAbsolute(profileHome)) fail('ANALYSIS_UNAVAILABLE')
-  const profilesRoot = await realpath(resolve(profileHome, 'profiles')).catch(() => resolve(profileHome, 'profiles'))
-  // Settings descriptors carry the form revision and the volatile-field schema.
-  // A plugin whose live configuration cannot be projected there must not hide
-  // every other plugin: the runtime Config below remains the source of truth for
-  // what is configurable. A missing descriptor reads as revision 0.
-  let descriptors = []
-  if (typeof ctx?.settings?.describe === 'function') {
-    try { descriptors = await ctx.settings.describe({ redactSecrets: true }) }
-    catch { descriptors = [] }
-  }
-  if (!Array.isArray(rows) || !Array.isArray(descriptors) || rows.length > 4096 || descriptors.length > 4096) fail('ANALYSIS_UNAVAILABLE')
-  const namespaces = new Map()
-  const ids = new Map()
-  for (const row of descriptors) namespaces.set(row.ns, (namespaces.get(row.ns) ?? 0) + 1)
-  for (const row of rows) ids.set(row.entry?.options?.id, (ids.get(row.entry?.options?.id) ?? 0) + 1)
-  const result = []
-  for (const { entry } of rows) {
-    const entryId = entry?.options?.id
-    const runtime = entry?.fiber?.runtime
-    if (typeof entryId !== 'string' || !keySafe(entryId) || ids.get(entryId) !== 1 || entry.options.group
-      || entry.disabled || entry.options.disabled || entry.fiber?.state !== 2 || runtime === null
-      || [entryId, entry.options.name, runtime?.name].includes('dsh-desktop-model-service')) continue
-    const descriptor = namespaces.get(entryId) === 1 ? descriptors.find(row => row.ns === entryId) : undefined
-    const config = runtime?.Config
-    // Settings describes only volatile form fields. Use the full trusted runtime schema;
-    // descriptor-only fallback exists for legacy fixtures, never for an invalid runtime Config.
-    if (config === undefined && !descriptor) continue
-    let pkg
-    try { pkg = await ctx.pluginPackages.packageOf(entry.options.name, entry.parent?.tree?.ctx?.baseUrl) }
-    catch { /* Resolution failure remains an unsupported inventory row, without leaking paths. */ }
-    if (pkg?.name === 'dsh-desktop-model-service') continue
-    let profilePackage = false
+    let rows
     try {
-      const packageRoot = await realpath(pkg?.dir)
-      profilePackage = inside(profilesRoot, packageRoot)
-    } catch { /* An unresolved package is classified as unsupported below. */ }
-    if (!profilePackage) continue
-    let schema
-    let reason = 'available'
-    try { schema = normalizedSchema(config === undefined ? descriptor.schema : config.toJSON()) }
-    catch { reason = 'unsupported-schema' }
-    if (!pkg || typeof pkg.name !== 'string' || typeof pkg.version !== 'string' || typeof pkg.dir !== 'string'
-      || typeof pkg.manifestPath !== 'string') reason = 'package-unavailable'
-    const revision = descriptor?.revision ?? 0
-    if (!Number.isSafeInteger(revision) || revision < 0) reason = 'unsupported-revision'
-    result.push({ entryId, namespace: entryId, packageName: typeof pkg?.name === 'string' ? pkg.name : '',
-      packageVersion: typeof pkg?.version === 'string' ? pkg.version : '', supported: reason === 'available', reason,
-      pkg, schema, revision })
+      if (typeof ctx?.configEditor?.configuration !== 'function') throw new Error('configuration unavailable')
+      rows = await ctx.configEditor.configuration()
+    } catch (error) {
+      // configuration() rereads every profile layer on each call, and reading a
+      // service this fiber did not inject throws before that. Either way the
+      // whole list used to disappear while the Loader still knew every active
+      // entry. The inventory only consumes `entry`, so fall back to those.
+      const loader = loaderOf(ctx)
+      if (typeof loader?.entries !== 'function') throw error
+      rows = liveIncludeRows(loader)
+      console.warn('[model-service] configuration.inventory used live loader entries')
+    }
+    stage = 'profile-home'
+    const profileHome = ctx.profileContext?.home
+    if (typeof profileHome !== 'string' || !isAbsolute(profileHome)) fail('ANALYSIS_UNAVAILABLE')
+    const profilesRoot = await realpath(resolve(profileHome, 'profiles')).catch(() => resolve(profileHome, 'profiles'))
+    stage = 'descriptors'
+    // Settings descriptors carry the form revision and the volatile-field schema.
+    // A plugin whose live configuration cannot be projected there must not hide
+    // every other plugin: the runtime Config below remains the source of truth for
+    // what is configurable. A missing descriptor reads as revision 0.
+    let descriptors = []
+    if (typeof ctx?.settings?.describe === 'function') {
+      try { descriptors = await ctx.settings.describe({ redactSecrets: true }) }
+      catch { descriptors = [] }
+    }
+    if (!Array.isArray(rows) || !Array.isArray(descriptors) || rows.length > 4096 || descriptors.length > 4096) fail('ANALYSIS_UNAVAILABLE')
+    stage = 'projection'
+    const namespaces = new Map()
+    const ids = new Map()
+    for (const row of descriptors) namespaces.set(row.ns, (namespaces.get(row.ns) ?? 0) + 1)
+    for (const row of rows) ids.set(row.entry?.options?.id, (ids.get(row.entry?.options?.id) ?? 0) + 1)
+    const result = []
+    for (const { entry } of rows) {
+      const entryId = entry?.options?.id
+      const runtime = entry?.fiber?.runtime
+      if (typeof entryId !== 'string' || !keySafe(entryId) || ids.get(entryId) !== 1 || entry.options?.group
+        || entry.disabled || entry.options?.disabled || entry.fiber?.state !== 2 || runtime === null
+        || [entryId, entry.options?.name, runtime?.name].includes('dsh-desktop-model-service')) continue
+      const descriptor = namespaces.get(entryId) === 1 ? descriptors.find(row => row.ns === entryId) : undefined
+      const config = runtime?.Config
+      // Settings describes only volatile form fields. Use the full trusted runtime schema;
+      // descriptor-only fallback exists for legacy fixtures, never for an invalid runtime Config.
+      if (config === undefined && !descriptor) continue
+      let pkg
+      try { pkg = await ctx.pluginPackages.packageOf(entry.options.name, entry.parent?.tree?.ctx?.baseUrl) }
+      catch { /* Resolution failure remains an unsupported inventory row, without leaking paths. */ }
+      if (pkg?.name === 'dsh-desktop-model-service') continue
+      let profilePackage = false
+      try {
+        const packageRoot = await realpath(pkg?.dir)
+        profilePackage = inside(profilesRoot, packageRoot)
+      } catch { /* An unresolved package is classified as unsupported below. */ }
+      if (!profilePackage) continue
+      let schema
+      let reason = 'available'
+      try { schema = normalizedSchema(config === undefined ? descriptor.schema : config.toJSON()) }
+      catch { reason = 'unsupported-schema' }
+      if (!pkg || typeof pkg.name !== 'string' || typeof pkg.version !== 'string' || typeof pkg.dir !== 'string'
+        || typeof pkg.manifestPath !== 'string') reason = 'package-unavailable'
+      const revision = descriptor?.revision ?? 0
+      if (!Number.isSafeInteger(revision) || revision < 0) reason = 'unsupported-revision'
+      result.push({ entryId, namespace: entryId, packageName: typeof pkg?.name === 'string' ? pkg.name : '',
+        packageVersion: typeof pkg?.version === 'string' ? pkg.version : '', supported: reason === 'available', reason,
+        pkg, schema, revision })
+    }
+    return result
+  } catch (error) {
+    // Name the step that failed; the route logs only a safe fixed-vocabulary
+    // detail, and an unexplained UNAVAILABLE made this failure undiagnosable.
+    if (error !== null && typeof error === 'object' && error.detail === undefined) {
+      try { error.detail = `inventory-${stage}` } catch { /* frozen error: keep the original */ }
+    }
+    throw error
   }
-  return result
 }
 
 /** Safe inventory only; package roots and settings values are never returned. */

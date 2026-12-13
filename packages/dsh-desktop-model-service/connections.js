@@ -351,8 +351,9 @@ async function readInput(request, expectedOrigin) {
 
 export function setupModelServiceConnections(ctx, service) {
   const controller = createModelServiceConnections(ctx, service)
+  const unregisterRoutes = []
   for (const endpoint of ['overview', 'plan', 'apply', 'rollback']) {
-    ctx.connection.fetch.register({ path: `${PREFIX}${endpoint}`, methods: [endpoint === 'overview' ? 'GET' : 'POST'], requestBody: 'buffered',
+    unregisterRoutes.push(ctx.connection.fetch.register({ path: `${PREFIX}${endpoint}`, methods: [endpoint === 'overview' ? 'GET' : 'POST'], requestBody: 'buffered',
       async fetch(request) {
         try {
           // The connection carrier uses http://dsh.internal internally; the
@@ -363,10 +364,24 @@ export function setupModelServiceConnections(ctx, service) {
         } catch (error) {
           const codes = ['INVALID_REQUEST', 'FORBIDDEN', 'READ_ONLY', 'CONFLICT', 'NEEDS_ADAPTER', 'USE_DEFAULT_SELECTION', 'UNAVAILABLE', 'SERVER_ONLY', 'MODEL_UNAVAILABLE', 'PLAN_EXPIRED']
           const code = error?.code === 'SETTINGS_CONFLICT' ? 'CONFLICT' : codes.includes(error?.code) ? error.code : 'UNAVAILABLE'
+          // An uncoded failure used to reach the settings page as a bare
+          // "unavailable" with nothing in the log to act on.
+          if (code === 'UNAVAILABLE' && !codes.includes(error?.code)) {
+            const kind = typeof error?.name === 'string' && /^[A-Za-z]{1,40}$/u.test(error.name) ? error.name : 'Error'
+            console.warn(`[model-service] connections.${endpoint} failed: ${kind}: ${String(error?.message ?? '').slice(0, 240)}`)
+          }
           return Response.json({ code }, { status: codes.includes(error?.code) ? error.status : code === 'CONFLICT' ? 409 : 503, headers: { 'Cache-Control': 'no-store' } })
         }
-      } })
+      } }))
   }
-  ctx.effect?.(() => () => controller.dispose(), 'model-service connection plans')
+  // The webserver keeps a route until its disposer runs; a Loader reload of
+  // this entry otherwise leaves the old, disposed controller answering the
+  // model/service catalog requests and the replacement cannot register.
+  ctx.effect?.(() => () => {
+    for (const unregister of unregisterRoutes) {
+      try { unregister() } catch { /* The webserver may already be gone. */ }
+    }
+    controller.dispose()
+  }, 'model-service connection plans')
   return controller
 }
