@@ -45,21 +45,18 @@ test('protects runtime references from Loader persistence', async () => {
     runtime = await installPluginConfigurationRuntime(ctx)
     await runtime.activate(record, configurationDigest(raw))
     const configHook = listeners.get('internal/config')
-    const updateHook = listeners.get('internal/update')
+    const commitHook = listeners.get('internal/commit')
     assert.ok(configHook)
-    assert.ok(updateHook)
+    assert.ok(commitHook)
     // Cordis global carriers may invoke these hooks with a null context.
     assert.equal(configHook.call(null, null, () => 'next'), 'next')
-    assert.equal(updateHook.call(null, {}, false, () => 'next'), 'next')
+    assert.equal(commitHook.call(null, null, raw), undefined)
     const resolved = configHook.call(fiber, fiber, () => raw)
     assert.deepEqual(resolved, { endpoint: `${gatewayUrl}/v1`, credential: leaseToken, model: 'chat-model' })
-    let forwarded
-    const patches = { path: 'profile/cordis.patch.yml', patches: [{ id: 'fixture-plugin', config: raw }] }
-    updateHook.call(fiber, patches, false, (...args) => { forwarded = args; return 'ok' })
-    assert.equal(forwarded[0], patches)
-    assert.equal(forwarded[1], false)
-    const live = { path: 'profile/cordis.patch.yml', patches: [{ id: 'fixture-plugin', config: { token: leaseToken } }] }
-    assert.throws(() => updateHook.call(fiber, live, false, () => 'unreachable'), { code: 'PERSISTED_RUNTIME_CREDENTIAL' })
+    // The Loader persists the raw value before resolution; a materialized lease
+    // value must never be committed, while marker-bearing configs pass through.
+    assert.equal(commitHook.call(fiber, { ...raw }), undefined)
+    assert.throws(() => runtime.guardUpdate('fixture-plugin', { token: leaseToken }, false), { code: 'PERSISTED_RUNTIME_CREDENTIAL' })
   } finally {
     await runtime?.dispose()
     globalThis.fetch = originalFetch

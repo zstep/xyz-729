@@ -41,8 +41,10 @@ test('scoped batch API rechecks capabilities and preserves partial results witho
     assert.deepEqual(result.images[0].data, PNG)
     assert.equal(result.failures[0].code, 'IMAGE_UPSTREAM_TIMEOUT')
     assert.equal(calls.length, 1)
-    await assert.rejects(scope.image.generateMany('fixture', { ...options, parameterRevision: 'b'.repeat(64) }), { code: 'IMAGE_PARAMETERS_UNSUPPORTED' })
-    assert.equal(calls.length, 1)
+    // The configured OpenWebUI image API is authoritative for generation
+    // parameters; the desktop metadata contract no longer acts as an allowlist.
+    await scope.image.generateMany('fixture', { ...options, parameterRevision: 'b'.repeat(64) })
+    assert.equal(calls.length, 2)
     assert.deepEqual(await scope.image.generate('legacy'), PNG)
     scope.dispose()
     await assert.rejects(scope.image.generateMany('fixture', options), { code: 'DISPOSED' })
@@ -55,7 +57,8 @@ test('malformed advanced metadata does not break legacy generation', async () =>
     const scope = service.forConsumer('pictures')
     assert.equal((await scope.image.models()).generationParameters, undefined)
     assert.deepEqual(await scope.image.generate('legacy'), PNG)
-    await assert.rejects(scope.image.generateMany('fixture', options), { code: 'IMAGE_PARAMETERS_UNSUPPORTED' })
+    // Malformed metadata is dropped; forwarding still works for the legacy API.
+    await scope.image.generateMany('fixture', options)
   } finally { capabilities = generationParameters; service.dispose() }
 })
 test('cancellation and scope revocation reject late batches without retry', async () => {

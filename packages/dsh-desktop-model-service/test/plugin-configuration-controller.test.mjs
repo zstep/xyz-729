@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { registerPrivatePluginConfiguration } from '../private.js'
-import { installPluginConfigurationRuntime, readPluginConfigurations } from '../plugin-configuration-runtime.js'
+import { Context } from '@deepseek-ai/cordis'
+import { installPluginConfigurationRuntime, readPluginConfigurations, runtimeContextKey } from '../plugin-configuration-runtime.js'
 import { createPluginConfigurationController, setupPluginConfiguration } from '../plugin-configuration.js'
 import { collectPluginEvidence } from '../plugin-config-analysis.js'
 import { createModelServiceConnections } from '../connections.js'
@@ -201,6 +202,15 @@ async function gateway() {
     }
   }
 }
+
+test('keys the runtime by the cordis root symbol, not the root service property', () => {
+  // Reading `ctx.root` from a plugin fiber throws "cannot get property root
+  // without inject"; the symbol is the only stable key.
+  const root = {}
+  const nested = { [Context.root]: root }
+  Object.defineProperty(nested, 'root', { get() { throw new Error('cannot get property "root" without inject') } })
+  assert.equal(runtimeContextKey(nested), root)
+})
 
 async function expectedConfig(profileDir, model, imageModel) {
   const { bindings } = JSON.parse(await readFile(join(profileDir, '.pengbao-plugin-configurations.json'), 'utf8'))

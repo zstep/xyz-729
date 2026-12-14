@@ -4,11 +4,26 @@ import { constants } from 'node:fs'
 import { lstat, open, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { Context } from '@deepseek-ai/cordis'
 import { createPluginConfigurationBroker } from './private.js'
 import { configurationSchemaDigest } from './plugin-config-analysis.js'
 import { identifier } from './common.js'
 
 const installed = new WeakMap()
+
+/**
+ * Cordis exposes the root context through a symbol. The plain `ctx.root`
+ * property is not a service, so reading it from a plugin fiber throws
+ * "cannot get property \"root\" without inject" — which made the catalog and
+ * inventory endpoints fail with a bare UNAVAILABLE.
+ */
+export function runtimeContextKey(ctx) {
+  try {
+    return ctx?.[Context.root] ?? ctx
+  } catch {
+    return ctx
+  }
+}
 const installing = new WeakMap()
 const FILE = '.pengbao-plugin-configurations.json'
 const SAFE_MODE_PROFILE = 'desktop-safe-mode'
@@ -179,7 +194,7 @@ function replaceReferences(value, bindingId, lease, depth = 0) {
 
 /** Installed by bootstrap before any target plugin mounts; no target injection is required. */
 export async function installPluginConfigurationRuntime(ctx) {
-  const root = ctx.root ?? ctx
+  const root = runtimeContextKey(ctx)
   if (installed.has(root)) return installed.get(root)
   const profile = ctx.get('profileContext')
   if (!profile?.dir || profile.name === SAFE_MODE_PROFILE) return undefined
@@ -285,7 +300,7 @@ export async function installPluginConfigurationRuntime(ctx) {
   } catch (error) { unhook(); unhookUpdate(); await controller.dispose(); throw error }
 }
 
-export function getPluginConfigurationRuntime(ctx) { return installed.get(ctx.root ?? ctx) }
+export function getPluginConfigurationRuntime(ctx) { return installed.get(runtimeContextKey(ctx)) }
 export function pluginConfigurationReference(bindingId, field) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(bindingId) || !['endpoint', 'credential'].includes(field)) fail('INVALID_CONFIGURATION')
   return marker(bindingId, field)
