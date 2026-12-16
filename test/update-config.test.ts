@@ -16,9 +16,21 @@ describe('product update configuration', () => {
     expect(stableFeedUrl(config)).toBe('https://updates.example/product/latest/')
   })
 
+  it('lets a feed configuration use a direct directory without an extra latest segment', () => {
+    const config = parseDesktopUpdateConfig({
+      updatesBaseUrl: 'https://downloads.example/desktop/',
+      feedUrl: 'https://downloads.example/desktop/feed',
+      strategy: 'feed'
+    })
+    expect(config.feedUrl).toBe('https://downloads.example/desktop/feed/')
+    expect(stableFeedUrl(config)).toBe('https://downloads.example/desktop/feed/')
+  })
+
   it.each([null, {}, { updatesBaseUrl: 'http://updates.example/' }, { updatesBaseUrl: 'https://user:secret@updates.example/' },
     { updatesBaseUrl: 'https://updates.example/?key=value' }, { updatesBaseUrl: 'https://updates.example/', strategy: 'other' },
-    { updatesBaseUrl: 'https://updates.example/', policyUrl: 'http://policy.example/' }])('rejects invalid explicit metadata: %j', value => {
+    { updatesBaseUrl: 'https://updates.example/', policyUrl: 'http://policy.example/' },
+    { updatesBaseUrl: 'https://updates.example/', strategy: 'feed', feedUrl: 'http://feed.example/' },
+    { updatesBaseUrl: 'https://updates.example/', strategy: 'policy', feedUrl: 'https://feed.example/' }])('rejects invalid explicit metadata: %j', value => {
     expect(() => parseDesktopUpdateConfig(value)).toThrow()
   })
 

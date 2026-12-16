@@ -3,12 +3,11 @@ export const UPDATE_STARTUP_DELAY_MS = 15_000
 export const UPDATE_STARTUP_JITTER_MS = 15_000
 export const AUTO_INSTALL_ON_APP_QUIT = false
 
-// The inherited update policy and feed (dshdesktop.com) belong to another
-// product, so a packaged Pengbao build must never check them: the offered
-// payload would install DSH Desktop, not Pengbao AI. Auto-updates stay off
-// until Pengbao owns an update service and feed of its own.
-export function supportsAutoUpdates(_isPackaged: boolean, _platform: NodeJS.Platform): boolean {
-  return false
+// Windows installs use the Pengbao-owned generic feed published with each
+// download build. macOS stays on the website download page until signed and
+// notarized builds are available.
+export function supportsAutoUpdates(isPackaged: boolean, platform: NodeJS.Platform): boolean {
+  return isPackaged && platform === 'win32'
 }
 
 export function shouldCheckAfterResume(lastCheckedAt: number, now = Date.now()): boolean {

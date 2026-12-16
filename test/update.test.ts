@@ -25,15 +25,12 @@ describe('desktop update policy', () => {
     expect(AUTO_INSTALL_ON_APP_QUIT).toBe(false)
   })
 
-  it('never checks the inherited upstream update service', () => {
-    // The inherited policy and feed belong to another product (DSH Desktop),
-    // so a check could offer an installer that is not Pengbao AI. Updates stay
-    // disabled until a Pengbao-owned update service exists.
+  it('enables auto-updates only for packaged Windows builds', () => {
+    expect(supportsAutoUpdates(true, 'win32')).toBe(true)
+    expect(supportsAutoUpdates(false, 'win32')).toBe(false)
     expect(supportsAutoUpdates(true, 'darwin')).toBe(false)
-    expect(supportsAutoUpdates(true, 'win32')).toBe(false)
     expect(supportsAutoUpdates(true, 'linux')).toBe(false)
     expect(supportsAutoUpdates(false, 'darwin')).toBe(false)
-    expect(supportsAutoUpdates(false, 'win32')).toBe(false)
   })
 
   it('checks after resume only when the interval has elapsed', () => {

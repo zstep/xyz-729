@@ -343,7 +343,12 @@
         "dsh-desktop-model-service",
         "dsh-image-generation",
         "dsh-desktop-imagegen"
-      ]
+      ],
+      "dshDesktopUpdates": {
+        "updatesBaseUrl": "https://pengbao.ecombus.net/api/desktop/downloads/",
+        "feedUrl": "https://pengbao.ecombus.net/api/desktop/downloads/",
+        "strategy": "feed"
+      }
     },
     "appId": "net.ecombus.pengbao.desktop",
     "productName": "Pengbao AI",

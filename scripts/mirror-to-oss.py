@@ -4,17 +4,22 @@
 Reads the electron-builder release assets produced by the `publish` job and
 uploads the three user-facing installers (macOS Apple Silicon, macOS Intel,
 Windows x64) to the Open WebUI OSS bucket under a versioned flat key, then
-writes the ``catalog.json`` that the /download page consumes. The object
+writes the ``catalog.json`` that the /download page consumes. It also writes
+the Windows generic update feed (``latest.yml``) and an empty legacy version
+index so Windows clients update without opening the download page. The object
 layout matches open-webui's ``routers/desktop_downloads.py`` contract:
 
     pengbao/desktop/catalog.json
+    pengbao/desktop/latest.yml
+    pengbao/desktop/versions.json
     pengbao/desktop/pengbao-ai-<version>-mac-arm64.dmg
     pengbao/desktop/pengbao-ai-<version>-mac-x64.dmg
     pengbao/desktop/pengbao-ai-<version>-windows-x64-setup.exe
 
 Versioned filenames keep a stable download URL from ever re-serving old bytes
-through a CDN/browser cache. The client checks this public catalog for newer
-versions and opens the Pengbao download page; it never installs an update feed.
+through a CDN/browser cache. macOS clients check the public catalog and open
+the Pengbao download page; Windows clients read latest.yml and install the
+verified installer directly.
 
 Credentials reuse the same S3 environment as open-webui's STORAGE_PROVIDER=s3:
     S3_ENDPOINT_URL, S3_REGION_NAME, S3_BUCKET_NAME, S3_ACCESS_KEY_ID,
@@ -26,6 +31,7 @@ multipart PutObject/UploadPart, and a 300 MB+ DMG always uploads multipart.
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -48,6 +54,7 @@ _CONTENT_TYPES = {
     ".dmg": "application/x-apple-diskimage",
     ".zip": "application/zip",
     ".exe": "application/x-msdownload",
+    ".yml": "text/yaml; charset=utf-8",
 }
 
 
@@ -57,6 +64,14 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha512_base64(path: Path) -> str:
+    digest = hashlib.sha512()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return base64.b64encode(digest.digest()).decode("ascii")
 
 
 def versioned_name(version: str, filename: str) -> str:
@@ -75,6 +90,33 @@ def content_type(filename: str) -> str:
     return "application/octet-stream"
 
 
+def updater_version(release_version: str) -> str:
+    """Encode the public four-part release version into SemVer-precedence form.
+
+    electron-updater ignores build metadata, so ``X.Y.Z.N`` becomes
+    ``X.Y.Z-pengbao.N`` to keep revisions ordered.
+    """
+    match = re.fullmatch(r"(\d+\.\d+\.\d+)(?:\.([1-9]\d*))?", release_version)
+    if match is None:
+        raise ValueError("download feed version must be X.Y.Z or X.Y.Z.N")
+    return f"{match.group(1)}-pengbao.{match.group(2) or 0}"
+
+
+def latest_metadata(version: str, filename: str, size: int, digest: str, released_at: str) -> bytes:
+    content = "\n".join([
+        f"version: {json.dumps(version)}",
+        "files:",
+        f"  - url: {json.dumps(filename)}",
+        f"    sha512: {json.dumps(digest)}",
+        f"    size: {size}",
+        f"path: {json.dumps(filename)}",
+        f"sha512: {json.dumps(digest)}",
+        f"releaseDate: {json.dumps(released_at)}",
+        "",
+    ])
+    return content.encode("utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True, help="release-assets directory")
@@ -84,6 +126,11 @@ def main() -> int:
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[1-9][0-9]*)?(?:[-+][A-Za-z0-9.-]+)?", args.version):
         parser.error("version must be a safe non-v semver")
+    release_version = re.sub(r"\+pengbao\.([1-9][0-9]*)$", r".\1", args.version)
+    try:
+        feed_version = updater_version(release_version)
+    except ValueError as error:
+        parser.error(str(error))
     if args.build_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", args.build_id):
         parser.error("build-id must contain only letters, digits, dots and hyphens")
 
@@ -112,8 +159,9 @@ def main() -> int:
     )
 
     platforms = []
-    release_version = re.sub(r"\+pengbao\.([1-9][0-9]*)$", r".\1", args.version)
+    windows = None
     object_version = f"{release_version}-{args.build_id}" if args.build_id else release_version
+    released_at = datetime.now(timezone.utc).isoformat()
     for pid, filename in INSTALLERS.items():
         source = directory / filename
         digest = sha256(source)
@@ -142,11 +190,36 @@ def main() -> int:
             "size": size,
             "sha256": digest,
         })
+        if pid == "windows-x64":
+            windows = {
+                "filename": key_name,
+                "size": size,
+                "sha512": sha512_base64(source),
+            }
         print(f"uploaded and SHA-256 verified {key} ({size} bytes)", flush=True)
+
+    # Publish the Windows generic feed only after the installer bytes verified.
+    # The API serves any single filename under pengbao/desktop directly.
+    latest_key = f"{desktop_prefix}/latest.yml"
+    latest = latest_metadata(feed_version, windows["filename"], windows["size"], windows["sha512"], released_at)
+    versions_key = f"{desktop_prefix}/versions.json"
+    versions = (json.dumps({"versions": []}, indent=2) + "\n").encode("utf-8")
+    for key, body in ((latest_key, latest), (versions_key, versions)):
+        client.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=body,
+            ContentType=content_type(key),
+            CacheControl="no-store",
+        )
+        obj = client.get_object(Bucket=bucket, Key=key)
+        if obj["Body"].read() != body:
+            raise RuntimeError(f"OSS verification failed for {key}; catalog unchanged")
+        print(f"uploaded and verified {key}", flush=True)
 
     catalog = {
         "version": release_version,
-        "releasedAt": datetime.now(timezone.utc).isoformat(),
+        "releasedAt": released_at,
         "sourceSha": args.source_sha,
         "buildId": args.build_id,
         "platforms": platforms,

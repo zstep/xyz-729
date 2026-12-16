@@ -38,7 +38,9 @@ import {
   type VersionIndexRequest
 } from './version-catalog'
 import { UpdateHttpExecutor } from './http-executor'
-import { setUpdateHttpExecutor } from './upstream-api'
+import { parseUpdaterVersion, setUpdateCurrentVersion, setUpdateHttpExecutor } from './upstream-api'
+import { isDevelopmentChannel } from './development-channel'
+import { displayFeedVersion, isPengbaoPublicVersion, updaterVersionForApp } from './pengbao-feed-version'
 
 const { autoUpdater } = electronUpdater
 
@@ -46,7 +48,11 @@ const { autoUpdater } = electronUpdater
 const requestVersionIndex: VersionIndexRequest = (url, init) => net.fetch(url, init)
 
 function fetchDesktopReleases(): Promise<AvailableRelease[]> {
-  return fetchAvailableReleases(app.getVersion(), requestVersionIndex, readPackageUpdateConfig(app.getAppPath()))
+  return fetchAvailableReleases(desktopVersion(app.getVersion()), requestVersionIndex, readPackageUpdateConfig(app.getAppPath()))
+}
+
+function isDisplayableVersion(value: unknown): value is string {
+  return typeof value === 'string' && (isVersion(value) || isPengbaoPublicVersion(value))
 }
 
 let status = initialUpdateStatus(desktopVersion(app.getVersion()))
@@ -79,7 +85,7 @@ let rollbackCompatibility: ((targetVersion: string) => Promise<{ compatible: boo
 
 function applicationRollback(): ApplicationRollback {
   return rollbackLedger ??= new ApplicationRollback(join(app.getPath('userData'), 'application-rollback.json'), {
-    version: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged
+    version: desktopVersion(app.getVersion()), platform: process.platform, arch: process.arch, packaged: app.isPackaged
   })
 }
 
@@ -378,7 +384,7 @@ export async function installSpecificVersion(version: unknown): Promise<UpdateSt
 async function installSpecificVersionOwned(version: unknown, owner?: symbol): Promise<UpdateStatus> {
   if (status.downloadPage) return getUpdateStatus()
   if ((rollbackOwnsUpdater && owner !== ROLLBACK_OWNER) || installing) return getUpdateStatus()
-  if (!isVersion(version) || compareVersions(version, app.getVersion()) >= 0) return getUpdateStatus()
+  if (!isDisplayableVersion(version) || compareVersions(version, desktopVersion(app.getVersion())) >= 0) return getUpdateStatus()
   if (!supportsUpdates()) return getUpdateStatus()
   if (checkPromise || ['checking', 'downloading', 'downloaded'].includes(status.phase)) {
     return getUpdateStatus()
@@ -479,6 +485,16 @@ function configureUpdater(): void {
   setUpdateHttpExecutor(autoUpdater, new UpdateHttpExecutor(undefined, (authInfo, callback) => {
     autoUpdater.emit('login', authInfo, callback)
   }))
+  // Pengbao's generic feed publishes the full installer without blockmaps.
+  autoUpdater.disableDifferentialDownload = true
+  try {
+    const encoded = updaterVersionForApp(app.getVersion())
+    const current = parseUpdaterVersion(encoded)
+    if (current) setUpdateCurrentVersion(autoUpdater, current)
+    else console.warn('[updater] application version cannot be compared as SemVer:', encoded)
+  } catch (error) {
+    console.warn('[updater] unable to prepare application version for updates:', errorMessage(error))
+  }
   // The download is ours to start: an update the user skipped should not be
   // fetched at all, and update-available is the only place that is known.
   autoUpdater.autoDownload = false
@@ -498,20 +514,21 @@ function configureUpdater(): void {
     transition({ type: 'check', manual: status.manual, source: status.source })
   )
   autoUpdater.on('update-available', (info) => {
+    const version = displayFeedVersion(info.version)
     // Feed metadata selects the version; archive/policy checks still require an exact match.
-    if (checkingFeed && !selectedUpdateVersion && isVersion(info.version)) selectedUpdateVersion = info.version
-    if (info.version !== selectedUpdateVersion) {
+    if (checkingFeed && !selectedUpdateVersion && isDisplayableVersion(version)) selectedUpdateVersion = version
+    if (version !== selectedUpdateVersion) {
       transition({ type: 'error', message: 'Update archive does not match the selected version' })
       return
     }
-    if (!shouldOfferUpdate(info.version, currentSkippedVersion(), manualCheck || manualCheckRequested)) {
-      console.info('[updater] skipping', info.version, 'at the user’s request')
+    if (!shouldOfferUpdate(version, currentSkippedVersion(), manualCheck || manualCheckRequested)) {
+      console.info('[updater] skipping', version, 'at the user’s request')
       transition({ type: 'reset' })
       return
     }
     // Offered, not fetched: nothing leaves the network until the user accepts
     // the update, which is the same click that starts the download.
-    transition({ type: 'available', version: info.version, releaseNotes: encodePopupNotesMetadata(info) ?? normalizeReleaseNotes(info.releaseNotes) })
+    transition({ type: 'available', version, releaseNotes: encodePopupNotesMetadata(info) ?? normalizeReleaseNotes(info.releaseNotes) })
   })
   autoUpdater.on('download-progress', (progress) =>
     transition({ type: 'progress', percent: progress.percent })
@@ -520,11 +537,12 @@ function configureUpdater(): void {
     transition({ type: 'not-available' })
   })
   autoUpdater.on('update-downloaded', (info) => {
-    if (info.version !== selectedUpdateVersion) {
+    const version = displayFeedVersion(info.version)
+    if (version !== selectedUpdateVersion) {
       transition({ type: 'error', message: 'Update archive does not match the selected version' })
       return
     }
-    transition({ type: 'downloaded', version: info.version })
+    transition({ type: 'downloaded', version })
   })
   autoUpdater.on('error', (error) => {
     transition({ type: 'error', message: errorMessage(error) })
@@ -554,7 +572,7 @@ function supportsWebsiteUpdates(): boolean {
 }
 
 function supportsUpdates(): boolean {
-  return supportsAutoUpdates(app.isPackaged, process.platform)
+  return supportsAutoUpdates(app.isPackaged, process.platform) && !isDevelopmentChannel(app.getAppPath())
 }
 
 function errorMessage(error: unknown): string {

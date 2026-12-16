@@ -2,6 +2,8 @@ export interface DesktopUpdateConfig {
   updatesBaseUrl: string
   strategy: 'policy' | 'feed'
   policyUrl: string
+  /** Optional generic feed directory used instead of `<updatesBaseUrl>latest/`. */
+  feedUrl?: string
 }
 
 export const DEFAULT_UPDATE_CONFIG: Readonly<DesktopUpdateConfig> = Object.freeze({
@@ -30,15 +32,23 @@ export function parseDesktopUpdateConfig(value: unknown): Readonly<DesktopUpdate
   const strategy = config.strategy === undefined ? 'policy' : config.strategy
   if (strategy !== 'policy' && strategy !== 'feed') throw new Error('Invalid dshDesktopUpdates.strategy')
   if (strategy === 'feed' && config.policyUrl !== undefined) throw new Error('dshDesktopUpdates.policyUrl requires policy strategy')
+  if (strategy === 'policy' && config.feedUrl !== undefined) throw new Error('dshDesktopUpdates.feedUrl requires feed strategy')
+  let feedUrl: string | undefined
+  if (config.feedUrl !== undefined) {
+    const url = httpsUrl(config.feedUrl, 'feedUrl')
+    if (!url.pathname.endsWith('/')) url.pathname += '/'
+    feedUrl = url.href
+  }
   return Object.freeze({
     updatesBaseUrl: base.href,
     strategy,
-    policyUrl: config.policyUrl === undefined ? DEFAULT_UPDATE_CONFIG.policyUrl : httpsUrl(config.policyUrl, 'policyUrl').href
+    policyUrl: config.policyUrl === undefined ? DEFAULT_UPDATE_CONFIG.policyUrl : httpsUrl(config.policyUrl, 'policyUrl').href,
+    ...(feedUrl === undefined ? {} : { feedUrl })
   })
 }
 
 export function stableFeedUrl(config: Readonly<DesktopUpdateConfig> = DEFAULT_UPDATE_CONFIG): string {
-  return new URL('latest/', config.updatesBaseUrl).href
+  return config.feedUrl ?? new URL('latest/', config.updatesBaseUrl).href
 }
 
 export function versionIndexUrl(config: Readonly<DesktopUpdateConfig> = DEFAULT_UPDATE_CONFIG): string {

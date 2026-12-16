@@ -1,4 +1,6 @@
 """Run with python3 -I test/mirror-to-oss.test.py; no cloud access required."""
+import base64
+import hashlib
 import importlib.util
 import io
 import json
@@ -21,20 +23,27 @@ with patch.dict(sys.modules, {'boto3': boto3, 'botocore': types.ModuleType('boto
 
 
 class FakeS3:
-    def __init__(self, corrupt=False):
+    def __init__(self, corrupt=False, corrupt_keys=()):
         self.objects = {}
         self.catalog = None
         self.corrupt = corrupt
+        self.corrupt_keys = set(corrupt_keys)
 
     def upload_file(self, source, bucket, key, ExtraArgs):
         self.objects[key] = Path(source).read_bytes()
 
     def get_object(self, **kwargs):
         value = self.objects[kwargs['Key']]
-        return {'Body': io.BytesIO(value + b'corruption' if self.corrupt else value)}
+        if self.corrupt or kwargs['Key'] in self.corrupt_keys:
+            value += b'corruption'
+        return {'Body': io.BytesIO(value)}
 
     def put_object(self, **kwargs):
-        self.catalog = json.loads(kwargs['Body'])
+        key = kwargs['Key']
+        body = kwargs['Body']
+        self.objects[key] = body
+        if key.endswith('/catalog.json'):
+            self.catalog = json.loads(body)
 
 
 class MirrorTests(unittest.TestCase):
@@ -84,6 +93,30 @@ class MirrorTests(unittest.TestCase):
             for entry in client.catalog['platforms']:
                 self.assertIn('0.13.2-123-1-', entry['filename'])
                 self.assertEqual(len(entry['sha256']), 64)
+
+    def test_windows_feed_encodes_revision_and_points_at_versioned_installer(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.populate(root)
+            client = FakeS3()
+            self.assertEqual(self.run_mirror(root, client, '0.15.1+pengbao.10'), 0)
+            windows_name = 'pengbao-ai-0.15.1.10-123-1-windows-x64-setup.exe'
+            windows_bytes = (Path(root) / mirror.INSTALLERS['windows-x64']).read_bytes()
+            digest = base64.b64encode(hashlib.sha512(windows_bytes).digest()).decode('ascii')
+            feed = client.objects['pengbao/desktop/latest.yml'].decode('utf-8')
+            self.assertIn('version: "0.15.1-pengbao.10"', feed)
+            self.assertIn(f'- url: "{windows_name}"', feed)
+            self.assertIn(f'sha512: "{digest}"', feed)
+            self.assertIn(f'size: {len(windows_bytes)}', feed)
+            self.assertEqual(client.objects['pengbao/desktop/versions.json'], b'{\n  "versions": []\n}\n')
+            self.assertEqual(client.catalog['version'], '0.15.1.10')
+
+    def test_corrupt_feed_upload_never_switches_catalog(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.populate(root)
+            client = FakeS3(corrupt_keys={'pengbao/desktop/latest.yml'})
+            with self.assertRaisesRegex(RuntimeError, 'catalog unchanged'):
+                self.run_mirror(root, client)
+            self.assertIsNone(client.catalog)
 
 
 if __name__ == '__main__':

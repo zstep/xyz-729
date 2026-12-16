@@ -18,12 +18,12 @@ vi.mock('electron', () => ({
 import { checkForUpdates, downloadAvailableUpdate, getUpdateStatus, installSpecificVersion, startUpdateManager, stopUpdateManager } from '../src/main/update/update-manager'
 import { desktopVersion } from '../src/shared/desktop-version'
 
-afterEach(() => { stopUpdateManager(); vi.useRealTimers() })
+afterEach(() => { stopUpdateManager(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-it('packaged builds check Pengbao and only open the download page after user action', async () => {
+it('packaged macOS builds check Pengbao and only open the download page after user action', async () => {
   vi.useFakeTimers()
-  const id = process.platform === 'darwin' ? `mac-${process.arch}` : 'windows-x64'
-  remote.fetch.mockImplementation(async () => Response.json({ version: '0.13.2.2', available: true, platforms: [{ id }] }))
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
+  remote.fetch.mockImplementation(async () => Response.json({ version: '0.13.2.2', available: true, platforms: [{ id: `mac-${process.arch}` }] }))
   startUpdateManager({ prepareToInstall: async () => {} })
   await vi.advanceTimersByTimeAsync(40000)
   expect(getUpdateStatus()).toMatchObject({ currentVersion: '0.13.2.1', availableVersion: '0.13.2.2', phase: 'available', downloadPage: true })

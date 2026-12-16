@@ -104,7 +104,7 @@ function expectNoNativeUpdate(): void {
 }
 
 it('keeps packaged Pengbao recovery unavailable and preserves the previous-version journal', async () => {
-  const manager = await loadManager('win32', { useNativeFixture: false })
+  const manager = await loadManager('darwin', { useNativeFixture: false })
   const prepare = vi.fn(async () => {})
   const compatibility = vi.fn(async () => ({ compatible: true }))
   const before = await readFile(journalPath, 'utf8')
@@ -119,9 +119,9 @@ it('keeps packaged Pengbao recovery unavailable and preserves the previous-versi
 })
 
 it('allows packaged Pengbao website checks and downloads without contacting the former vendor', async () => {
-  const manager = await loadManager('win32', { useNativeFixture: false })
+  const manager = await loadManager('darwin', { useNativeFixture: false })
   mocks.netFetch.mockImplementation(async () => new Response(JSON.stringify({
-    version: '0.13.1', available: true, platforms: [{ id: 'windows-x64' }]
+    version: '0.13.1', available: true, platforms: [{ id: 'mac-x64' }]
   })))
   manager.startUpdateManager({ prepareToInstall: async () => {} })
   await manager.installSpecificVersion('0.11.2')
