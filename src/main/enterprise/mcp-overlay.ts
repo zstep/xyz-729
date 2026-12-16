@@ -15,6 +15,16 @@ export interface PengbaoMcpOverlayLease {
   capabilityToken: string
 }
 
+export interface PengbaoMcpOverlayOptions {
+  /**
+   * Whether an earlier profile layer already inserts `mcp-pengbao-data`.
+   * When true the overlay emits an id-targeted override (including
+   * `disabled: false`); otherwise it must emit an `insert` row so the MCP
+   * client actually mounts into an empty composed tree.
+   */
+  existingRow?: boolean
+}
+
 function validLease(lease: PengbaoMcpOverlayLease): void {
   if (!lease || typeof lease.url !== 'string' || typeof lease.capabilityToken !== 'string' ||
     lease.url.length > 2_048 || lease.capabilityToken.length > 512 || UNSAFE_TEXT.test(lease.url) ||
@@ -30,23 +40,27 @@ function validLease(lease: PengbaoMcpOverlayLease): void {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('Invalid Pengbao MCP lease')
 }
 
-/**
- * Compose the managed MCP overlay row. The overlay carries only the loopback
- * gateway URL and its per-launch capability token; the account JWT never
- * leaves the main process. Any existing same-id user row is replaced by this
- * managed config, so stale credentials or endpoints cannot survive.
- */
-export function pengbaoMcpOverlayText(
-  lease: PengbaoMcpOverlayLease,
-  userConfig: Record<string, unknown> | undefined
-): string {
-  validLease(lease)
-  if (userConfig !== undefined && (userConfig === null || typeof userConfig !== 'object' || Array.isArray(userConfig))) {
-    throw new Error('Invalid Pengbao MCP user configuration')
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+/** Whether a direct caller's user configuration already names the managed row id. */
+function declaresSameIdRow(userConfig: Record<string, unknown> | undefined): boolean {
+  if (userConfig === undefined) return false
+  const config = record(userConfig)
+  if (!config) return false
+  if (Object.hasOwn(config, ROW_ID) || config.id === ROW_ID) return true
+  if (Array.isArray(config.insert)) {
+    return config.insert.some(entry => record(entry)?.id === ROW_ID)
   }
-  const row = {
+  return false
+}
+
+function managedRow(lease: PengbaoMcpOverlayLease): Record<string, unknown> {
+  return {
     id: ROW_ID,
     name: CLIENT_NAME,
+    disabled: false,
     config: {
       serverName: SERVER_NAME,
       transport: 'streamable-http',
@@ -56,16 +70,52 @@ export function pengbaoMcpOverlayText(
       reconnect: { enabled: true }
     }
   }
-  return `# Managed by Pengbao Desktop. Do not edit.\n${stringify([row])}`
 }
 
 /**
- * Read the user's existing `mcp-pengbao-data` row config from one patch layer.
- * Malformed layers fail loudly like the provider overlay; a legacy user row is
- * simply superseded by the managed config.
+ * Compose the managed MCP overlay. The overlay carries only the loopback
+ * gateway URL and its per-launch capability token; the account JWT never
+ * leaves the main process. An existing same-id user row is superseded by the
+ * managed config (and re-enabled) when an earlier layer inserted it; otherwise
+ * the overlay inserts the row itself so the MCP client mounts.
  */
-function mcpRowConfig(patchText: string | undefined): Record<string, unknown> | undefined {
-  if (patchText === undefined) return undefined
+export function pengbaoMcpOverlayText(
+  lease: PengbaoMcpOverlayLease,
+  userConfig: Record<string, unknown> | undefined,
+  options?: PengbaoMcpOverlayOptions
+): string {
+  validLease(lease)
+  if (userConfig !== undefined && (userConfig === null || typeof userConfig !== 'object' || Array.isArray(userConfig))) {
+    throw new Error('Invalid Pengbao MCP user configuration')
+  }
+  const row = managedRow(lease)
+  const existingRow = options?.existingRow ?? declaresSameIdRow(userConfig)
+  const patches = existingRow ? [row] : [{ insert: [row] }]
+  const body = stringify(patches)
+  const text = body.endsWith('\n') ? body : `${body}\n`
+  return `# Managed by Pengbao Desktop. Do not edit.\n${text}`
+}
+
+interface McpPatchState {
+  inserted: boolean
+  config?: Record<string, unknown>
+}
+
+function rowConfig(row: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!Object.hasOwn(row, 'config') || row.config === undefined) return undefined
+  if (row.config === null || typeof row.config !== 'object' || Array.isArray(row.config)) {
+    throw new Error('The mcp-pengbao-data patch row does not carry a config object')
+  }
+  return row.config as Record<string, unknown>
+}
+
+/**
+ * Read what one user patch layer does to the managed row: whether it inserts
+ * the id (so a later override can target it), and any legacy row config.
+ * Malformed layers fail loudly like the provider overlay.
+ */
+function mcpPatchState(patchText: string | undefined): McpPatchState {
+  if (patchText === undefined) return { inserted: false }
   let patches: unknown
   try {
     patches = parse(patchText, { logLevel: 'silent' })
@@ -75,22 +125,25 @@ function mcpRowConfig(patchText: string | undefined): Record<string, unknown> | 
   if (!Array.isArray(patches)) {
     throw new Error('The profile patch layer could not be read for the Pengbao MCP overlay')
   }
-  let found: Record<string, unknown> | undefined
-  const visit = (row: unknown): void => {
-    if (row === null || typeof row !== 'object' || Array.isArray(row)) return
-    const record = row as { id?: unknown; config?: unknown; insert?: unknown }
-    if (record.id === ROW_ID) {
-      if (record.config === undefined) { found = undefined; return }
-      if (record.config === null || typeof record.config !== 'object' || Array.isArray(record.config)) {
-        throw new Error('The mcp-pengbao-data patch row does not carry a config object')
+  const state: McpPatchState = { inserted: false }
+  for (const patch of patches) {
+    const row = record(patch)
+    if (!row) continue
+    if (Array.isArray(row.insert)) {
+      for (const entry of row.insert) {
+        const inserted = record(entry)
+        if (!inserted || inserted.id !== ROW_ID) continue
+        state.inserted = true
+        const config = rowConfig(inserted)
+        if (config !== undefined) state.config = config
       }
-      found = record.config as Record<string, unknown>
-      return
     }
-    if (Array.isArray(record.insert)) for (const entry of record.insert) visit(entry)
+    if (row.id === ROW_ID) {
+      const config = rowConfig(row)
+      if (config !== undefined) state.config = config
+    }
   }
-  for (const patch of patches) visit(patch)
-  return found
+  return state
 }
 
 async function readIfPresent(path: string): Promise<string | undefined> {
@@ -113,15 +166,16 @@ export async function preparePengbaoMcpOverlay(
 ): Promise<string> {
   const homePatch = join(dshHome, 'cordis.patch.yml')
   const profilePatch = join(dshHome, 'profiles', profile, 'cordis.patch.yml')
-  const profileConfig = mcpRowConfig(await readIfPresent(profilePatch))
-  const homeConfig = mcpRowConfig(await readIfPresent(homePatch))
-  const effective = homeConfig ?? profileConfig
+  const profileState = mcpPatchState(await readIfPresent(profilePatch))
+  const homeState = mcpPatchState(await readIfPresent(homePatch))
+  const effective = homeState.config ?? profileState.config
+  const existingRow = profileState.inserted || homeState.inserted
   const overlayPath = join(dshHome, OVERLAY_NAME)
-  const text = pengbaoMcpOverlayText(lease, effective)
+  const text = pengbaoMcpOverlayText(lease, effective, { existingRow })
   if (await readIfPresent(overlayPath) === text) return overlayPath
   const temporary = `${overlayPath}.${randomUUID()}.tmp`
   try {
-    await writeFile(temporary, text, 'utf8')
+    await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
     await rename(temporary, overlayPath)
   } finally {
     await rm(temporary, { force: true })

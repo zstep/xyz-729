@@ -229,6 +229,7 @@ export function createMcpProxy(options: PengbaoMcpProxyOptions): PengbaoMcpProxy
     req.once('aborted', close)
     res.once('close', close)
     let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => abort('timeout'), timeoutMs)
+    let previousSocketTimeout: number | undefined
 
     try {
       const method = req.method
@@ -273,7 +274,14 @@ export function createMcpProxy(options: PengbaoMcpProxyOptions): PengbaoMcpProxy
       if (contentType !== null) responseHeaders['content-type'] = contentType
       const sessionId = upstream.headers.get('mcp-session-id')
       if (sessionId !== null) responseHeaders['mcp-session-id'] = sessionId
-      req.socket?.setNoDelay?.(true)
+      // Long-lived Streamable HTTP / SSE responses must not be cut by the
+      // gateway's idle socket timeout. Restore it once the stream ends.
+      const socket = req.socket
+      if (socket && socket.timeout !== undefined) {
+        previousSocketTimeout = socket.timeout
+        socket.setTimeout(0)
+      }
+      socket?.setNoDelay?.(true)
       res.writeHead(upstream.status, responseHeaders)
       res.flushHeaders()
 
@@ -307,6 +315,7 @@ export function createMcpProxy(options: PengbaoMcpProxyOptions): PengbaoMcpProxy
       else fail(res, 502)
     } finally {
       clearTimeout(timer)
+      if (previousSocketTimeout !== undefined && !req.socket.destroyed) req.socket.setTimeout(previousSocketTimeout)
       req.off('aborted', close)
       res.off('close', close)
       lease.active.delete(abortOperation)

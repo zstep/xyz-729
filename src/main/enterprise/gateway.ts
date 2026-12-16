@@ -332,8 +332,9 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     if (hostCount !== 1 || req.headers.host !== authority || 'origin' in req.headers ||
       'sec-fetch-site' in req.headers || (fetchMode !== undefined && fetchMode !== 'cors')) return fail(res, 403)
     // MCP proxy authenticates its own leases and injects the account JWT upstream.
-    if ((req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE') &&
-      (req.url === '/mcp' || req.url?.startsWith('/mcp?'))) return mcp.handle(req, res)
+    // Unsupported methods on /mcp are rejected there with 404 instead of falling
+    // through to the account-grant routes.
+    if (req.url === '/mcp' || req.url?.startsWith('/mcp?')) return mcp.handle(req, res)
     // Image routes authenticate against runtime-scoped image leases, never chat-only credentials.
     if (req.url?.startsWith('/v1/image-generation/') || req.url?.startsWith('/v1/images/')) {
       const supplied = Buffer.from(req.headers.authorization ?? '')

@@ -188,6 +188,43 @@ describe('Pengbao MCP proxy through the gateway', () => {
     expect(chunks.join('')).toBe('event: first\ndata: 1\n\nevent: second\ndata: 2\n\n')
   })
 
+  it('keeps long-lived SSE streams open past the gateway idle socket timeout', async () => {
+    const encoder = new TextEncoder()
+    let streamController!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { streamController = controller } })
+    const gateway = await gatewayWith((async () => new Response(stream, {
+      status: 200, headers: { 'content-type': 'text/event-stream' }
+    })) as typeof fetch, { timeoutMs: 80 })
+    const lease = gateway.createMcpLease()
+    const chunks: string[] = []
+    let firstResolve!: () => void
+    const first = new Promise<void>(resolve => { firstResolve = resolve })
+    const done = new Promise<void>((resolve, reject) => {
+      const req = httpRequest(`${gateway.url}/mcp`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${lease.capabilityToken}`, Accept: 'text/event-stream' }
+      }, res => {
+        expect(res.statusCode).toBe(200)
+        res.on('data', chunk => { chunks.push(Buffer.from(chunk).toString('utf8')); firstResolve() })
+        res.on('end', resolve)
+        res.on('error', reject)
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    streamController.enqueue(encoder.encode('event: first\ndata: 1\n\n'))
+    await Promise.race([
+      first,
+      new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('first SSE event was buffered')), 2000))
+    ])
+    // Longer than the 80ms gateway socket timeout; the stream must stay open.
+    await new Promise(resolve => setTimeout(resolve, 150))
+    streamController.enqueue(encoder.encode('event: second\ndata: 2\n\n'))
+    streamController.close()
+    await done
+    expect(chunks.join('')).toBe('event: first\ndata: 1\n\nevent: second\ndata: 2\n\n')
+  })
+
   it('rejects browser headers, bad hosts, non-/mcp paths and oversized bodies', async () => {
     const fakeFetch = vi.fn(async () => new Response('{}', { headers: { 'content-type': 'application/json' } }))
     const gateway = await gatewayWith(fakeFetch as unknown as typeof fetch, { maxBodyBytes: 64 })
@@ -212,6 +249,17 @@ describe('Pengbao MCP proxy through the gateway', () => {
       method: 'POST', headers: { Authorization: `Bearer ${gateway.capabilityToken}` }, body: '{}'
     })).status).toBe(404)
     expect((await request(`${gateway.url}/v1/models`, { headers: auth })).status).toBe(401)
+
+    // Unsupported methods on /mcp are rejected by the MCP proxy with 404
+    // instead of falling through to account-grant authentication (401).
+    for (const method of ['PUT', 'PATCH', 'OPTIONS', 'HEAD']) {
+      for (const headers of [auth, { Authorization: `Bearer ${gateway.capabilityToken}` }, {}]) {
+        expect((await request(`${gateway.url}/mcp`, {
+          method, headers, ...(method === 'HEAD' ? {} : { body: '{}' })
+        })).status).toBe(404)
+      }
+    }
+    expect((await request(`${gateway.url}/mcp?x=1`, { method: 'PUT', headers: auth, body: '{}' })).status).toBe(404)
     expect(fakeFetch).not.toHaveBeenCalled()
 
     const oversized = await request(`${gateway.url}/mcp`, {
@@ -311,9 +359,9 @@ describe('createMcpProxy direct behavior', () => {
     })
     const lease = proxy.createLease()
     expect(lease.url).toBe(`${url}/mcp`)
-    for (const [method, path] of [['POST', '/mcp/other'], ['GET', '/mcp/other'], ['GET', '/v1/models'], ['POST', '/v1/chat/completions']] as const) {
+    for (const [method, path] of [['POST', '/mcp/other'], ['GET', '/mcp/other'], ['GET', '/v1/models'], ['POST', '/v1/chat/completions'], ['PUT', '/mcp'], ['OPTIONS', '/mcp']] as const) {
       expect((await request(`${url}${path}`, {
-        method, headers: { Authorization: `Bearer ${lease.capabilityToken}` }, ...(method === 'POST' ? { body: '{}' } : {})
+        method, headers: { Authorization: `Bearer ${lease.capabilityToken}` }, ...(method === 'POST' || method === 'PUT' ? { body: '{}' } : {})
       })).status).toBe(404)
     }
     expect(fakeFetch).not.toHaveBeenCalled()
