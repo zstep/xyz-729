@@ -17,6 +17,7 @@ import {
   preparePengbaoProviderOverlay,
   removePengbaoProviderOverlay
 } from '../enterprise/provider-overlay'
+import { preparePengbaoMcpOverlay, removePengbaoMcpOverlay } from '../enterprise/mcp-overlay'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
 import { createFileSessionStore } from '../enterprise/session-store'
@@ -237,6 +238,7 @@ let flushAccountStorage: (() => void) | undefined
 let privateModelServiceGrant: { revoke(): void } | undefined
 let privateImageLease: { revoke(): void } | undefined
 let privatePluginConfigurationLease: { revoke(): void } | undefined
+let privateMcpLease: { revoke(): void } | undefined
 
 function accountRequired(): void {
   if (activeAccount === undefined || accountCleanupBlocked) throw new Error('No verified Pengbao account is active')
@@ -313,18 +315,28 @@ function revokePrivateLeases(): void {
   grant?.revoke()
 }
 
+function revokeMcpLease(): void {
+  const lease = privateMcpLease
+  privateMcpLease = undefined
+  lease?.revoke()
+}
+
 async function deactivateAccount(): Promise<void> {
   accountCleanupBlocked = true
   const gateway = accountGateway
   const home = activeAccount?.home
   accountModels = []
   revokePrivateLeases()
+  revokeMcpLease()
   let timeout: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
       (async () => {
         await gateway?.stop()
-        if (home !== undefined) await removePengbaoProviderOverlay(home)
+        if (home !== undefined) {
+          await removePengbaoProviderOverlay(home)
+          await removePengbaoMcpOverlay(home)
+        }
         await stopAccountBackend?.()
       })(),
       new Promise<never>((_resolve, reject) => {
@@ -1305,6 +1317,7 @@ async function main(): Promise<void> {
   })
   const hostProfile = safeMode ? SAFE_MODE_PROFILE : 'desktop'
   let providerPatchPath: string | undefined
+  let mcpPatchPath: string | undefined
   let additionalPatchFiles: string[] = []
   backend = new DesktopBackendController(onFailure => {
     const host = new DesktopHostProcess({
@@ -1449,7 +1462,25 @@ async function main(): Promise<void> {
     const disabledPluginsPatch = hostProfile === SAFE_MODE_PROFILE
       ? undefined
       : await prepareHostDisabledPluginsPatch(accountHome(), productPatch)
-    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch]
+    if (hostProfile === SAFE_MODE_PROFILE) {
+      mcpPatchPath = undefined
+      revokeMcpLease()
+      await removePengbaoMcpOverlay(accountHome())
+    } else {
+      revokeMcpLease()
+      const mcpLease = gateway.createMcpLease()
+      privateMcpLease = mcpLease
+      try {
+        mcpPatchPath = await preparePengbaoMcpOverlay(accountHome(), hostProfile, {
+          url: mcpLease.url,
+          capabilityToken: mcpLease.capabilityToken
+        })
+      } catch (error) {
+        revokeMcpLease()
+        throw error
+      }
+    }
+    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath]
       .filter((path): path is string => path !== undefined)
     try {
       const discovered = await ensurePluginMarketDefaults(
