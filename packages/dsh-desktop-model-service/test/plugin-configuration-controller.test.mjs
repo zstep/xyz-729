@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { registerPrivatePluginConfiguration } from '../private.js'
 import { Context } from '@deepseek-ai/cordis'
-import { installPluginConfigurationRuntime, readPluginConfigurations, runtimeContextKey } from '../plugin-configuration-runtime.js'
+import { configurationDigest, installPluginConfigurationRuntime, readPluginConfigurations, runtimeContextKey, writePluginConfigurations } from '../plugin-configuration-runtime.js'
 import { createPluginConfigurationController, setupPluginConfiguration } from '../plugin-configuration.js'
 import { collectPluginEvidence } from '../plugin-config-analysis.js'
 import { createModelServiceConnections } from '../connections.js'
@@ -451,6 +451,45 @@ test('analyze, apply, and rollback keep markers in the profile layer and compare
         assert.deepEqual(await readPluginConfigurations(profileDir), [])
         assert.equal(broker.counts().revoked, before.revoked + 1)
       } })
+    })
+
+    await t.test('reconfiguration replaces an existing approval and rollback restores it', async () => {
+      const { root, profileDir, entry, ctx, service, effects } = await fixture()
+      const controller = createPluginConfigurationController(ctx, service)
+      try {
+        await installPluginConfigurationRuntime(ctx)
+        const first = await controller.analyze({ entryId: 'fixture-chat' })
+        const firstApplied = await controller.apply({ planId: first.planId })
+        assert.equal(firstApplied.status, 'saved-active')
+        const [firstBinding] = await readPluginConfigurations(profileDir)
+        assert.ok(firstBinding)
+        // Simulate a marker from the earlier approval that the second proposal
+        // leaves untouched (for example an existing channel).
+        entry.options.config.legacy = `pengbao-runtime:${firstBinding.identity.bindingId}:endpoint`
+        const firstRaw = structuredClone(entry.options.config)
+        // The approval covers the edited raw configuration now.
+        const updatedBinding = { ...firstBinding, configDigest: configurationDigest(firstRaw) }
+        await writePluginConfigurations(profileDir, [updatedBinding])
+
+        const second = await controller.analyze({ entryId: 'fixture-chat' })
+        const secondApplied = await controller.apply({ planId: second.planId })
+        assert.equal(secondApplied.status, 'saved-active')
+        const bindingsAfter = await readPluginConfigurations(profileDir)
+        assert.equal(bindingsAfter.length, 1)
+        assert.notEqual(bindingsAfter[0].identity.bindingId, firstBinding.identity.bindingId)
+        const serialized = JSON.stringify(entry.options.config)
+        assert.equal(serialized.includes(firstBinding.identity.bindingId), false)
+        assert.equal(entry.options.config.legacy, `pengbao-runtime:${bindingsAfter[0].identity.bindingId}:endpoint`)
+
+        const rolledBack = await controller.rollback({ receiptId: secondApplied.receiptId })
+        assert.equal(rolledBack.status, 'rolled-back')
+        assert.deepEqual(entry.options.config, firstRaw)
+        assert.deepEqual(await readPluginConfigurations(profileDir), [updatedBinding])
+      } finally {
+        controller.dispose()
+        for (const cleanup of effects) await cleanup()
+        await rm(root, { recursive: true, force: true })
+      }
     })
 
     await t.test('chat and image catalog applies both server defaults', async () => {

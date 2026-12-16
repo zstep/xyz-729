@@ -88,6 +88,25 @@ function publicValue(value, bindingId) {
   return value
 }
 
+/**
+ * Re-point markers approved under an earlier binding to the new binding so a
+ * replacement config keeps resolving values it deliberately left untouched
+ * (for example an existing channel the proposal did not rewrite).
+ */
+function rebindReferences(value, fromBindingId, toBindingId) {
+  if (typeof value === 'string') {
+    for (const field of ['endpoint', 'credential']) {
+      if (value === pluginConfigurationReference(fromBindingId, field)) {
+        return pluginConfigurationReference(toBindingId, field)
+      }
+    }
+    return value
+  }
+  if (Array.isArray(value)) return value.map(child => rebindReferences(child, fromBindingId, toBindingId))
+  if (plain(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, rebindReferences(child, fromBindingId, toBindingId)]))
+  return value
+}
+
 function hasSemantic(template, semantic, depth = 0) {
   if (depth > 64) return false
   if (!template || typeof template !== 'object') return false
@@ -213,51 +232,72 @@ export function createPluginConfigurationController(ctx, service) {
           || !equal(catalogSnapshot(catalog), plan.catalog)) fail('CONFLICT')
         assertLive()
         const beforeBindings = await readPluginConfigurations(profileDir)
-        if (beforeBindings.some(item => item.identity?.entryId === plan.identity.entryId)) fail('CONFLICT')
+        const existing = beforeBindings.find(item => item.identity?.entryId === plan.identity.entryId)
+        if (existing !== undefined) {
+          // Re-running the assistant on an already configured plugin replaces
+          // that plugin's binding; the existing approval must still match the
+          // configuration the plan was built from.
+          if (existing.identity.bindingId === plan.identity.bindingId
+            || existing.configDigest !== configurationDigest(plan.raw)) fail('CONFLICT')
+        } else if (beforeBindings.some(item => item.identity?.bindingId === plan.identity.bindingId)) fail('CONFLICT')
+        const candidate = existing === undefined ? plan.candidate
+          : rebindReferences(plan.candidate, existing.identity.bindingId, plan.identity.bindingId)
         const record = { identity: plan.identity, policy: plan.policy, files: plan.evidence.identity.files,
           configDigest: configurationDigest(plan.raw) }
+        const bindingsWith = saved => existing === undefined
+          ? [...beforeBindings, saved]
+          : beforeBindings.map(item => item === existing ? saved : item)
         let approvalStaged = false
         let activationStaged = false
         try {
-          await writePluginConfigurations(profileDir, [...beforeBindings, record])
+          await writePluginConfigurations(profileDir, bindingsWith(record))
           approvalStaged = true
-          await runtime().activate(record, configurationDigest(plan.candidate))
+          await runtime().activate(record, configurationDigest(candidate))
           activationStaged = true
+          if (existing !== undefined) await runtime().deactivate(existing.identity.bindingId)
           assertLive()
           await ctx.configEditor.edit(row.entry, current => {
             assertLive()
             if (!equal(current, plan.raw)) fail('CONFLICT')
-            return clone(plan.candidate)
+            return clone(candidate)
           })
           const after = await rowFor(plan.identity.entryId)
-          if (!equal(configOf(after.entry), plan.candidate)) fail('VERIFICATION_FAILED')
-          await writePluginConfigurations(profileDir, [...beforeBindings, { ...record, configDigest: configurationDigest(plan.candidate) }])
+          if (!equal(configOf(after.entry), candidate)) fail('VERIFICATION_FAILED')
+          await writePluginConfigurations(profileDir, bindingsWith({ ...record, configDigest: configurationDigest(candidate) }))
           prune(receipts)
           if (receipts.size >= 32) receipts.delete(receipts.keys().next().value)
           const receiptId = randomUUID()
-          receipts.set(receiptId, { ...plan, entry: after.entry, beforeBindings, expiresAt: Date.now() + TTL })
+          receipts.set(receiptId, { ...plan, candidate, entry: after.entry, beforeBindings, expiresAt: Date.now() + TTL })
           return { status: 'saved-active', receiptId }
         } catch (error) {
           // Recovery can replace the surfaced code; keep the original classification in a
           // fixed-vocabulary diagnostic so a masked cause stays traceable without values.
           const original = typeof error?.code === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(error.code) ? error.code : 'ERROR'
           let recoveryFailed = false
-          try {
-            const live = await rowFor(plan.identity.entryId)
-            if (equal(configOf(live.entry), plan.candidate)) {
-              await ctx.configEditor.edit(live.entry, current => {
-                if (!equal(current, plan.candidate)) fail('CONFLICT')
-                return clone(plan.raw)
-              })
-            } else if (!equal(configOf(live.entry), plan.raw)) recoveryFailed = true
-          } catch { recoveryFailed = true }
+          // Put the runtime back to the state the raw configuration resolves
+          // against before attempting to revert the config text.
+          if (activationStaged) {
+            try { await runtime().deactivate(plan.identity.bindingId) }
+            catch { recoveryFailed = true }
+            if (existing !== undefined && !recoveryFailed) {
+              try { await runtime().activate(existing, existing.configDigest) }
+              catch { recoveryFailed = true }
+            }
+          }
+          if (!recoveryFailed) {
+            try {
+              const live = await rowFor(plan.identity.entryId)
+              if (equal(configOf(live.entry), candidate)) {
+                await ctx.configEditor.edit(live.entry, current => {
+                  if (!equal(current, candidate)) fail('CONFLICT')
+                  return clone(plan.raw)
+                })
+              } else if (!equal(configOf(live.entry), plan.raw)) recoveryFailed = true
+            } catch { recoveryFailed = true }
+          }
           if (recoveryFailed) throw Object.assign(new Error('RECOVERY_REQUIRED'), { code: 'RECOVERY_REQUIRED', detail: original })
           if (approvalStaged) {
             try { await writePluginConfigurations(profileDir, beforeBindings) }
-            catch { fail('RECOVERY_REQUIRED') }
-          }
-          if (activationStaged) {
-            try { await runtime().deactivate(plan.identity.bindingId) }
             catch { fail('RECOVERY_REQUIRED') }
           }
           throw error
@@ -276,9 +316,19 @@ export function createPluginConfigurationController(ctx, service) {
         const bindings = await readPluginConfigurations(profileDir)
         const approved = bindings.find(item => item.identity?.bindingId === receipt.identity.bindingId)
         if (!approved || approved.configDigest !== configurationDigest(receipt.candidate)) fail('CONFLICT')
+        const previous = (Array.isArray(receipt.beforeBindings) ? receipt.beforeBindings : [])
+          .find(item => item.identity?.entryId === receipt.identity.entryId)
         let configChanged = false
-        let bindingsRemoved = false
+        let bindingsRestored = false
+        let runtimeSwitched = false
         try {
+          if (previous !== undefined) {
+            // Bring back the previous approval before reverting the config text,
+            // which still carries that binding's markers.
+            await runtime().activate(previous, previous.configDigest)
+            runtimeSwitched = true
+            await runtime().deactivate(receipt.identity.bindingId)
+          }
           await ctx.configEditor.edit(row.entry, current => {
             assertLive()
             if (!equal(current, receipt.candidate)) fail('CONFLICT')
@@ -287,28 +337,43 @@ export function createPluginConfigurationController(ctx, service) {
           configChanged = true
           const after = await rowFor(receipt.identity.entryId)
           if (!equal(configOf(after.entry), receipt.raw)) fail('VERIFICATION_FAILED')
-          await writePluginConfigurations(profileDir, bindings.filter(item => item.identity.bindingId !== receipt.identity.bindingId))
-          bindingsRemoved = true
-          await runtime().deactivate(receipt.identity.bindingId)
+          if (previous !== undefined) {
+            await writePluginConfigurations(profileDir, receipt.beforeBindings)
+            bindingsRestored = true
+          } else {
+            await writePluginConfigurations(profileDir, bindings.filter(item => item.identity.bindingId !== receipt.identity.bindingId))
+            bindingsRestored = true
+            await runtime().deactivate(receipt.identity.bindingId)
+          }
           receipts.delete(input.receiptId)
           return { status: 'rolled-back' }
         } catch (error) {
-          if (bindingsRemoved) {
+          if (bindingsRestored) {
             try { await writePluginConfigurations(profileDir, bindings) }
             catch { fail('RECOVERY_REQUIRED') }
           }
           let recoveryFailed = false
-          try {
-            const live = await rowFor(receipt.identity.entryId)
-            if (configChanged || !equal(configOf(live.entry), receipt.candidate)) {
-              if (equal(configOf(live.entry), receipt.raw)) {
-                await ctx.configEditor.edit(live.entry, current => {
-                  if (!equal(current, receipt.raw)) fail('CONFLICT')
-                  return clone(receipt.candidate)
-                })
-              } else if (!equal(configOf(live.entry), receipt.candidate)) recoveryFailed = true
-            }
-          } catch { recoveryFailed = true }
+          if (previous !== undefined && runtimeSwitched) {
+            // Undo the runtime switch: the approved (newer) binding must resolve
+            // the candidate config again before it is restored.
+            try {
+              await runtime().activate(approved, configurationDigest(receipt.candidate))
+              await runtime().deactivate(previous.identity.bindingId)
+            } catch { recoveryFailed = true }
+          }
+          if (!recoveryFailed) {
+            try {
+              const live = await rowFor(receipt.identity.entryId)
+              if (configChanged || !equal(configOf(live.entry), receipt.candidate)) {
+                if (equal(configOf(live.entry), receipt.raw)) {
+                  await ctx.configEditor.edit(live.entry, current => {
+                    if (!equal(current, receipt.raw)) fail('CONFLICT')
+                    return clone(receipt.candidate)
+                  })
+                } else if (!equal(configOf(live.entry), receipt.candidate)) recoveryFailed = true
+              }
+            } catch { recoveryFailed = true }
+          }
           if (recoveryFailed) fail('RECOVERY_REQUIRED')
           throw error
         }
