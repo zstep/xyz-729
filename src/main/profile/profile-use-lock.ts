@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile, readlink, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, join, posix } from 'node:path'
 import { promisify } from 'node:util'
+import { requireDesktopPlatform } from '../../shared/desktop-platform'
 import { PROFILE_USE_FILENAME } from '../../shared/profile-use'
-import { electronNodeExecutable } from '../shell/backend/electron-node-executable'
 
 const execFileAsync = promisify(execFile)
 const OWNER_QUERY_TIMEOUT_MS = 5_000
@@ -36,7 +36,14 @@ function appExecutableNames(): Set<string> {
     if (name) names.add(name)
   }
   add(process.execPath)
-  try { add(electronNodeExecutable(process.execPath)) } catch { /* The helper path is optional on non-Electron runtimes. */ }
+  try {
+    if (requireDesktopPlatform(process.platform).nodeExecutable === 'helper') {
+      // Keep in sync with shell/backend/electron-node-executable; profile modules must not import shell.
+      const name = posix.basename(process.execPath)
+      const contents = posix.dirname(posix.dirname(process.execPath))
+      add(posix.join(contents, 'Frameworks', `${name} Helper.app`, 'Contents', 'MacOS', `${name} Helper`))
+    }
+  } catch { /* The helper path is optional on non-Electron runtimes. */ }
   return names
 }
 
