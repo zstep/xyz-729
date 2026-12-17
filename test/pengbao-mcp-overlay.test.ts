@@ -36,7 +36,7 @@ function mount(layers: unknown[][]): { tree: any[]; warnings: string[] } {
     tree = applyEntryPatches(tree, patches as any, (format, ...args) => {
       let index = 0
       warnings.push(format.replace(/%C/g, () => JSON.stringify(args[index++])))
-    })
+    }).data
   }
   return { tree, warnings }
 }
