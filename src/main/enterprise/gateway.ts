@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { PENGBAO_PRODUCT } from './config'
-import { assertHtmlShareBundle } from '../../shared/html-share'
+import { assertHtmlShareBundle, SHARE_PASSWORD_BYTES } from '../../shared/html-share'
 import { type ModelServiceCapability } from '../../shared/model-service'
 import { createImageGateway, IMAGE_GATEWAY_TIMEOUT_MS, type PengbaoImageLease, type PengbaoImageFailure } from './image-gateway'
 import { createNativeVideoGateway, type NativeVideoLease, type VideoCatalogRow } from './native-video-gateway'
@@ -97,9 +97,16 @@ export interface PengbaoGateway {
   /** Issue a loopback-only MCP lease; the gateway injects the account JWT upstream. */
   createMcpLease: () => PengbaoMcpLease
   /** Publish one already-authorized local HTML artifact through the account API. */
-  publishHtml: (html: string) => Promise<{ url: string; expires_at: number | null }>
-  publishHtmlBundle: (value: unknown) => Promise<{ url: string; expires_at: number | null }>
+  publishHtml: (html: string, password?: string) => Promise<PublishedPageResult>
+  publishHtmlBundle: (value: unknown) => Promise<PublishedPageResult>
+  setPublishedPassword: (token: string, password: string | null) => Promise<{ has_password: boolean }>
   stop: () => Promise<void>
+}
+
+export interface PublishedPageResult {
+  url: string
+  expires_at: number | null
+  has_password?: boolean
 }
 
 export interface PengbaoModelServiceGrant {
@@ -751,23 +758,27 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     }
   }
 
-  async function publishHtml(html: string): Promise<{ url: string; expires_at: number | null }> {
+  async function publishHtml(html: string, password?: string): Promise<PublishedPageResult> {
     if (typeof html !== 'string' || html.length === 0 || Buffer.byteLength(html, 'utf8') > 5 * 1024 * 1024) throw new Error('Invalid HTML artifact')
-    return publishArtifact('/api/v1/published', JSON.stringify({ html }))
+    const trimmed = typeof password === 'string' ? password.trim() : ''
+    if (Buffer.byteLength(trimmed) > SHARE_PASSWORD_BYTES) throw new Error('HTML share password is too long')
+    return publishArtifact('/api/v1/published', JSON.stringify({ html, ...(trimmed ? { password: trimmed } : {}) }))
   }
 
   async function publishHtmlBundle(value: unknown) {
     assertHtmlShareBundle(value)
-    if (!value.assets.length) return publishHtml(value.html)
+    const password = (value.password ?? '').trim()
+    if (!value.assets.length) return publishHtml(value.html, password)
     const form = new FormData()
     form.set('html', value.html)
+    if (password) form.set('password', password)
     for (const asset of value.assets) {
       form.append('assets', new Blob([Uint8Array.from(asset.bytes)], { type: asset.contentType }), asset.id)
     }
     return publishArtifact('/api/v1/published/bundle', form)
   }
 
-  async function publishArtifact(path: '/api/v1/published' | '/api/v1/published/bundle', body: string | FormData) {
+  async function publishArtifact(path: '/api/v1/published' | '/api/v1/published/bundle', body: string | FormData): Promise<PublishedPageResult> {
     if (stopping || !jwt) throw new Error('Pengbao account is not ready')
     const response = await upstreamFetch(`${PENGBAO_PRODUCT.serverUrl}${path}`, {
       method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(120_000),
@@ -782,7 +793,36 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     const value = await response.json() as unknown
     if (!value || typeof value !== 'object' || typeof (value as { url?: unknown }).url !== 'string') throw new Error('Invalid publish response')
     const expiresAt = (value as { expires_at?: unknown }).expires_at
-    return { url: (value as { url: string }).url, expires_at: typeof expiresAt === 'number' ? expiresAt : null }
+    const hasPassword = (value as { has_password?: unknown }).has_password
+    return {
+      url: (value as { url: string }).url,
+      expires_at: typeof expiresAt === 'number' ? expiresAt : null,
+      ...(typeof hasPassword === 'boolean' ? { has_password: hasPassword } : {})
+    }
+  }
+
+  async function setPublishedPassword(token: string, password: string | null): Promise<{ has_password: boolean }> {
+    if (typeof token !== 'string' || !/^[a-f0-9]{16}$/.test(token)) throw new Error('Invalid published page token')
+    let value: string | null = null
+    if (password !== null && password !== undefined) {
+      if (typeof password !== 'string') throw new Error('Invalid published page password')
+      const trimmed = password.trim()
+      if (Buffer.byteLength(trimmed) > SHARE_PASSWORD_BYTES) throw new Error('Published page password is too long')
+      value = trimmed || null
+    }
+    if (stopping || !jwt) throw new Error('Pengbao account is not ready')
+    const response = await upstreamFetch(`${PENGBAO_PRODUCT.serverUrl}/api/v1/published/${token}/password`, {
+      method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(30_000),
+      headers: { Authorization: `Bearer ${jwt}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: value })
+    })
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined)
+      throw new Error('Could not update the published page password')
+    }
+    const data = await response.json() as unknown
+    const hasPassword = data && typeof data === 'object' ? (data as { has_password?: unknown }).has_password : undefined
+    return { has_password: typeof hasPassword === 'boolean' ? hasPassword : value !== null }
   }
 
   await new Promise<void>((resolve, reject) => {
@@ -804,6 +844,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     createMcpLease: mcp.createLease,
     publishHtml,
     publishHtmlBundle,
+    setPublishedPassword,
     stop: () => {
       if (stopPromise) return stopPromise
       stopping = true

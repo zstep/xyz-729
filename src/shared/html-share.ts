@@ -10,9 +10,12 @@ export const SHARE_CONTENT_TYPES: Readonly<Record<string, string>> = Object.free
   '.woff': 'font/woff', '.woff2': 'font/woff2'
 })
 
+export const SHARE_PASSWORD_BYTES = 72
+
 export interface HtmlShareBundle {
   html: string
   assets: { id: string; contentType: string; bytes: Uint8Array }[]
+  password?: string
 }
 
 /** The renderer may supply content, but never filesystem paths to the publisher. */
@@ -21,6 +24,10 @@ export function assertHtmlShareBundle(value: unknown): asserts value is HtmlShar
   if (!bundle || typeof bundle.html !== 'string' || !bundle.html.trim() ||
       Buffer.byteLength(bundle.html) > SHARE_HTML_BYTES || !Array.isArray(bundle.assets) ||
       bundle.assets.length > SHARE_ASSET_COUNT) throw new Error('Invalid HTML share bundle')
+  if (bundle.password !== undefined) {
+    if (typeof bundle.password !== 'string') throw new Error('Invalid HTML share password')
+    if (Buffer.byteLength(bundle.password) > SHARE_PASSWORD_BYTES) throw new Error('HTML share password is too long')
+  }
   const ids = new Set<string>()
   let total = 0
   for (const asset of bundle.assets) {

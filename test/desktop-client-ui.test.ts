@@ -143,20 +143,91 @@ describe('DSH Desktop client slot occupants', () => {
     expect(hero.props.width).toBe(48)
   })
 
+  function fakeDocument(lang = 'en') {
+    const created: any[] = []
+    const bodyChildren: any[] = []
+    const createNode = (tag: string) => {
+      const el: any = {
+        tagName: tag.toUpperCase(),
+        className: '',
+        textContent: '',
+        value: '',
+        disabled: false,
+        type: '',
+        placeholder: '',
+        autocomplete: '',
+        children: [] as any[],
+        attributes: {} as Record<string, string>,
+        listeners: new Map<string, Array<(event: any) => void>>(),
+        append(...items: any[]) { this.children.push(...items) },
+        setAttribute(name: string, value: string) { this.attributes[name] = value },
+        addEventListener(type: string, fn: (event: any) => void) {
+          const list = this.listeners.get(type) ?? []
+          list.push(fn)
+          this.listeners.set(type, list)
+        },
+        fire(type: string, event: any = {}) {
+          for (const fn of this.listeners.get(type) ?? []) fn(event)
+        },
+        showModal() { this.open = true },
+        close() { this.open = false },
+        remove() { this.removed = true },
+        focus() { this.focused = true }
+      }
+      created.push(el)
+      return el
+    }
+    return {
+      documentElement: { lang },
+      createElement: vi.fn((tag: string) => createNode(tag)),
+      body: { append: vi.fn((node: any) => bodyChildren.push(node)) },
+      created,
+      bodyChildren
+    }
+  }
+
+  function descendants(node: any): any[] {
+    return [node, ...(node.children ?? []).flatMap((child: any) => descendants(child))]
+  }
+
+  function fillAndSubmit(dialog: any, password: string) {
+    const input = descendants(dialog).find(node => node.tagName === 'INPUT')
+    const form = descendants(dialog).find(node => node.tagName === 'FORM')
+    input.value = password
+    input.fire('input')
+    form.fire('submit', { preventDefault: () => {} })
+  }
+
+  function fakeStorage(initial: Record<string, string> = {}) {
+    const store = new Map(Object.entries(initial))
+    return {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+      store
+    }
+  }
+
   it('shares through the same session-scoped reader from the toolbar and file menu', async () => {
     const source = await readFile(path.join(projectRoot, 'packages/dsh-desktop-client-ui/client.js'), 'utf8')
     let factory: any, menu: any, toolbar: any
     const published: unknown[] = []
     const clipboard = vi.fn(async () => {})
+    const document = fakeDocument()
+    const localStorage = fakeStorage()
     vm.runInNewContext(source, {
-      document: { documentElement: { lang: 'en' } },
+      document,
+      localStorage,
       navigator: { clipboard: { writeText: clipboard } },
       window: {
         __ModuleLoader__: { load: (definition: any) => { factory = definition.factory } },
-        dshDesktop: { publishHtmlWorkspace: async (file: string, read: (path: string, base?: string) => Promise<unknown>) => {
-          published.push([file, await read(file), await read('assets/hero.webp', '/workspace/page.html')])
-          return { url: 'https://example.invalid/p/share' }
-        } }
+        dshDesktop: {
+          publishHtmlWorkspace: async (file: string, read: (path: string, base?: string) => Promise<unknown>, password?: string) => {
+            published.push([file, await read(file), await read('assets/hero.webp', '/workspace/page.html'), password])
+            return { url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789', expires_at: null, has_password: !!password }
+          },
+          setPublishedPassword: vi.fn(async (_token: string, password: string | null) => ({ has_password: password !== null }))
+        }
       }
     })
     const readBytes = vi.fn(async (_session, file, options) => ({ ok: true, value: {
@@ -175,15 +246,79 @@ describe('DSH Desktop client slot occupants', () => {
         contextMenus: { register: (value: any) => { menu = value }, notify: () => {} } })
     }
     plugin.apply(ctx)
+    expect(toolbar.config.inject('session-one').setPassword).toBeTypeOf('function')
     const toolbarAction = toolbar.component({ absolutePath: '/workspace/page.html', ...toolbar.config.inject('session-one') })
     toolbarAction.type(toolbarAction.props).children[0].props.onClick()
-    await menu.resolve({ sessionId: 'session-one', path: '/workspace/page.html' })[0].run()
+    fillAndSubmit(document.bodyChildren.at(-1), 'secret')
+    await vi.waitFor(() => expect(clipboard).toHaveBeenCalledTimes(1))
+
+    const item = menu.resolve({ sessionId: 'session-one', path: '/workspace/page.html' })[0]
+    const running = item.run()
+    fillAndSubmit(document.bodyChildren.at(-1), 'secret')
+    await running
     await vi.waitFor(() => expect(clipboard).toHaveBeenCalledTimes(2))
+
     expect(published).toHaveLength(2)
     expect(published[0]).toEqual(published[1])
+    expect(published[0]).toMatchObject({ 3: 'secret' })
+    expect(localStorage.store.get('pb:desktop-published-html:/workspace/page.html')).toBe(JSON.stringify({
+      url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789',
+      has_password: true
+    }))
     expect(readBytes.mock.calls.filter(([, file]) => file === 'assets/hero.webp')).toEqual([
       ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html', confineToBase: true }],
       ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html', confineToBase: true }]
     ])
+  })
+
+  it('manages the password of an already-published HTML file', async () => {
+    const source = await readFile(path.join(projectRoot, 'packages/dsh-desktop-client-ui/client.js'), 'utf8')
+    let factory: any, toolbar: any
+    const setPublishedPassword = vi.fn(async (_token: string, password: string | null) => ({ has_password: password !== null }))
+    const document = fakeDocument()
+    const localStorage = fakeStorage({
+      'pb:desktop-published-html:/workspace/page.html': JSON.stringify({
+        url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789',
+        has_password: true
+      })
+    })
+    vm.runInNewContext(source, {
+      document,
+      localStorage,
+      navigator: { clipboard: { writeText: vi.fn() } },
+      window: {
+        __ModuleLoader__: { load: (definition: any) => { factory = definition.factory } },
+        dshDesktop: {
+          publishHtmlWorkspace: vi.fn(),
+          setPublishedPassword
+        }
+      }
+    })
+    const React = { Fragment: Symbol(), useState: (v: unknown) => [v, vi.fn()], createElement: (type: any, props: any, ...children: any[]) => ({ type, props, children }) }
+    const plugin = factory((id: string) => id === 'react' ? React : {})
+    const remote = { workspaceFiles: { readBytes: vi.fn() } }
+    const ctx = {
+      remote, locale: { register: () => {}, bind: () => (key: string) => key }, effect: () => {},
+      slots: { inject: (_: string, register: () => unknown) => register(), register: (config: any, component: any) => {
+        if (config.id === 'desktop-publish-html-preview') toolbar = { config, component }
+      } },
+      inject: (_: string[], use: (child: any) => void) => use({ remote, effect: (fn: () => void) => fn(), contextMenus: { register: () => {}, notify: () => {} } })
+    }
+    plugin.apply(ctx)
+    const toolbarAction = toolbar.component({ absolutePath: '/workspace/page.html', ...toolbar.config.inject('session-one') })
+    const rendered = toolbarAction.type(toolbarAction.props)
+    expect(rendered.children.filter(Boolean)).toHaveLength(2)
+    rendered.children[1].props.onClick()
+    const removeDialog = document.bodyChildren.at(-1)
+    descendants(removeDialog).find(node => node.tagName === 'BUTTON' && node.textContent === 'Remove password').fire('click')
+    await vi.waitFor(() => expect(setPublishedPassword).toHaveBeenCalledWith('abcdef0123456789', null))
+    expect(localStorage.store.get('pb:desktop-published-html:/workspace/page.html')).toBe(JSON.stringify({
+      url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789',
+      has_password: false
+    }))
+
+    rendered.children[1].props.onClick()
+    fillAndSubmit(document.bodyChildren.at(-1), 'new-secret')
+    await vi.waitFor(() => expect(setPublishedPassword).toHaveBeenCalledWith('abcdef0123456789', 'new-secret'))
   })
 })

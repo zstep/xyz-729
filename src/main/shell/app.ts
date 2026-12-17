@@ -1757,6 +1757,13 @@ async function main(): Promise<void> {
     if (gateway === undefined) throw new Error('Pengbao account is not ready')
     return gateway.publishHtmlBundle(value)
   })
+  ipcMain.handle(DESKTOP_IPC.publishHtmlPassword, async (event, token: unknown, password: unknown) => {
+    assertMain(event)
+    const gateway = accountGateway
+    if (gateway === undefined) throw new Error('Pengbao account is not ready')
+    if (typeof token !== 'string' || (password !== null && typeof password !== 'string')) throw new Error('Invalid published page password request')
+    return gateway.setPublishedPassword(token, password)
+  })
   ipcMain.handle(DESKTOP_IPC.boot, async event => {
     assertDesktopSender(event, ['app'])
     return bootSession.readBoot()

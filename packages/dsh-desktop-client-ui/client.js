@@ -318,39 +318,236 @@ window.__ModuleLoader__.load({
       }, [session.sessionId, inputActions])
       return null
     }
-    function publishWorkspaceHtml(remote, sessionId, path) {
+    const SHARE_DIALOG_TEXT = {
+      zh: {
+        publishTitle: '发布为网页', passwordTitle: '链接密码', optionalPassword: '密码（可选）',
+        newPassword: '输入新密码', publish: '发布', setPassword: '设置密码', removePassword: '移除密码',
+        cancel: '取消', hint: '访问者必须输入此密码才能查看分享链接。', linkPassword: '链接密码',
+        share: '分享', done: '已复制链接', openLink: '打开已发布页面'
+      },
+      en: {
+        publishTitle: 'Publish as web page', passwordTitle: 'Link password', optionalPassword: 'Optional password',
+        newPassword: 'Enter a new password', publish: 'Publish', setPassword: 'Set password',
+        removePassword: 'Remove password', cancel: 'Cancel',
+        hint: 'Visitors must enter this password to view the shared link.', linkPassword: 'Link password',
+        share: 'Share', done: 'Link copied', openLink: 'Open published page'
+      }
+    }
+
+    function shareIsChinese() {
+      return document.documentElement.lang?.toLowerCase().startsWith('zh')
+    }
+
+    function ShareLockIcon() {
+      return React.createElement('svg', {
+        width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.65, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true
+      },
+        React.createElement('rect', { x: 4, y: 10, width: 16, height: 11, rx: 2 }),
+        React.createElement('path', { d: 'M8 10V7a4 4 0 0 1 8 0v3' }))
+    }
+
+    function publishedShareStorageKey(path) {
+      return `pb:desktop-published-html:${path}`
+    }
+
+    function readPublishedShare(path) {
+      try {
+        if (typeof localStorage === 'undefined') return null
+        const raw = localStorage.getItem(publishedShareStorageKey(path))
+        const value = raw ? JSON.parse(raw) : null
+        return value && typeof value.url === 'string' && value.url ? value : null
+      } catch { return null }
+    }
+
+    function writePublishedShare(path, value) {
+      try {
+        if (typeof localStorage === 'undefined') return
+        localStorage.setItem(publishedShareStorageKey(path), JSON.stringify(value))
+      } catch {}
+    }
+
+    function shareTokenFromUrl(url) {
+      const match = typeof url === 'string' ? url.match(/\/p\/([a-f0-9]{16})(?:[/?#]|$)/) : null
+      return match ? match[1] : null
+    }
+
+    // Matches the web publish dialog: optional password when publishing, and
+    // set/remove password for an already-published page. Uses the shared dialog
+    // styles so it follows the desktop theme.
+    function openShareDialog({ zh, mode, hasPassword }) {
+      const text = SHARE_DIALOG_TEXT[zh ? 'zh' : 'en']
+      return new Promise(resolve => {
+        const dialog = document.createElement('dialog')
+        dialog.className = 'dsh-template-dialog dsh-share-dialog'
+        dialog.setAttribute('aria-modal', 'true')
+
+        const header = document.createElement('header')
+        const title = document.createElement('h2')
+        title.textContent = mode === 'publish' ? text.publishTitle : text.passwordTitle
+        const closeButton = document.createElement('button')
+        closeButton.type = 'button'
+        closeButton.className = 'dsh-template-close'
+        closeButton.setAttribute('aria-label', text.cancel)
+        closeButton.textContent = '×'
+        header.append(title, closeButton)
+
+        const form = document.createElement('form')
+        const label = document.createElement('label')
+        label.textContent = mode === 'publish' ? text.optionalPassword : text.newPassword
+        const input = document.createElement('input')
+        input.type = 'password'
+        input.placeholder = mode === 'publish' ? text.optionalPassword : text.newPassword
+        input.autocomplete = 'new-password'
+        label.append(input)
+        form.append(label)
+
+        const hint = document.createElement('p')
+        hint.className = 'dsh-template-delete-copy'
+        hint.textContent = text.hint
+        form.append(hint)
+
+        const footer = document.createElement('footer')
+        const cancelButton = document.createElement('button')
+        cancelButton.type = 'button'
+        cancelButton.textContent = text.cancel
+        footer.append(cancelButton)
+
+        let removeButton = null
+        if (mode === 'password' && hasPassword) {
+          removeButton = document.createElement('button')
+          removeButton.type = 'button'
+          removeButton.textContent = text.removePassword
+          footer.append(removeButton)
+        }
+
+        const confirmButton = document.createElement('button')
+        confirmButton.type = 'submit'
+        confirmButton.textContent = mode === 'publish' ? text.publish : text.setPassword
+        if (mode !== 'publish') confirmButton.disabled = true
+        footer.append(confirmButton)
+        form.append(footer)
+        dialog.append(header, form)
+
+        let settled = false
+        const finish = value => {
+          if (settled) return
+          settled = true
+          try { dialog.close() } catch {}
+          try { dialog.remove() } catch {}
+          resolve(value)
+        }
+        const updateConfirm = () => {
+          if (mode !== 'publish') confirmButton.disabled = input.value.trim() === ''
+        }
+
+        input.addEventListener('input', updateConfirm)
+        cancelButton.addEventListener('click', () => finish(undefined))
+        closeButton.addEventListener('click', () => finish(undefined))
+        removeButton?.addEventListener('click', () => finish({ remove: true }))
+        form.addEventListener('submit', event => {
+          event.preventDefault()
+          if (confirmButton.disabled) return
+          finish({ password: input.value.trim() })
+        })
+        dialog.addEventListener('cancel', event => { event.preventDefault(); finish(undefined) })
+
+        document.body.append(dialog)
+        dialog.showModal()
+        input.focus?.()
+      })
+    }
+
+    function publishWorkspaceHtml(remote, sessionId, path, password) {
       return window.dshDesktop.publishHtmlWorkspace(path, async (target, baseFile) => {
         const result = await remote.workspaceFiles.readBytes(sessionId, target, baseFile ? { baseFile, confineToBase: true } : {})
         if (!result.ok || !result.value.eof || result.value.offset !== 0) throw new Error('Could not read the workspace file')
         return { absolutePath: result.value.absolutePath, data: new Uint8Array(result.value.data) }
-      })
+      }, typeof password === 'string' && password ? password : undefined)
     }
 
-    function PublishHtmlAction({ absolutePath, publish }) {
+    function PublishHtmlAction({ absolutePath, publish, setPassword }) {
+      const zh = shareIsChinese()
+      const text = SHARE_DIALOG_TEXT[zh ? 'zh' : 'en']
+      const stored = readPublishedShare(absolutePath)
       const [busy, setBusy] = React.useState(false)
-      const [url, setUrl] = React.useState('')
+      const [url, setUrl] = React.useState(stored?.url ?? '')
+      const [hasPassword, setHasPassword] = React.useState(!!stored?.has_password)
       const [error, setError] = React.useState('')
-      const zh = document.documentElement.lang?.toLowerCase().startsWith('zh')
-      const label = zh ? '分享' : 'Share'
-      const done = zh ? '已复制链接' : 'Link copied'
+
       if (!absolutePath || !/\.html?$/i.test(absolutePath) || typeof window.dshDesktop?.publishHtmlWorkspace !== 'function' || !publish) return null
+
+      const publishWithPassword = async password => {
+        setBusy(true)
+        setError('')
+        try {
+          const result = await publish(absolutePath, password)
+          const next = { url: result.url, has_password: !!result.has_password }
+          setUrl(next.url)
+          setHasPassword(next.has_password)
+          writePublishedShare(absolutePath, next)
+          await navigator.clipboard?.writeText(next.url)
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : String(reason))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const updatePassword = async password => {
+        const token = shareTokenFromUrl(url)
+        if (!token || typeof setPassword !== 'function') return
+        setBusy(true)
+        setError('')
+        try {
+          const result = await setPassword(token, password)
+          const nextHasPassword = typeof result?.has_password === 'boolean' ? result.has_password : password !== null
+          setHasPassword(nextHasPassword)
+          writePublishedShare(absolutePath, { url, has_password: nextHasPassword })
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : String(reason))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const onShareClick = () => {
+        if (busy) return
+        if (url) {
+          window.open(url, '_blank', 'noopener,noreferrer')
+          return
+        }
+        void openShareDialog({ zh, mode: 'publish', hasPassword: false }).then(choice => {
+          if (!choice) return undefined
+          return publishWithPassword(choice.password)
+        })
+      }
+
+      const onPasswordClick = () => {
+        if (busy || !url) return
+        void openShareDialog({ zh, mode: 'password', hasPassword }).then(choice => {
+          if (!choice) return undefined
+          return updatePassword(choice.remove ? null : choice.password)
+        })
+      }
+
       return React.createElement(React.Fragment, null,
         React.createElement('button', {
           type: 'button',
           className: 'dshDesktopShareHtml',
-          title: url ? done : label,
-          'aria-label': url ? done : label,
+          title: url ? text.done : text.share,
+          'aria-label': url ? text.openLink : text.share,
           disabled: busy,
-          onClick: () => {
-            setBusy(true); setError('')
-            void publish(absolutePath).then(result => {
-              setUrl(result.url)
-              return navigator.clipboard?.writeText(result.url)
-            }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason))).finally(() => setBusy(false))
-          }
-        }, url
-          ? React.createElement(IconCheckOutlineRegular, {})
-          : React.createElement(IconShareOutlineRegular, {})),
+          onClick: onShareClick
+        }, url ? React.createElement(IconCheckOutlineRegular, {}) : React.createElement(IconShareOutlineRegular, {})),
+        url && React.createElement('button', {
+          type: 'button',
+          className: 'dshDesktopShareHtml dshDesktopShareLock',
+          title: hasPassword ? `${text.linkPassword} (${zh ? '已设置' : 'set'})` : text.linkPassword,
+          'aria-label': text.linkPassword,
+          disabled: busy,
+          onClick: onPasswordClick
+        }, React.createElement(ShareLockIcon)),
         error && React.createElement('span', { role: 'alert', className: 'dshDesktopShareError' }, error))
     }
 
@@ -362,10 +559,11 @@ window.__ModuleLoader__.load({
       '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
       '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm'
     }
+
     function installShareFileMenu(ctx) {
       if (typeof ctx.inject !== 'function') return
       ctx.inject(['contextMenus', 'remote', 'remote.workspaceFiles'], child => {
-        const zh = () => document.documentElement.lang?.toLowerCase().startsWith('zh')
+        const zh = () => shareIsChinese()
         child.effect(() => child.contextMenus.register({
           id: 'desktop-share-html', target: 'file', order: 150,
           resolve: target => {
@@ -377,7 +575,10 @@ window.__ModuleLoader__.load({
               label: zh() ? '分享为公开链接' : 'Share as public link',
               failureLabel: zh() ? '分享失败' : 'Sharing failed',
               run: async () => {
-                const published = await publishWorkspaceHtml(child.remote, sessionId, path)
+                const choice = await openShareDialog({ zh: zh(), mode: 'publish', hasPassword: false })
+                if (!choice) return
+                const published = await publishWorkspaceHtml(child.remote, sessionId, path, choice.password)
+                writePublishedShare(path, { url: published.url, has_password: !!published.has_password })
                 await navigator.clipboard?.writeText(published.url)
                 child.contextMenus.notify(zh() ? '公开链接已复制' : 'Public link copied', true)
               }
@@ -575,6 +776,8 @@ window.__ModuleLoader__.load({
           .dshDesktopShareHtml:focus-visible { outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:2px; }
           .dshDesktopShareHtml svg { width:16px; height:16px; }
           .dshDesktopShareError { position:absolute; right:0; top:100%; max-width:280px; padding:6px 10px; border-radius:8px; background:var(--dsw-alias-toast-bg); color:var(--dsw-alias-toast-label); font-size:12px; z-index:5; }
+          .dshDesktopShareLock { margin-left:4px; }
+          .dsh-share-dialog { width:min(420px,calc(100vw - 40px)); }
 [data-dsh-preset-search] input[type=search]:focus-visible {
             outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:2px;
             background:var(--dsw-alias-bg-base);
@@ -613,7 +816,8 @@ window.__ModuleLoader__.load({
           name: 'sidebar.right.tab.document.actions',
           id: 'desktop-publish-html-preview',
           inject: sessionId => ({
-            publish: (path) => publishWorkspaceHtml(ctx.remote, sessionId, path)
+            publish: (path, password) => publishWorkspaceHtml(ctx.remote, sessionId, path, password),
+            setPassword: (token, password) => window.dshDesktop.setPublishedPassword(token, password)
           })
         }, PublishHtmlActionSlot)
       )

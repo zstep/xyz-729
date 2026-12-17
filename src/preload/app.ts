@@ -110,7 +110,12 @@ const desktopBridge: {
   }>
   getRepairDraft?: (sessionId: string) => Promise<{ text?: string; token?: string }>
   acknowledgeRepairDraft?: (sessionId: string, token: string) => Promise<{ ok: boolean }>
-  publishHtmlWorkspace?: (path: string, read: ShareWorkspaceRead) => Promise<{ url: string; expires_at: number | null }>
+  publishHtmlWorkspace?: (
+    path: string,
+    read: ShareWorkspaceRead,
+    password?: string
+  ) => Promise<{ url: string; expires_at: number | null; has_password?: boolean }>
+  setPublishedPassword?: (token: string, password: string | null) => Promise<{ has_password: boolean }>
   browser?: ReturnType<typeof createSidebarBrowserBridge>
   fileDrag?: {
     prepare: (source: DesktopFileSource, requestId: FileDragRequestId) => Promise<FileDragHandle | undefined>
@@ -183,9 +188,16 @@ if (appDocument) {
     }>
   desktopBridge.getRepairDraft = sessionId => ipcRenderer.invoke(DESKTOP_IPC.repairDraftGet, sessionId) as Promise<{ text?: string; token?: string }>
   desktopBridge.acknowledgeRepairDraft = (sessionId, token) => ipcRenderer.invoke(DESKTOP_IPC.repairDraftAck, sessionId, token) as Promise<{ ok: boolean }>
-  desktopBridge.publishHtmlWorkspace = async (path, read) => {
+  desktopBridge.publishHtmlWorkspace = async (path, read, password) => {
     if (typeof path !== 'string' || !/\.html?$/i.test(path) || typeof read !== 'function') throw new Error('Only workspace HTML files can be shared')
-    return ipcRenderer.invoke(DESKTOP_IPC.publishHtml, await collectHtmlShareBundle(path, read)) as Promise<{ url: string; expires_at: number | null }>
+    const bundle = await collectHtmlShareBundle(path, read)
+    if (typeof password === 'string' && password.trim()) bundle.password = password.trim()
+    return ipcRenderer.invoke(DESKTOP_IPC.publishHtml, bundle) as Promise<{ url: string; expires_at: number | null; has_password?: boolean }>
+  }
+  desktopBridge.setPublishedPassword = (token, password) => {
+    if (typeof token !== 'string' || !/^[a-f0-9]{16}$/.test(token)) throw new Error('Invalid published page token')
+    if (password !== null && typeof password !== 'string') throw new Error('Invalid published page password')
+    return ipcRenderer.invoke(DESKTOP_IPC.publishHtmlPassword, token, password) as Promise<{ has_password: boolean }>
   }
 }
 if (appDocument && !isSafeModeRenderer(process.argv)) {

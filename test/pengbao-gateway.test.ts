@@ -82,6 +82,61 @@ describe('Pengbao gateway', () => {
     expect(seen).toHaveBeenCalledOnce()
   })
 
+  it('sends the optional share password and updates it later', async () => {
+    const seen: unknown[] = []
+    const gateway = await gatewayFor((req, res) => {
+      let body = ''
+      req.on('data', chunk => { body += chunk })
+      req.on('end', () => {
+        seen.push({ path: req.url, body: JSON.parse(body) })
+        res.setHeader('content-type', 'application/json')
+        if (req.url === '/api/v1/published/abcdef0123456789/password') {
+          res.end(JSON.stringify({ token: 'abcdef0123456789', has_password: JSON.parse(body).password !== null }))
+          return
+        }
+        res.end(JSON.stringify({ url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789', expires_at: null, has_password: true }))
+      })
+    })
+    await expect(gateway.publishHtml('<!doctype html><title>Test</title>', ' secret ')).resolves.toEqual({
+      url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789',
+      expires_at: null,
+      has_password: true
+    })
+    expect(seen[0]).toEqual({ path: '/api/v1/published', body: { html: '<!doctype html><title>Test</title>', password: 'secret' } })
+
+    await expect(gateway.publishHtml('<!doctype html><title>Test</title>', 'x'.repeat(73))).rejects.toThrow('HTML share password is too long')
+
+    await expect(gateway.setPublishedPassword('abcdef0123456789', ' new-secret ')).resolves.toEqual({ has_password: true })
+    expect(seen.at(-1)).toEqual({ path: '/api/v1/published/abcdef0123456789/password', body: { password: 'new-secret' } })
+    await expect(gateway.setPublishedPassword('abcdef0123456789', null)).resolves.toEqual({ has_password: false })
+    expect(seen.at(-1)).toEqual({ path: '/api/v1/published/abcdef0123456789/password', body: { password: null } })
+    await expect(gateway.setPublishedPassword('not-a-token', 'x')).rejects.toThrow('Invalid published page token')
+  })
+
+  it('includes the password field in multipart share bundles', async () => {
+    let form: FormData | undefined
+    const gateway = await gatewayFor(() => {}, { fetch: async (url, init) => {
+      const request = new Request(url, init)
+      form = await request.formData()
+      return Response.json({ url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789', expires_at: null, has_password: true })
+    } })
+    const bytes = new Uint8Array([1, 2, 3])
+    await gateway.publishHtmlBundle({ html: '<img src="pengbao-share-asset:a0">', assets: [{ id: 'a0', contentType: 'image/png', bytes }], password: ' secret ' })
+    expect(form?.get('password')).toBe('secret')
+    expect(form?.get('html')).toBe('<img src="pengbao-share-asset:a0">')
+  })
+
+  it('forwards the password when a bundle has no attachments', async () => {
+    const seen: unknown[] = []
+    const gateway = await gatewayFor(() => {}, { fetch: async (url, init) => {
+      const request = new Request(url, init)
+      seen.push(await request.json())
+      return Response.json({ url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789', expires_at: null, has_password: true })
+    } })
+    await gateway.publishHtmlBundle({ html: '<p>inline</p>', assets: [], password: 'secret' })
+    expect(seen).toEqual([{ html: '<p>inline</p>', password: 'secret' }])
+  })
+
   it('does not publish empty HTML', async () => {
     const gateway = await gatewayFor(() => { throw new Error('must not forward') })
     await expect(gateway.publishHtml('')).rejects.toThrow('Invalid HTML artifact')
