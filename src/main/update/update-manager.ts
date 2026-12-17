@@ -457,7 +457,8 @@ async function installDownloadedUpdateOwned(owner?: symbol): Promise<boolean> {
     if (status.phase !== 'downloaded' || status.availableVersion !== version) {
       throw new Error('downloaded-update-changed-during-install')
     }
-    autoUpdater.quitAndInstall(false, true)
+    // Silent NSIS update with `--updated /S --force-run`: install in place and relaunch, no installer pages.
+    autoUpdater.quitAndInstall(true, true)
     return true
   } catch (error) {
     let message = errorMessage(error)

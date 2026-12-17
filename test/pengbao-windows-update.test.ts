@@ -114,7 +114,7 @@ it('checks the Pengbao Windows feed, downloads on consent, and installs the enco
 
   await manager.installDownloadedUpdate()
   expect(prepare).toHaveBeenCalledTimes(1)
-  expect(remote.updater.quitAndInstall).toHaveBeenCalledWith(false, true)
+  expect(remote.updater.quitAndInstall).toHaveBeenCalledWith(true, true)
 })
 
 it('keeps a skipped revision silent until the user checks manually', async () => {

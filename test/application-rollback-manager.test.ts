@@ -176,7 +176,7 @@ it.each(['darwin', 'win32'] as const)('downloads only the actual pre-upgrade ver
   expect(mocks.catalog).toHaveBeenCalledWith('0.13.0', requests[0], updateConfig)
   await expectDesktopSessionRequest(requests[0])
   expect(mocks.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'https://updates.example/desktop/archive/0.11.2/' })
-  expect(mocks.updater.quitAndInstall).toHaveBeenCalledWith(false, true)
+  expect(mocks.updater.quitAndInstall).toHaveBeenCalledWith(true, true)
   expect(await manager.getApplicationRollbackStatus()).toMatchObject({ available: false, reason: 'rollback-installing' })
 })
 it('keeps Linux recovery unsupported even with a compatible previous installation', async () => {

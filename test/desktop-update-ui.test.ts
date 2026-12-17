@@ -233,7 +233,7 @@ describe('desktop update presentation at the IPC boundary', () => {
     expect(ui.host.hasAttribute('data-dsh-update-corner-visible')).toBe(true)
     ui.emit(status('downloaded', { locale: 'zh', presentationId: 8, availableVersion: '1.1.0' }))
     expect(ui.shadow.querySelector('[role="dialog"]')).toBeNull()
-    expect(ui.shadow.querySelector('[role="status"]')?.textContent).toContain('重新启动并安装')
+    expect(ui.shadow.querySelector('[role="status"]')?.textContent).toContain('重启并更新')
     expect(ui.host.style.right).toBe('20px')
     expect(ui.host.style.bottom).toBe('20px')
   })
