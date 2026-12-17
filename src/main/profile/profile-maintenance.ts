@@ -5,6 +5,7 @@ import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { discoverProfiles, type ProfileDescriptor } from './profile-discovery'
 import { repairProfileCorePackages, type ProfileCoreFinding } from './profile-core-repair'
 import { PROFILE_REPAIR_PENDING_FILENAME, PROFILE_USE_FILENAME } from '../../shared/profile-use'
+import { inspectProfileUseLock, reclaimReusedProfileUseLock } from './profile-use-lock'
 
 export interface ProfileInspection extends ProfileDescriptor {
   status: 'ready' | 'needs-repair' | 'busy' | 'skipped' | 'invalid' | 'error'
@@ -43,6 +44,11 @@ async function busyReason(directory: string, leaseOwned = false): Promise<string
   if (await exists(join(directory, 'lock'))) return 'legacy-runtime-lock-present'
   if (await exists(join(directory, PROFILE_REPAIR_PENDING_FILENAME))) return 'previous-installer-completion-unknown'
   for (const name of leaseOwned ? ['package.json.lock'] : [PROFILE_USE_FILENAME + '.lock', 'package.json.lock']) {
+    if (name === PROFILE_USE_FILENAME + '.lock') {
+      const state = await inspectProfileUseLock(directory)
+      if (state.state === 'active' || state.state === 'unrecognized') return 'profile-in-use: ' + name
+      continue
+    }
     const path = join(directory, name)
     if (!await exists(path)) continue
     const text = await readFile(path, 'utf8')
@@ -62,6 +68,7 @@ async function exclusively<T>(options: ProfileMaintenanceOptions, name: string, 
   if (options.activeProfiles?.includes(name)) throw new Error('Profile is active: ' + name)
   const reason = await busyReason(profile.directory)
   if (reason !== undefined) throw new Error(reason)
+  await reclaimReusedProfileUseLock(profile.directory)
   return withFileLock(join(profile.directory, PROFILE_USE_FILENAME), async () => {
     const fresh = await selectedNormal(options, name)
     const busy = await busyReason(fresh.directory, true)
@@ -83,6 +90,7 @@ export async function prepareProfileWithLease<T>(options: ProfileMaintenanceOpti
   await mkdir(directory, { recursive: true })
   const owned = await lstat(directory)
   if (!owned.isDirectory() || owned.isSymbolicLink()) throw new Error('Profile preparation target is not owned')
+  await reclaimReusedProfileUseLock(directory)
   return withFileLock(join(directory, PROFILE_USE_FILENAME), async () => {
     const fresh = await lstat(directory)
     if (!fresh.isDirectory() || fresh.isSymbolicLink()) throw new Error('Profile preparation target is not owned')

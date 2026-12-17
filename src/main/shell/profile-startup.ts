@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cleanProfiles, prepareProfileWithLease } from '../profile/profile-maintenance'
+import { reclaimReusedProfileUseLock } from '../profile/profile-use-lock'
 import { prepareGenerationsForLaunch } from '../profile/generation-launch'
 import { alignRecordedPnpm, ensureStoreDirPinned } from '../profile/profile-store'
+import { SAFE_MODE_PROFILE } from '../../shared/safe-mode-profile'
 
 /** The pnpm the Host receives as its package manager, if this build ships one. */
 async function bundledPnpmVersion(runtimeDir: string): Promise<string | undefined> {
@@ -23,7 +25,10 @@ export interface DesktopProfileStartupOptions {
 
 /** Shared cold-start/retry/restart preparation, called with Host stopped. */
 export async function prepareDesktopProfileForHost(options: DesktopProfileStartupOptions): Promise<void> {
-  if (options.safeMode) return
+  if (options.safeMode) {
+    await reclaimReusedProfileUseLock(join(options.dshHome, 'profiles', SAFE_MODE_PROFILE))
+    return
+  }
 await cleanProfiles({
     dshHome: options.dshHome,
     bundledNodeModulesPath: join(options.runtimeDir, 'node_modules'),

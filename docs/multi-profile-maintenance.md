@@ -17,7 +17,7 @@ Profile 发现以当前应用传入的 DSH_HOME/profiles 为边界，只枚举�
 
 ## 互斥、失败与中断
 
-Host 从首次读取 Profile 前持有 .desktop-profile-use.lock，清理、初始化、generation 投影和增量维修使用同一个上游原子文件锁。存活 PID、不可识别的锁内容、旧 lock 或包管理器写锁会阻止修改；不能仅按年龄删除。新 Host 竞争维修中的 lease 时不会开始读取 Profile。直接运行不遵守这些协议的旧版/第三方运行时或裸 pnpm 不受这层协议完全约束，因此维护前仍应关闭它们。
+Host 从首次读取 Profile 前持有 .desktop-profile-use.lock，清理、初始化、generation 投影和增量维修使用同一个上游原子文件锁。存活 PID、不可识别的锁内容、旧 lock 或包管理器写锁会阻止修改；不能仅按年龄删除。Host 异常退出后系统可能把该 PID 复用于其它程序（例如 Windows 的 svchost.exe）；此时会核对 PID 对应的进程映像，确认不属于本应用后按上游 claim 协议原子接管陈旧锁，不删除无法确认所有权的锁。新 Host 竞争维修中的 lease 时不会开始读取 Profile。直接运行不遵守这些协议的旧版/第三方运行时或裸 pnpm 不受这层协议完全约束，因此维护前仍应关闭它们。
 
 增量安装在调用安装器之前写 .desktop-profile-repair-pending.json。确认已结束的失败保留原树和 pnpm 已完成的变更，返回错误，不进行破坏性回滚；其他 Profile 可继续。超时、信号退出或调用抛错而无法证明结束时保留标记并停止剩余批次。Host 和后续维修都拒绝使用该 Profile，以免与残留安装进程竞争。
 

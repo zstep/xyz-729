@@ -1,4 +1,6 @@
-import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,6 +45,28 @@ describe('Profile maintenance', () => {
   const directory = (name: string) => join(profiles, name)
   const installed = (name: string, pkg = CORE) => join(directory(name), 'node_modules', pkg)
   const options = () => ({ dshHome, bundledNodeModulesPath, note })
+
+  async function unrelatedProcess(): Promise<ChildProcess> {
+    const child = process.platform === 'win32'
+      ? spawn('ping.exe', ['-n', '30', '127.0.0.1'], { stdio: 'ignore', windowsHide: true })
+      : spawn('sleep', ['30'], { stdio: 'ignore' })
+    const exited = once(child, 'exit')
+    try {
+      await once(child, 'spawn')
+    } catch (error) {
+      child.kill()
+      await exited.catch(() => {})
+      throw error
+    }
+    return child
+  }
+
+  async function stopProcess(child: ChildProcess): Promise<void> {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    const exited = once(child, 'exit')
+    child.kill('SIGKILL')
+    await exited
+  }
 
   async function profile(name: string, missing = false): Promise<void> {
     await manifest(directory(name), {
@@ -166,6 +190,42 @@ describe('Profile maintenance', () => {
     expect(await Promise.all(protectedNames.map(name => snapshot(directory(name))))).toEqual(protectedBefore)
     expect(await snapshot(join(dshHome, 'store'))).toEqual(storeBefore)
     expect((await lstat(directory('linked'))).isSymbolicLink()).toBe(true)
+  })
+
+  it('reclaims a stale Profile lease whose PID was reused by another executable', async () => {
+    await profile('desktop')
+    const child = await unrelatedProcess()
+    try {
+      const lock = join(directory('desktop'), PROFILE_USE_FILENAME + '.lock')
+      await writeFile(lock, String(child.pid) + '\n')
+      const report = await inspectProfiles(options())
+      expect(report.find(item => item.name === 'desktop')?.status).toBe('needs-repair')
+      expect(await readFile(lock, 'utf8')).toBe(String(child.pid) + '\n')
+      const prepare = vi.fn(async () => {
+        expect(await readFile(lock, 'utf8')).toBe(String(process.pid) + '\n')
+        return 'prepared:desktop'
+      })
+      expect(await prepareProfileWithLease(options(), 'desktop', prepare)).toBe('prepared:desktop')
+      expect(prepare).toHaveBeenCalledTimes(1)
+      await expect(lstat(lock)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await stopProcess(child)
+    }
+  })
+
+  it('reclaims a stale lease predating the current process after its PID was reused', async () => {
+    await profile('desktop')
+    const lock = join(directory('desktop'), PROFILE_USE_FILENAME + '.lock')
+    await writeFile(lock, String(process.pid) + '\n')
+    const old = new Date(Date.now() - 60_000)
+    await utimes(lock, old, old)
+    const prepare = vi.fn(async () => {
+      expect(await readFile(lock, 'utf8')).toBe(String(process.pid) + '\n')
+      return 'prepared:desktop'
+    })
+    expect(await prepareProfileWithLease(options(), 'desktop', prepare)).toBe('prepared:desktop')
+    expect(prepare).toHaveBeenCalledTimes(1)
+    await expect(lstat(lock)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('skips a live Host lease and active profiles while cleaning other profiles', async () => {
