@@ -64,8 +64,7 @@ describe('explicit Desktop product plugin selection', () => {
         id: 'dsh-desktop-workbenches',
         name: 'dsh-desktop-workbenches',
         config: {
-          root: { __jsExpr: "dshHomePath('desktop-workbenches')" },
-          catalogUrl: 'https://market.dshdesktop.com/index.json'
+          root: { __jsExpr: "dshHomePath('desktop-workbenches')" }
         }
       })
       expect(rows.find(row => row.id === 'dsh-ppt-composer')).toEqual({

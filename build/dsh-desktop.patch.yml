@@ -42,7 +42,6 @@
       name: dsh-desktop-workbenches
       config:
         root: !!js dshHomePath('desktop-workbenches')
-        catalogUrl: https://market.dshdesktop.com/index.json
 
     - id: dsh-desktop-onboarding
       name: dsh-desktop-onboarding

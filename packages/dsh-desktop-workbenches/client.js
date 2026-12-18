@@ -160,7 +160,8 @@ Start by asking for the first piece of information still missing.`,
       '不能改变已有会话的工作台归属。': 'This session is already linked to a different workbench.', '会话不属于当前工作台。': 'This session does not belong to the current workbench.', '创建会话需要业务项目文件夹。': 'A project folder is required to create a session.',
       '卸载原生插件失败。': 'Could not uninstall the plugin.', '卸载原生插件未生效。': 'Plugin uninstallation did not take effect.', '原生插件卸载服务不可用。': 'The plugin uninstaller is unavailable.', '原生插件卸载服务不可用，请重启后重试。': 'The plugin uninstaller is unavailable. Restart and retry.', '另一个工作台正在安装，请稍候。': 'Another workbench is installing. Please wait.',
       '工作区当前不可用。': 'This workspace is unavailable.', '工作台功能已关闭。': 'Workbenches are turned off.', '工作台安装状态尚未确认，不能移除残留记录。': 'Installation status is not yet confirmed. The stale record cannot be removed.', '工作台已在其他窗口更新，请重新加载后再操作。': 'This workbench changed in another window. Reload and try again.', '工作台已移除或不可用。': 'This workbench was removed or is unavailable.', '工作台当前不可用。': 'This workbench is unavailable.', '工作台插件已关闭，请先开启。': 'The workbench plugin is off. Turn it on first.', '工作台插件已安装，但启动后未注册。请重新加载或重试安装。': 'The workbench plugin is installed but did not register on startup. Reload or retry installation.', '工作台插件当前不可用。': 'The workbench plugin is unavailable.', '工作台更改尚未保存，请先重新加载。': 'Workbench changes were not saved. Reload first.',
-      '市场安装记录无效。': 'The market installation record is invalid.', '当前安装方式不支持应用内卸载。请使用原安装方式移除，并重启 Harness。': 'This installation cannot be uninstalled in the app. Remove it using the original installation method, then restart Harness.', '插件状态切换失败。': 'Could not change plugin state.', '无法切换插件状态。': 'Could not change plugin state.', '无法定位此插件的安装来源。请使用原安装方式移除，并重启 Harness。': 'The plugin installation source cannot be located. Remove it using the original method, then restart Harness.', '无法确定此工作台的原生插件状态。': 'Could not determine this workbench plugin status.', '暂时无法读取插件状态，请重启后重试。': 'Could not read plugin status. Restart and retry.', '未找到可卸载的原生插件，请检查安装来源。': 'No uninstallable plugin was found. Check its installation source.', '本机工作台版本高于市场版本，已取消安装以避免降级。': 'The installed workbench is newer than the market version. Installation was cancelled to avoid a downgrade.', '此会话已属于另一个工作台，不能重新绑定。': 'This session already belongs to another workbench and cannot be relinked.', '此工作区已从当前工作台移除。请重新添加该文件夹。': 'This workspace was removed from the current workbench. Add its folder again.', '此工作台的原生插件当前不可卸载。': 'This workbench plugin cannot be uninstalled.', '此插件由宿主管理，不能在工作台市场内卸载。': 'This plugin is managed by the host and cannot be uninstalled from the Workbench Market.', '请先打开可用的工作台。': 'Open an available workbench first.', '请先打开工作台。': 'Open a workbench first.', '请先添加可用的工作台。': 'Add an available workbench first.', '这个工作台已不在工作台市场中。': 'This workbench is no longer in the market.'
+      '市场安装记录无效。': 'The market installation record is invalid.', '当前安装方式不支持应用内卸载。请使用原安装方式移除，并重启 Harness。': 'This installation cannot be uninstalled in the app. Remove it using the original installation method, then restart Harness.', '插件状态切换失败。': 'Could not change plugin state.', '无法切换插件状态。': 'Could not change plugin state.', '无法定位此插件的安装来源。请使用原安装方式移除，并重启 Harness。': 'The plugin installation source cannot be located. Remove it using the original method, then restart Harness.', '无法确定此工作台的原生插件状态。': 'Could not determine this workbench plugin status.', '暂时无法读取插件状态，请重启后重试。': 'Could not read plugin status. Restart and retry.', '未找到可卸载的原生插件，请检查安装来源。': 'No uninstallable plugin was found. Check its installation source.', '本机工作台版本高于市场版本，已取消安装以避免降级。': 'The installed workbench is newer than the market version. Installation was cancelled to avoid a downgrade.', '此会话已属于另一个工作台，不能重新绑定。': 'This session already belongs to another workbench and cannot be relinked.', '此工作区已从当前工作台移除。请重新添加该文件夹。': 'This workspace was removed from the current workbench. Add its folder again.', '此工作台的原生插件当前不可卸载。': 'This workbench plugin cannot be uninstalled.', '此插件由宿主管理，不能在工作台市场内卸载。': 'This plugin is managed by the host and cannot be uninstalled from the Workbench Market.', '请先打开可用的工作台。': 'Open an available workbench first.', '请先打开工作台。': 'Open a workbench first.', '请先添加可用的工作台。': 'Add an available workbench first.', '这个工作台已不在工作台市场中。': 'This workbench is no longer in the market.',
+      '团队': 'Team', '团队市场': 'Team Market', '分享': 'Share', '分享到团队市场': 'Share to Team Market', '发布后同事可以在工作台市场看到并安装这个工作台；再次分享会更新同名工作台的版本。': 'After sharing, colleagues can see and install this workbench in the Workbench Market. Sharing again updates the same workbench entry.', '工作台名称': 'Workbench name', '中文简介': 'Chinese description', '英文简介（可选）': 'English description (optional)', '分类': 'Category', '授权': 'License', '可见范围': 'Visibility', '全部同事': 'All colleagues', '指定群组': 'Specific groups', '仅自己可见': 'Only me', '正在读取群组…': 'Loading groups…', '还没有加入任何群组，请选择“全部同事”或“仅自己可见”。': 'You are not in any group yet. Choose “All colleagues” or “Only me”.', '正在分享…': 'Sharing…', '确认分享': 'Share', '已分享到团队市场': 'Shared to the Team Market'
     }
     const localeActive = () => hostLocale?.getSnapshot?.().active || 'zh'
     // The Desktop bundles ship zh/en copy only. Harness 0.2.2 added locales
@@ -195,6 +196,8 @@ Start by asking for the first piece of information still missing.`,
     const MIGRATE_API = '/api/desktop-workbenches/state/migrate'
     const CATALOG_API = '/api/desktop-workbenches/catalog'
     const MARKET_INSTALLS_API = '/api/desktop-workbenches/market-installs'
+    const PUBLISH_API = '/api/desktop-workbenches/publish'
+    const PUBLISH_AUDIENCE_API = '/api/desktop-workbenches/publish/audience'
     const NATIVE_STATUS = { idle: 'idle', ready: 'ready', unavailable: 'unavailable' }
     const parseVersion = (value) => {
       if (typeof value !== 'string') return null
@@ -755,9 +758,12 @@ Start by asking for the first piece of information still missing.`,
             categoryNames: item.categoryNames,
             description: item.description.zh,
             descriptionEn: item.description.en,
-            author: item.owner,
-            repository: item.url,
-            screenshots: item.screenshots.map(image => image.url),
+            source: item.source === 'pengbao' ? 'pengbao' : item.source,
+            author: item.source === 'pengbao' ? (item.author || item.owner) : item.owner,
+            repository: item.source === 'pengbao' ? '' : item.url,
+            screenshots: Array.isArray(item.screenshots) ? item.screenshots.map(image => image.url) : [],
+            visibility: item.visibility,
+            mine: item.mine === true,
             listed: true,
             local: false,
             installed: !!provider && !this.marketInstallUnconfirmed(item),
@@ -1310,6 +1316,21 @@ Start by asking for the first piece of information still missing.`,
         const response = await this.request(`${SUBMISSION_STATUS_API}?url=${encodeURIComponent(link)}`, { credentials: 'same-origin', cache: 'no-store' })
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+        return data
+      }
+      async readPublishAudience() {
+        const response = await this.request(PUBLISH_AUDIENCE_API, { credentials: 'same-origin', cache: 'no-store' })
+        const data = await readWorkbenchJson(response)
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+        return data
+      }
+      async publishWorkbench(payload) {
+        const response = await this.request(PUBLISH_API, {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        })
+        const data = await readWorkbenchJson(response)
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+        this.run(this.refreshCatalog())
         return data
       }
       commit(change, migrations) {
@@ -2008,6 +2029,7 @@ Start by asking for the first piece of information still missing.`,
       .dshWbModal{background:var(--dsw-alias-bg-layer-1);border-radius:14px;max-width:880px;width:100%;max-height:85vh;overflow:auto;padding:24px;box-shadow:0 18px 52px rgba(0,0,0,.24);animation:dshWbRise .2s cubic-bezier(.2,.8,.2,1)}
       .dshWbInstallModal{width:min(520px,100%);max-height:100%}.dshWbInstallContent{min-height:0;overflow:auto;overflow-wrap:anywhere}.dshWbInstallModal>.dshWbInstallContent+div{flex-shrink:0}.dshWbDropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;min-height:180px;margin-top:0;padding:24px;border:1px dashed var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer;box-sizing:border-box}.dshWbDropzone strong{max-width:100%;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);font-size:15px}.dshWbDropzone span{font-size:12px}.dshWbDropzone:is(:hover,:focus-visible,[data-dragging=true]){border-color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshWbDropzone:disabled{cursor:default;opacity:.6}.dshWbInstallDiagnostic{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font-size:12px}
       .dshWbModal h2{margin:0}.dshWbModal p{font-size:14px;line-height:22px;margin:12px 0 0}.dshWbConfirm{max-width:430px}.dshWbModal .dshWbMeta{margin-top:14px}.dshWbConfirmIcon{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:var(--dsw-alias-bg-module-platform);margin-bottom:18px}.dshWbConfirm .dshWbActions{justify-content:flex-end;margin-top:24px}.dshWbDanger{color:#b42318}.dshWbDanger:hover:not(:disabled){background:rgba(180,35,24,.08)!important}
+      .dshWbShareModal{max-width:560px}.dshWbShareForm{display:flex;flex-direction:column;gap:12px;margin-top:16px}.dshWbShareForm label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:13px;color:var(--dsw-alias-label-secondary)}.dshWbShareForm input[type=text],.dshWbShareForm textarea,.dshWbShareForm select{width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:6px 8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit}.dshWbShareForm textarea{resize:vertical}.dshWbShareRow{display:grid;grid-template-columns:1fr 1fr;gap:12px}.dshWbShareGroups{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto;padding:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-module-platform)}.dshWbShareGroups p{margin:0;font-size:12px}.dshWbShareForm .dshWbShareGroup{flex-direction:row;align-items:center;gap:6px;color:var(--dsw-alias-label-primary);cursor:pointer}.dshWbShareError{margin:0!important;color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px}.dshWbShareModal .dshWbActions{justify-content:flex-end;margin-top:20px}
       @keyframes dshWbFade{from{opacity:0}to{opacity:1}}@keyframes dshWbRise{from{opacity:.75;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
       .dshWbDisabledHint{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:48px 24px;text-align:center;color:var(--dsw-alias-label-secondary);gap:8px}
       .dshWbFrame{height:100%;min-height:0;display:flex;flex-direction:column;position:relative}
@@ -2397,9 +2419,10 @@ Start by asking for the first piece of information still missing.`,
     const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
     // The listing owner is a GitHub login, so its avatar comes from GitHub.
     function AuthorItem({ entry, showVersion = true }) {
-      const login = typeof entry.owner === 'string' && GITHUB_LOGIN.test(entry.owner) ? entry.owner : ''
+      const internal = entry.source === 'pengbao'
+      const login = !internal && typeof entry.owner === 'string' && GITHUB_LOGIN.test(entry.owner) ? entry.owner : ''
       const [failed, setFailed] = React.useState(false)
-      const name = login || entry.author || tr('暂无')
+      const name = internal ? (entry.author || entry.owner || tr('暂无')) : login || entry.author || tr('暂无')
       const avatar = login ? `https://github.com/${login}.png?size=40` : typeof entry.avatar === 'string' && /^https:\/\//.test(entry.avatar) ? entry.avatar : ''
       return h('span', { className: 'dshWbMetaItem dshWbAuthor', title: both(`作者：${name}`, `Author: ${name}`) },
         avatar && !failed
@@ -2413,7 +2436,7 @@ Start by asking for the first piece of information still missing.`,
       return h('div', { className: 'dshWbMeta', 'aria-label': tr('工作台信息') }, h(AuthorItem, { entry, showVersion }), h(EntryMetrics, { entry }))
     }
     function EntryMetrics({ entry }) {
-      if (entry.listed !== true) return null
+      if (entry.listed !== true || entry.source === 'pengbao') return null
       const downloads = metricValue(entry.metrics?.npmDownloads30d?.value, entry.metrics?.githubReleaseDownloads?.value, entry.installations, entry.installCount)
       const stars = metricValue(entry.metrics?.githubStars?.value, entry.githubStars)
       return h('span', { className: 'dshWbMetrics', 'aria-label': tr('工作台信息') },
@@ -2519,6 +2542,80 @@ Start by asking for the first piece of information still missing.`,
       return h(Modal, { open: true, title: t('instructions'), closeLabel: t('close'), backdropBlur: false,
         onClose: () => { service.instructionPreview = null; service.publish() } },
       h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: '55vh', overflowY: 'auto', margin: 0 } }, service.instructionPreview))
+    }
+    function ShareWorkbenchModal({ service, entry, categories, onClose, onShared }) {
+      const dialogRef = React.useRef(null)
+      const [audience, setAudience] = React.useState(null)
+      const [loading, setLoading] = React.useState(true)
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const [title, setTitle] = React.useState(entry.title || '')
+      const [descriptionZh, setDescriptionZh] = React.useState(entry.description || '')
+      const [descriptionEn, setDescriptionEn] = React.useState(entry.descriptionEn || '')
+      const defaultCategory = categories.some(item => item.id === entry.categoryId) ? entry.categoryId : (categories.find(item => item.id === 'general')?.id || categories[0]?.id || 'other')
+      const [category, setCategory] = React.useState(defaultCategory)
+      const [license, setLicense] = React.useState('Internal')
+      const [visibility, setVisibility] = React.useState('everyone')
+      const [groupIds, setGroupIds] = React.useState([])
+      const dismiss = () => { if (!busy) onClose() }
+      useDialogFocus(true, dismiss, dialogRef)
+      React.useEffect(() => {
+        let alive = true
+        service.readPublishAudience()
+          .then((data) => { if (alive) setAudience(data) })
+          .catch((failure) => { if (alive) setError(failure instanceof Error ? failure.message : String(failure)) })
+          .finally(() => { if (alive) setLoading(false) })
+        return () => { alive = false }
+      }, [service])
+      const groups = Array.isArray(audience?.groups) ? audience.groups : []
+      const toggleGroup = (id) => setGroupIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+      const pluginName = service.pluginFor(entry)
+      const canSubmit = !busy && !loading && !!pluginName && title.trim() !== '' && descriptionZh.trim() !== ''
+        && (visibility !== 'groups' || groupIds.length > 0)
+      const submit = async () => {
+        if (!canSubmit) return
+        setBusy(true)
+        setError('')
+        try {
+          await service.publishWorkbench({
+            pluginName, title: title.trim(), descriptionZh: descriptionZh.trim(), descriptionEn: descriptionEn.trim(),
+            category, license: license.trim() || 'Internal', visibility, groupIds: visibility === 'groups' ? groupIds : []
+          })
+          onShared()
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setBusy(false)
+        }
+      }
+      return require('react-dom').createPortal(
+        h('div', { className: 'dshWbModalBackdrop', 'data-window-drag-exclude': true, onClick: dismiss },
+          h('div', { ref: dialogRef, className: 'dshWbModal dshWbShareModal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-wb-share-title', tabIndex: -1, onClick: (event) => event.stopPropagation() },
+            h('h2', { id: 'dsh-wb-share-title', style: { fontSize: 18, lineHeight: '26px' } }, tr('分享到团队市场')),
+            h('p', { className: 'dshWbMuted' }, tr('发布后同事可以在工作台市场看到并安装这个工作台；再次分享会更新同名工作台的版本。')),
+            h('div', { className: 'dshWbShareForm' },
+              h('label', null, h('span', null, tr('工作台名称')), h('input', { type: 'text', maxLength: 80, value: title, disabled: busy, onChange: (event) => setTitle(event.target.value), 'aria-label': tr('工作台名称') })),
+              h('label', null, h('span', null, tr('中文简介')), h('textarea', { rows: 3, maxLength: 2000, value: descriptionZh, disabled: busy, onChange: (event) => setDescriptionZh(event.target.value), 'aria-label': tr('中文简介') })),
+              h('label', null, h('span', null, tr('英文简介（可选）')), h('textarea', { rows: 2, maxLength: 2000, value: descriptionEn, disabled: busy, onChange: (event) => setDescriptionEn(event.target.value), 'aria-label': tr('英文简介（可选）') })),
+              h('div', { className: 'dshWbShareRow' },
+                h('label', null, h('span', null, tr('分类')), h('select', { value: category, disabled: busy, onChange: (event) => setCategory(event.target.value), 'aria-label': tr('分类') },
+                  ...categories.map(item => h('option', { key: item.id, value: item.id }, isEnglish() ? item.names?.en || item.name : item.name)))),
+                h('label', null, h('span', null, tr('授权')), h('input', { type: 'text', maxLength: 64, value: license, disabled: busy, onChange: (event) => setLicense(event.target.value), 'aria-label': tr('授权') }))),
+              h('label', null, h('span', null, tr('可见范围')), h('select', { value: visibility, disabled: busy, onChange: (event) => { setVisibility(event.target.value); if (event.target.value !== 'groups') setGroupIds([]) }, 'aria-label': tr('可见范围') },
+                h('option', { value: 'everyone' }, tr('全部同事')),
+                h('option', { value: 'groups' }, tr('指定群组')),
+                h('option', { value: 'private' }, tr('仅自己可见')))),
+              visibility === 'groups' && h('div', { className: 'dshWbShareGroups', role: 'group', 'aria-label': tr('指定群组') },
+                loading && h('p', { className: 'dshWbMuted' }, tr('正在读取群组…')),
+                !loading && groups.length === 0 && h('p', { className: 'dshWbMuted' }, tr('还没有加入任何群组，请选择“全部同事”或“仅自己可见”。')),
+                ...groups.map(group => h('label', { key: group.id, className: 'dshWbShareGroup' },
+                  h('input', { type: 'checkbox', checked: groupIds.includes(group.id), disabled: busy, onChange: () => toggleGroup(group.id) }),
+                  h('span', null, group.name)))),
+              error && h('p', { className: 'dshWbShareError', role: 'alert' }, error)),
+            h('div', { className: 'dshWbActions' },
+              h('button', { type: 'button', className: 'dshWbBtn', disabled: busy, onClick: dismiss }, tr('取消')),
+              h('button', { type: 'button', className: 'dshWbBtn dshWbPrimary', disabled: !canSubmit, 'aria-busy': busy, onClick: () => void submit() }, busy ? tr('正在分享…') : tr('确认分享')))))
+        , document.body)
     }
     function DetailModal({ entry, onClose }) {
       const dialogRef = React.useRef(null)
@@ -2805,6 +2902,8 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
       const [submitCategory, setSubmitCategory] = React.useState('')
       const [categoryIdea, setCategoryIdea] = React.useState('')
       const [replacing, setReplacing] = React.useState(null)
+      const [sharing, setSharing] = React.useState(null)
+      const [shareToast, setShareToast] = React.useState(null)
       const PAGE_SIZE = 24
       const [visibleCount, setVisibleCount] = React.useState(PAGE_SIZE)
       if (typeof React.useEffect === 'function') {
@@ -2914,7 +3013,7 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
             return h('article', { key: catalogId, className: 'dshWbCard' },
               h('div', { className: 'dshWbMedia' }, h('button', { type: 'button', className: 'dshWbMediaOpen', 'aria-describedby': `dsh-wb-preview-tooltip-${catalogId}`, 'aria-label': both(`查看${entry.title}详情`, `View ${entry.title} details`), onClick: () => setDetail(catalogId) }, h(Preview, { entry }), h('span', { className: 'dshWbMediaZoom', 'aria-hidden': true }, h(MarketIcon, { name: 'zoom', size: 18 }))), h('span', { id: `dsh-wb-preview-tooltip-${catalogId}`, className: 'dshWbControlTooltip', role: 'tooltip' }, tr('查看详情'))),
               h('div', { className: 'dshWbCardBody' },
-                h('div', { className: 'dshWbCardTitle' }, h('h2', null, h(EntryTitle, { entry })), tab === 'mine' && service.isLocalEntry(entry) && h('span', { className: 'dshWbCategory' }, tr('本地')), tab === 'mine' && h('span', { className: 'dshWbControlHint dshWbSwitchHint' }, h('button', { type: 'button', className: 'dshWbRunSwitch', role: 'switch', 'aria-checked': activation === 'on', 'aria-label': both(`${entry.title}运行状态`, `${entry.title} running state`), 'aria-describedby': `dsh-wb-switch-tooltip-${catalogId}`, disabled: disabled || !!togglingPlugin || !hasNativeControl || activation === 'unknown', onClick: () => service.run(service.setPluginEnabled(pluginName, activation !== 'on')) }), h('span', { id: `dsh-wb-switch-tooltip-${catalogId}`, className: 'dshWbControlTooltip', role: 'tooltip' }, activation === 'unknown' ? tr('原生插件状态暂不可用') : activation === 'on' ? tr('停用') : tr('启用')))),
+                h('div', { className: 'dshWbCardTitle' }, h('h2', null, h(EntryTitle, { entry })), entry.source === 'pengbao' && h('span', { className: 'dshWbCategory' }, tr('团队')), tab === 'mine' && service.isLocalEntry(entry) && h('span', { className: 'dshWbCategory' }, tr('本地')), tab === 'mine' && h('span', { className: 'dshWbControlHint dshWbSwitchHint' }, h('button', { type: 'button', className: 'dshWbRunSwitch', role: 'switch', 'aria-checked': activation === 'on', 'aria-label': both(`${entry.title}运行状态`, `${entry.title} running state`), 'aria-describedby': `dsh-wb-switch-tooltip-${catalogId}`, disabled: disabled || !!togglingPlugin || !hasNativeControl || activation === 'unknown', onClick: () => service.run(service.setPluginEnabled(pluginName, activation !== 'on')) }), h('span', { id: `dsh-wb-switch-tooltip-${catalogId}`, className: 'dshWbControlTooltip', role: 'tooltip' }, activation === 'unknown' ? tr('原生插件状态暂不可用') : activation === 'on' ? tr('停用') : tr('启用')))),
                 h('div', { className: 'dshWbAuthorRow' }, h(AuthorItem, { entry, showVersion: false }), versionText && h('span', { className: 'dshWbCardVersion' }, versionText)),
                 h('div', { className: 'dshWbDescriptionHint' }, h('p', { className: 'dshWbMuted dshWbCardDescription' }, entry.description || tr('这个工作台暂时还没有填写介绍。'))),
                 h('div', { className: 'dshWbActions' },
@@ -2935,7 +3034,9 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
                       !entry.unavailable && h('button', { type: 'button', className: 'dshWbRetry', title: installing === catalogId ? both(`正在重试安装${entry.title}`, `Retrying installation of ${entry.title}`) : entry.listed && entry.distribution ? tr('重试安装') : tr('重新加载'), 'aria-label': installing === catalogId ? both(`正在重试安装${entry.title}`, `Retrying installation of ${entry.title}`) : both(`${entry.listed && entry.distribution ? tr('重试安装') : tr('重新加载')}${entry.title}`, `${entry.listed && entry.distribution ? tr('重试安装') : tr('重新加载')} ${entry.title}`), 'aria-busy': installing === catalogId, disabled: disabled || !!installing, onClick: () => entry.listed && entry.distribution ? installMarket(entry) : service.run(service.load()) }, h(MarketIcon, { name: 'refresh', size: 17 })),
                       entry.failureKind === 'install' && !added.includes(entry.id) && !service.installs[catalogId] && (!bundle || bundle.installed === false) && h('button', { type: 'button', className: 'dshWbRetry', title: tr('清除失败提示'), 'aria-label': tr('清除失败提示'), onClick: () => service.clearInstallFailure(catalogId) }, h('span', { 'aria-hidden': true }, '×')))
                     : tab === 'mine'
-                    ? h('button', { type: 'button', className: !entry.listed ? 'dshWbUninstall dshWbLocalUninstall' : 'dshWbUninstall', title: canUninstall ? both(`${removalLabel}${entry.title}`, `${removalLabel} ${entry.title}`) : tr(localRemoval?.reason) || tr('原生插件状态未知或不可卸载'), 'aria-label': both(`${removalLabel}${entry.title}`, `${removalLabel} ${entry.title}`), 'aria-describedby': !canUninstall ? `dsh-wb-uninstall-reason-${catalogId}` : undefined, disabled: disabled || !!removingPlugin || !canUninstall, onClick: () => setRemoving(entry.id) }, removalLabel)
+                    ? h(React.Fragment, null,
+                      pluginName && !entry.unavailable && h('button', { type: 'button', className: 'dshWbBtn dshWbShare', disabled: disabled, title: both(`分享${entry.title}到团队市场`, `Share ${entry.title} to the team market`), 'aria-label': both(`分享${entry.title}到团队市场`, `Share ${entry.title} to the team market`), onClick: () => setSharing(entry) }, tr('分享')),
+                      h('button', { type: 'button', className: !entry.listed ? 'dshWbUninstall dshWbLocalUninstall' : 'dshWbUninstall', title: canUninstall ? both(`${removalLabel}${entry.title}`, `${removalLabel} ${entry.title}`) : tr(localRemoval?.reason) || tr('原生插件状态未知或不可卸载'), 'aria-label': both(`${removalLabel}${entry.title}`, `${removalLabel} ${entry.title}`), 'aria-describedby': !canUninstall ? `dsh-wb-uninstall-reason-${catalogId}` : undefined, disabled: disabled || !!removingPlugin || !canUninstall, onClick: () => setRemoving(entry.id) }, removalLabel))
                     : installed
                       ? h('span', { className: 'dshWbInstalled', role: 'status' }, tr('已安装'))
                       : entry.distribution
@@ -3005,7 +3106,9 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
           collectionRenderer ? collectionRenderer({ service, renderDefault, search }) : renderDefault()),
         replacing && h(ConfirmMarketUpdate, { entry: replacing.entry, risk: replacing.risk, disabled: !!installing, onCancel: () => setReplacing(null), onConfirm: () => { service.run(service.installFromMarket(replacing.entry.catalogId || replacing.entry.id, { confirmedReplacement: true })); setReplacing(null) } }),
         detail != null && h(DetailModal, { entry: selected, onClose: () => setDetail(null) }),
-        removing != null && h(ConfirmRemoveModal, { entry: removingEntry, disabled: disabled || !!installing || !!removingPlugin, onCancel: () => setRemoving(null), uninstall: !removingStale && !removingEntry?.unavailable && !!service.marketInstallFor(removing), nativeUninstall: !removingStale && !removingEntry?.unavailable && !service.marketInstallFor(removing), recordOnly: !!removingStale || !!removingEntry?.unavailable, onConfirm: () => service.run((removingEntry?.unavailable ? service.clearUnavailableRecord(removing) : removingStale ? service.removeStaleWorkbenchRecord(removing) : service.removeWorkbench(removing)).then(() => setRemoving(null))) }))
+        removing != null && h(ConfirmRemoveModal, { entry: removingEntry, disabled: disabled || !!installing || !!removingPlugin, onCancel: () => setRemoving(null), uninstall: !removingStale && !removingEntry?.unavailable && !!service.marketInstallFor(removing), nativeUninstall: !removingStale && !removingEntry?.unavailable && !service.marketInstallFor(removing), recordOnly: !!removingStale || !!removingEntry?.unavailable, onConfirm: () => service.run((removingEntry?.unavailable ? service.clearUnavailableRecord(removing) : removingStale ? service.removeStaleWorkbenchRecord(removing) : service.removeWorkbench(removing)).then(() => setRemoving(null))) }),
+        sharing != null && h(ShareWorkbenchModal, { service, entry: sharing, categories: marketCategories, onClose: () => setSharing(null), onShared: () => { setSharing(null); setShareToast({ id: `${Date.now()}-share`, text: tr('已分享到团队市场'), tone: 'success' }) } }),
+        shareToast && h(Toast, { key: shareToast.id, text: shareToast.text, tone: shareToast.tone, holdMs: 3000, onDone: () => setShareToast((current) => current?.id === shareToast.id ? null : current) }))
     }
     function Notebook({ service, entry }) {
       const { state, drafts, pending, error } = useWorkbench(service)

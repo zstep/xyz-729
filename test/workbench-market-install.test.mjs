@@ -79,6 +79,42 @@ describe('workbench market install targets', () => {
     expect(target).toMatchObject({ pluginSpec: `github:o/r#${commit}`, expectedPluginName: 'project-helper', expectedVersion: '0.3.0' })
   })
 
+  it('installs a Pengbao package downloaded through the loopback market gateway', async () => {
+    const bytes = packed({ name: 'project-helper', version: '2.0.0' })
+    const fetchImpl = vi.fn(async () => new Response(bytes))
+    const temporaryRoot = await tempRoot()
+    const target = await resolveInstallTarget({
+      id: 'pengbao/project-helper-12345678', version: '2.0.0',
+      distribution: {
+        type: 'pengbao', name: 'project-helper', version: '2.0.0',
+        url: 'download/project-helper-12345678/2.0.0', sha256: sha256(bytes), bytes: bytes.length
+      }
+    }, { fetchImpl, marketBaseUrl: 'http://127.0.0.1:43129/desktop-workbenches/', temporaryRoot })
+    expect(fetchImpl.mock.calls[0][0]).toBe('http://127.0.0.1:43129/desktop-workbenches/download/project-helper-12345678/2.0.0')
+    expect(target).toMatchObject({ expectedPluginName: 'project-helper', expectedVersion: '2.0.0' })
+    const file = target.pluginSpec.slice('file:'.length)
+    expect(await readFile(file)).toEqual(bytes)
+    await target.cleanup()
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it('rejects Pengbao downloads that escape the market origin or fail integrity checks', async () => {
+    const bytes = packed({ name: 'project-helper', version: '2.0.0' })
+    const base = {
+      id: 'pengbao/project-helper-12345678', version: '2.0.0',
+      distribution: {
+        type: 'pengbao', name: 'project-helper', version: '2.0.0',
+        url: 'download/project-helper-12345678/2.0.0', sha256: sha256(bytes), bytes: bytes.length
+      }
+    }
+    const options = { fetchImpl: async () => new Response(bytes), marketBaseUrl: 'http://127.0.0.1:43129/desktop-workbenches/', temporaryRoot: await tempRoot() }
+    await expect(resolveInstallTarget({ ...base, distribution: { ...base.distribution, url: 'https://evil.example/download/x/2.0.0' } }, options)).rejects.toThrow(/download URL/)
+    await expect(resolveInstallTarget({ ...base, distribution: { ...base.distribution, sha256: 'f'.repeat(64) } }, options)).rejects.toThrow(/SHA-256/)
+    await expect(resolveInstallTarget({ ...base, distribution: { ...base.distribution, bytes: bytes.length + 1 } }, options)).rejects.toThrow(/size/)
+    await expect(resolveInstallTarget({ ...base, distribution: { ...base.distribution, name: 'other-helper' } }, options)).rejects.toThrow(/name/)
+    await expect(resolveInstallTarget(base, { fetchImpl: options.fetchImpl })).rejects.toThrow(/not configured/)
+  })
+
   it('reads package.json only from the top-level package directory', () => {
     expect(readPackedManifest(packed({ name: 'a', version: '1.0.0' }, [tarEntry('package/sub/package.json', '{"name":"nested"}')]))).toEqual({ name: 'a', version: '1.0.0' })
     expect(() => readPackedManifest(Buffer.from('not gzip'))).toThrow(MarketInstallError)
@@ -125,7 +161,7 @@ describe('workbench market install routes', () => {
     setBundleEnabled: vi.fn(async () => outcome()), ...patch
   })
   const KEY = 'o/project-helper'
-  async function host(pluginManager, catalog = index, fetchCatalog, generationBackend) {
+  async function host(pluginManager, catalog = index, fetchCatalog, generationBackend, config = {}) {
     const home = await tempRoot()
     vi.stubEnv('DSH_HOME', home)
     const root = join(home, 'desktop-workbenches')
@@ -137,7 +173,7 @@ describe('workbench market install routes', () => {
       if (deps.includes('profileBundlePackageBackend')) {
         if (generationBackend) callback({ profileBundlePackageBackend: generationBackend, effect: fn => fn() })
       } else if (pluginManager && !deps.includes('tools')) callback({ connection, pluginManager, effect: fn => fn() })
-    } }, { root, catalogUrl: 'https://market.example.test/index.json' })
+    } }, { root, catalogUrl: 'https://market.example.test/index.json', ...config })
     const call = async (path, body) => {
       const route = routes.find(value => value.path === path)
       if (!route) return undefined
@@ -155,6 +191,67 @@ describe('workbench market install routes', () => {
     expect(await call('/api/desktop-workbenches/market-install', { id: KEY })).toMatchObject({ status: 409, body: {
       application: 'failed', result, restartRequired: true, actionRequired: 'restart', restartPackages: ['billion-context'], code: 'package-failed'
     } })
+  })
+
+  it('publishes an installed workbench through the authenticated team market', async () => {
+    const baseUrl = 'http://127.0.0.1:43129/desktop-workbenches/'
+    const token = 'market-capability-token-1234567890'
+    const calls = []
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      const authorization = init.headers instanceof Headers ? init.headers.get('authorization') : init.headers?.authorization
+      calls.push({ url: String(url), method: init.method ?? 'GET', headers: { authorization }, body: typeof init.body === 'string' ? init.body : undefined })
+      if (String(url).endsWith('/upload')) return Response.json({ workbench: { id: 'pengbao/project-helper-12345678', version: '1.2.0' } })
+      if (String(url).endsWith('/audience')) return Response.json({ groups: [{ id: 'g1', name: '产品部' }] })
+      if (String(url).endsWith('/catalog')) return Response.json(index)
+      return Response.json({ detail: 'forbidden' }, { status: 403 })
+    })
+    const { call, home } = await host(manager(), index, fetchImpl, undefined, {
+      catalogUrl: `${baseUrl}catalog`, marketBaseUrl: baseUrl, marketToken: token
+    })
+    const profile = join(home, 'profiles', 'web')
+    const directory = join(profile, 'node_modules', 'project-helper')
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(profile, 'package.json'), JSON.stringify({ dependencies: { 'project-helper': 'file:/development/project-helper' } }))
+    await writeFile(join(directory, 'package.json'), JSON.stringify({
+      name: 'project-helper', version: '1.2.0',
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['dsh-desktop-workbenches'] } },
+      exports: { './client': './client.js' }
+    }))
+    await writeFile(join(directory, 'cordis.patch.yml'), '[]\n')
+    await writeFile(join(directory, 'client.js'), 'export const team = true\n')
+    expect((await call('/api/desktop-workbenches/catalog')).status).toBe(200)
+    expect(calls[0]).toMatchObject({
+      url: `${baseUrl}catalog`, method: 'GET',
+      headers: { authorization: `Bearer ${token}` }
+    })
+    const audience = await call('/api/desktop-workbenches/publish/audience')
+    expect(audience).toEqual({ status: 200, body: { groups: [{ id: 'g1', name: '产品部' }] } })
+    const published = await call('/api/desktop-workbenches/publish', {
+      pluginName: 'project-helper', title: '项目助手', descriptionZh: '整理资料。', descriptionEn: 'Organize notes.',
+      category: 'office', license: 'Internal', visibility: 'groups', groupIds: ['g1']
+    })
+    expect(published).toEqual({ status: 200, body: { workbench: { id: 'pengbao/project-helper-12345678', version: '1.2.0' } } })
+    const upload = calls.find(call => call.url.endsWith('/upload'))
+    expect(upload.method).toBe('POST')
+    expect(upload.headers.authorization).toBe(`Bearer ${token}`)
+    const body = JSON.parse(upload.body)
+    expect(body).toMatchObject({ title: '项目助手', visibility: 'groups', groupIds: ['g1'], category: 'office', license: 'Internal' })
+    expect(body.package).toBeTruthy()
+    const bytes = Buffer.from(body.package, 'base64')
+    expect(readPackedManifest(bytes)).toMatchObject({ name: 'project-helper', version: '1.2.0' })
+    expect(JSON.stringify(published.body)).not.toContain(token)
+  })
+
+  it('reports team market authentication and server failures without leaking the capability token', async () => {
+    const token = 'market-capability-token-1234567890'
+    const tokenFetch = vi.fn(async () => Response.json({ detail: 'Not authenticated' }, { status: 401 }))
+    const { call } = await host(manager(), index, tokenFetch, undefined, {
+      catalogUrl: 'http://127.0.0.1:43129/desktop-workbenches/catalog',
+      marketBaseUrl: 'http://127.0.0.1:43129/desktop-workbenches/',
+      marketToken: token
+    })
+    expect(await call('/api/desktop-workbenches/publish/audience')).toEqual({ status: 401, body: { error: '请重新登录鹏宝账号后再试。' } })
+    expect(JSON.stringify(await call('/api/desktop-workbenches/publish/audience'))).not.toContain(token)
   })
 
   it('stays browse-only when Desktop has no package service', async () => {

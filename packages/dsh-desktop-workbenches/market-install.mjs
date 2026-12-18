@@ -64,7 +64,10 @@ function networkDiagnostic(error) {
 async function download(url, { fetchImpl, maxBytes, what }) {
   let address
   try { address = new URL(url) } catch { throw new MarketInstallError(`The download URL for ${what} is invalid.`, 502, 'invalid_download_url') }
-  if (address.protocol !== 'https:' || address.username || address.password || address.port) {
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname)
+  const loopbackHttp = address.protocol === 'http:' && loopback
+  if ((address.protocol !== 'https:' && !loopbackHttp) || address.username || address.password
+    || (address.port && !loopbackHttp)) {
     throw new MarketInstallError(`The download URL for ${what} must use HTTPS without credentials or a custom port.`, 502, 'unsafe_download_url')
   }
   const transport = fetchImpl ?? selectMarketFetch()
@@ -175,7 +178,7 @@ function checkManifest(manifest, entry) {
  * Resolves the single install target for an index entry. The returned
  * `cleanup` removes any temporary download and must run after installing.
  */
-export async function resolveInstallTarget(entry, { fetchImpl, temporaryRoot = tmpdir() } = {}) {
+export async function resolveInstallTarget(entry, { fetchImpl, marketBaseUrl, temporaryRoot = tmpdir() } = {}) {
   const distribution = entry.distribution
   if (distribution.type === 'npm') {
     return {
@@ -214,6 +217,39 @@ export async function resolveInstallTarget(entry, { fetchImpl, temporaryRoot = t
       expectedPluginName: checkManifest(manifest, entry),
       expectedVersion: distribution.version,
       cleanup: async () => {}
+    }
+  }
+  if (distribution.type === 'pengbao') {
+    if (typeof marketBaseUrl !== 'string' || marketBaseUrl === '') fail('The Pengbao workbench market is not configured.', 503)
+    let base
+    try { base = new URL(marketBaseUrl) } catch { fail('The Pengbao workbench market URL is invalid.', 502) }
+    if ((base.protocol !== 'https:' && base.protocol !== 'http:') || base.username || base.password) {
+      fail('The Pengbao workbench market URL is invalid.', 502)
+    }
+    let address
+    try { address = new URL(distribution.url, base) } catch { fail('The Pengbao workbench download URL is invalid.', 502) }
+    if (address.origin !== base.origin || !address.pathname.startsWith(base.pathname) || address.username || address.password) {
+      fail('The Pengbao workbench download URL is invalid.', 502)
+    }
+    if (!/^[a-f0-9]{64}$/.test(distribution.sha256) || !Number.isSafeInteger(distribution.bytes)
+      || distribution.bytes <= 0 || distribution.bytes > MAX_PACKAGE_BYTES) {
+      fail('The Pengbao workbench index entry has an invalid package checksum.', 502)
+    }
+    const bytes = await download(address.href, { fetchImpl, maxBytes: MAX_PACKAGE_BYTES, what: 'the workbench package' })
+    if (bytes.length !== distribution.bytes) fail('The downloaded workbench package size does not match the market entry.', 502)
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    if (digest !== distribution.sha256) fail('The downloaded workbench package does not match the SHA-256 listed in the workbench market.', 502)
+    const manifest = readPackedManifest(bytes)
+    const name = checkManifest(manifest, entry)
+    if (name !== distribution.name) fail('The workbench package name does not match the market entry.', 502)
+    const directory = await mkdtemp(join(temporaryRoot, 'dsh-workbench-pengbao-'))
+    const file = join(directory, 'workbench.tgz')
+    await writeFile(file, bytes)
+    return {
+      pluginSpec: `file:${file}`,
+      expectedPluginName: name,
+      expectedVersion: distribution.version,
+      cleanup: () => rm(directory, { recursive: true, force: true })
     }
   }
   fail(`Installing from ${distribution.type} is not supported by this Desktop version.`, 502)

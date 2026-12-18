@@ -2677,7 +2677,9 @@ describe('workbench market screenshot and metadata display', () => {
   })
 
   it('gives market and favorites the same installation-only card footer', () => {
-    expect(fullSource).toContain("tab === 'mine'\n                    ? h('button'")
+    expect(fullSource).toContain("tab === 'mine'\n                    ? h(React.Fragment, null,")
+    expect(fullSource).toContain("h('button', { type: 'button', className: 'dshWbBtn dshWbShare'")
+    expect(fullSource).toContain("h('button', { type: 'button', className: !entry.listed ? 'dshWbUninstall dshWbLocalUninstall' : 'dshWbUninstall'")
     expect(fullSource).toContain("tr('已安装')")
     expect(fullSource).toContain("installing === catalogId ? tr('正在安装…') : tr('安装')")
     expect(fullSource).toContain('.dshWbCard .dshWbActions{margin-top:auto;flex-shrink:0;min-height:36px;gap:8px;padding-top:8px;align-items:center;justify-content:flex-end;flex-wrap:nowrap}')
@@ -4789,4 +4791,36 @@ it('renders product collection labels with unfiltered native counts and restores
   dispose()
   expect(service.getMarketTabs().find(item => item.id === 'mine').renderLabel).toBeUndefined()
   expect(() => service.registerMarketCollection({ id: 'bad-label', label: 'Bad', render: () => null, renderLabel: 'text' })).toThrow('renderLabel')
+})
+
+
+describe('desktop workbench team market', () => {
+  it('maps internal catalog entries without GitHub identity and calls the publish route', async () => {
+    const { service } = await fixture()
+    service.remoteCatalog = [{
+      id: 'pengbao/team-helper-12345678', source: 'pengbao', owner: '张三', author: '张三',
+      repository: 'team-helper-12345678', url: 'https://pengbao.ecombus.net', name: '团队助手',
+      categoryName: '办公', description: { zh: '团队共享。', en: 'Shared.' }, screenshots: [], version: '1.2.0',
+      license: 'Internal',
+      distribution: { type: 'pengbao', name: 'team-helper', version: '1.2.0', url: 'download/team-helper-12345678/1.2.0', sha256: 'a'.repeat(64), bytes: 10 },
+      visibility: 'groups', mine: true
+    }]
+    const entry = service.marketCatalog().find(item => item.catalogId === 'pengbao/team-helper-12345678')
+    expect(entry).toMatchObject({ source: 'pengbao', author: '张三', repository: '', screenshots: [], listed: true, mine: true, visibility: 'groups' })
+
+    const calls = []
+    service.request = vi.fn(async (url, options = {}) => {
+      calls.push({ url, options })
+      if (url === '/api/desktop-workbenches/publish') return Response.json({ workbench: { id: 'pengbao/team-helper-12345678' } })
+      if (url.startsWith('/api/desktop-workbenches/catalog')) return Response.json({ stale: false, catalog: { schemaVersion: 2, kind: 'catalog', categories: [], workbenches: [] } })
+      return Response.json({ error: 'unexpected' }, { status: 500 })
+    })
+    await service.publishWorkbench({ pluginName: 'team-helper', title: '团队助手', descriptionZh: '共享。', visibility: 'groups', groupIds: ['g1'] })
+    expect(calls[0]).toMatchObject({
+      url: '/api/desktop-workbenches/publish',
+      options: { method: 'POST', headers: { 'Content-Type': 'application/json' } }
+    })
+    expect(JSON.parse(calls[0].options.body)).toMatchObject({ pluginName: 'team-helper', visibility: 'groups', groupIds: ['g1'] })
+    expect(calls.some(call => call.url === '/api/desktop-workbenches/catalog?force=1')).toBe(true)
+  })
 })

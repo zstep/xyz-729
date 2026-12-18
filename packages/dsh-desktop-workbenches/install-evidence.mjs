@@ -87,7 +87,7 @@ export async function readInstallEvidence(installs, home = process.env.DSH_HOME 
     const archive = typeof sourceSpec === 'string' && /\.(?:tgz|tar\.gz)(?:$|[?#])/.test(sourceSpec)
     // Release installs also used file: archives. A read failure cannot turn a
     // known release into local development; directory/link sources stay local.
-    const releaseReceipt = archive && !sourceSpec.startsWith('link:') && Object.values(installs).some(item => item?.pluginName === name && ['release', 'github-release'].includes(item.source))
+    const releaseReceipt = archive && !sourceSpec.startsWith('link:') && Object.values(installs).some(item => item?.pluginName === name && ['release', 'github-release', 'pengbao'].includes(item.source))
     const fallbackLocal = localSpec && !releaseReceipt
     if (present) packages[name] = { origin: fallbackLocal ? 'local' : releaseReceipt ? 'market' : 'unknown', contentVerified: false, updateRisk: fallbackLocal ? 'local' : null, metadata: {} }
     try {
@@ -99,7 +99,7 @@ export async function readInstallEvidence(installs, home = process.env.DSH_HOME 
       const record = records.find(item => digests && (item.fingerprint === digests.current || item.fingerprint === digests.legacy))
       // Older release receipts used temporary file: archives and path-bound v1
       // hashes. A v1 mismatch can mean a moved generation, not edited content.
-      const historicalRelease = records.some(item => ['release', 'github-release'].includes(item.source)
+      const historicalRelease = records.some(item => ['release', 'github-release', 'pengbao'].includes(item.source)
         && (!item.fingerprint || /^[a-f0-9]{64}$/.test(item.fingerprint)))
       const local = localSpec && (!archive || (!record && !historicalRelease) || sourceSpec.startsWith('link:'))
       const comparable = records.filter(item => /^v2:[a-f0-9]{64}$/.test(item.fingerprint))

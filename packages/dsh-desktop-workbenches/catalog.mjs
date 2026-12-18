@@ -2,7 +2,7 @@ import { mkdir, open, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-const DEFAULT_CATALOG_URL = 'https://market.dshdesktop.com/index.json'
+const DEFAULT_CATALOG_URL = 'disabled://workbench-market'
 const MAX_CATALOG_BYTES = 2 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 30_000
 const CACHE_MAX_AGE_MS = 15 * 60 * 1000
@@ -18,6 +18,13 @@ const httpsUrl = value => {
   if (!text(value)) return false
   try { return new URL(value).protocol === 'https:' } catch { return false }
 }
+const httpUrl = value => {
+  if (!text(value)) return false
+  try { return ['https:', 'http:'].includes(new URL(value).protocol) } catch { return false }
+}
+const internalId = value => typeof value === 'string' && /^pengbao\/[a-z0-9][a-z0-9._-]{0,99}$/.test(value)
+const internalDownload = value => typeof value === 'string' && /^download\/[a-z0-9][a-z0-9._-]{0,99}\/[A-Za-z0-9%._~-]{1,120}$/.test(value)
+const packageName = value => typeof value === 'string' && /^(?:@[a-z0-9][a-z0-9._-]{0,63}\/)?[a-z0-9][a-z0-9._-]{0,79}$/.test(value)
 
 function fail(message) { throw new CatalogError(message) }
 
@@ -36,20 +43,36 @@ export function validatePublishedCatalog(value) {
   const ids = new Set()
   const legacyIds = new Map()
   for (const entry of value.workbenches) {
-    if (!object(entry) || !text(entry.id) || ids.has(entry.id) || !text(entry.owner) || !text(entry.repository)
-      || !httpsUrl(entry.url) || !text(entry.name) || !categories.has(entry.category)
+    const internal = object(entry) && entry.source === 'pengbao'
+    if (!object(entry) || (entry.source !== undefined && entry.source !== 'pengbao')
+      || !text(entry.id) || ids.has(entry.id) || !text(entry.owner) || !text(entry.repository)
+      || (internal ? !httpUrl(entry.url) : !httpsUrl(entry.url))
+      || !text(entry.name) || !categories.has(entry.category)
       || !object(entry.description) || !text(entry.description.zh) || !text(entry.description.en)
       || !text(entry.version) || !text(entry.license) || !object(entry.distribution)
-      || !['npm', 'github-release', 'github-source'].includes(entry.distribution.type)
+      || !(internal ? ['pengbao'] : ['npm', 'github-release', 'github-source']).includes(entry.distribution.type)
       || !text(entry.distribution.version) || entry.distribution.version !== entry.version
       || (entry.workbenchId !== undefined && !legacyWorkbenchId(entry.workbenchId))
       || (entry.legacyWorkbenchIds !== undefined && (!Array.isArray(entry.legacyWorkbenchIds)
         || !entry.legacyWorkbenchIds.every(legacyWorkbenchId) || new Set(entry.legacyWorkbenchIds).size !== entry.legacyWorkbenchIds.length))
-      || !Array.isArray(entry.screenshots) || entry.screenshots.length < 1) {
+      || !Array.isArray(entry.screenshots) || (!internal && entry.screenshots.length < 1)
+      || (entry.author !== undefined && !text(entry.author))
+      || (entry.visibility !== undefined && !['everyone', 'groups', 'private'].includes(entry.visibility))
+      || (entry.mine !== undefined && typeof entry.mine !== 'boolean')) {
       fail('Invalid workbench catalog entry.')
     }
-    const repositoryId = `${entry.owner}/${entry.repository}`.toLowerCase()
-    if (entry.id !== repositoryId || entry.url.toLowerCase() !== `https://github.com/${repositoryId}`) fail('Invalid workbench catalog identity.')
+    if (internal) {
+      if (!internalId(entry.id) || entry.id !== `pengbao/${entry.repository}`) fail('Invalid workbench catalog identity.')
+      if (!packageName(entry.distribution.name) || !internalDownload(entry.distribution.url)
+        || !/^[a-f0-9]{64}$/.test(entry.distribution.sha256)
+        || !Number.isSafeInteger(entry.distribution.bytes) || entry.distribution.bytes <= 0
+        || entry.distribution.bytes > 8 * 1024 * 1024) {
+        fail('Invalid workbench catalog distribution.')
+      }
+    } else {
+      const repositoryId = `${entry.owner}/${entry.repository}`.toLowerCase()
+      if (entry.id !== repositoryId || entry.url.toLowerCase() !== `https://github.com/${repositoryId}`) fail('Invalid workbench catalog identity.')
+    }
     for (const legacy of [entry.workbenchId, ...(entry.legacyWorkbenchIds || [])]) {
       if (legacy === undefined) continue
       if (legacyIds.has(legacy) && legacyIds.get(legacy) !== entry.id) fail('Duplicate workbench catalog legacy identity.')
@@ -66,7 +89,8 @@ export function validatePublishedCatalog(value) {
 }
 
 /** cachePath is optional; cachedOnly reads snapshots without starting or awaiting network work. */
-export function createCatalogReader({ fetch: fetchCatalog = globalThis.fetch, url = DEFAULT_CATALOG_URL, now = Date.now, cachePath, onWarning } = {}) {
+export function createCatalogReader({ fetch: fetchCatalog = globalThis.fetch, url = DEFAULT_CATALOG_URL, now = Date.now, cachePath, cacheKey, onWarning } = {}) {
+  const snapshotKey = cacheKey ?? url
   let cached
   let fetchedAt = 0
   let pending
@@ -89,7 +113,7 @@ export function createCatalogReader({ fetch: fetchCatalog = globalThis.fetch, ur
       }
       if (bytesRead > MAX_CATALOG_BYTES + 4096) fail('Workbench catalog cache is too large.')
       const snapshot = JSON.parse(bytes.subarray(0, bytesRead).toString('utf8'))
-      if (!object(snapshot) || snapshot.schemaVersion !== 1 || snapshot.url !== url
+      if (!object(snapshot) || snapshot.schemaVersion !== 1 || snapshot.url !== snapshotKey
         || !Number.isFinite(snapshot.fetchedAt) || snapshot.fetchedAt < 0) fail('Invalid workbench catalog cache.')
       if (Buffer.byteLength(JSON.stringify(snapshot.catalog)) > MAX_CATALOG_BYTES) fail('Workbench catalog cache is too large.')
       return validatePublishedCatalog(snapshot.catalog)
@@ -105,7 +129,7 @@ export function createCatalogReader({ fetch: fetchCatalog = globalThis.fetch, ur
     try {
       await mkdir(dirname(cachePath), { recursive: true })
       await writeFile(temporary,
-        JSON.stringify({ schemaVersion: 1, url, fetchedAt, catalog: cached }), { flag: 'wx', mode: 0o600 })
+        JSON.stringify({ schemaVersion: 1, url: snapshotKey, fetchedAt, catalog: cached }), { flag: 'wx', mode: 0o600 })
       await rename(temporary, cachePath)
     } catch (error) {
       warn('cache write failed', error)

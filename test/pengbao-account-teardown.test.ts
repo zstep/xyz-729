@@ -15,6 +15,8 @@ function fixture({ switching = true, quitting = false } = {}) {
   const revokeLeases = vi.fn()
   const revokeMcpLease = vi.fn()
   const removeMcpOverlay = vi.fn(async () => {})
+  const revokeWorkbenchMarketLease = vi.fn()
+  const removeWorkbenchMarketOverlay = vi.fn(async () => {})
   const context = {
     accountCleanupBlocked: false,
     accountSwitching: switching,
@@ -24,8 +26,10 @@ function fixture({ switching = true, quitting = false } = {}) {
     accountModels: ['fixture'],
     revokePrivateLeases: revokeLeases,
     revokeMcpLease,
+    revokeWorkbenchMarketLease,
     removePengbaoProviderOverlay: vi.fn(async () => {}),
     removePengbaoMcpOverlay: removeMcpOverlay,
+    removePengbaoWorkbenchMarketOverlay: removeWorkbenchMarketOverlay,
     stopAccountBackend: backendStop,
     flushAccountStorage: flush,
     showAccountWindow,
@@ -33,7 +37,7 @@ function fixture({ switching = true, quitting = false } = {}) {
     clearTimeout
   }
   const deactivate: () => Promise<void> = runInNewContext(code + ';deactivateAccount', context)
-  return { context, gatewayStop, backendStop, flush, showAccountWindow, revokeLeases, revokeMcpLease, removeMcpOverlay, deactivate }
+  return { context, gatewayStop, backendStop, flush, showAccountWindow, revokeLeases, revokeMcpLease, revokeWorkbenchMarketLease, removeMcpOverlay, removeWorkbenchMarketOverlay, deactivate }
 }
 
 afterEach(() => { vi.useRealTimers() })
@@ -50,6 +54,7 @@ describe('account switch resource teardown', () => {
     expect(f.revokeLeases).toHaveBeenCalledOnce()
     expect(f.revokeMcpLease).toHaveBeenCalledOnce()
     expect(f.removeMcpOverlay).toHaveBeenCalledWith('fixture-home')
+    expect(f.removeWorkbenchMarketOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.backendStop).toHaveBeenCalledOnce()
     expect(f.flush).toHaveBeenCalledOnce()
     expect(f.context.activeAccount).toBeUndefined()

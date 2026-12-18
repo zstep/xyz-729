@@ -6,6 +6,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { CatalogError, createCatalogReader } from './catalog.mjs'
 import { selectMarketFetch } from './market-fetch.mjs'
 import { createMarketInstallStore, MarketInstallError, resolveInstallTarget } from './market-install.mjs'
+import { packInstalledWorkbench } from './pack.mjs'
 import { readSubmissionStatus, SubmissionStatusError } from './submission-status.mjs'
 import { createStateStore, MAX_STATE_BYTES, StateError } from './state.mjs'
 import { readFile } from 'node:fs/promises'
@@ -14,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 export const name = 'dsh-desktop-workbenches'
 export const inject = ['connection']
-export const Config = Schema.object({ root: Schema.string().required(), catalogUrl: Schema.string() })
+export const Config = Schema.object({ root: Schema.string().required(), catalogUrl: Schema.string(), marketBaseUrl: Schema.string(), marketToken: Schema.string() })
 
 const unavailableCatalog = () => { throw new CatalogError('Workbench market catalog is not configured.', 503) }
 
@@ -70,10 +71,44 @@ async function readPayload(request, maximum = MAX_STATE_BYTES, tooLarge = 'Workb
 export function apply(ctx, config) {
   const store = createStateStore(config.root)
   const marketConfigured = typeof config.catalogUrl === 'string' && config.catalogUrl.trim() !== ''
+  const marketBaseUrl = typeof config.marketBaseUrl === 'string' && config.marketBaseUrl.trim() !== ''
+    ? (config.marketBaseUrl.endsWith('/') ? config.marketBaseUrl : `${config.marketBaseUrl}/`)
+    : ''
+  const marketToken = typeof config.marketToken === 'string' ? config.marketToken : ''
+  const baseMarketFetch = marketConfigured ? selectMarketFetch() : unavailableCatalog
+  // The account JWT stays in the desktop gateway. This loopback capability is
+  // attached only to the configured Pengbao market base URL, never to GitHub.
+  const marketFetch = (url, options) => {
+    const target = typeof url === 'string' ? url : url instanceof URL ? url.href : String(url)
+    const headers = new Headers(options?.headers)
+    if (marketToken && marketBaseUrl && target.startsWith(marketBaseUrl)) headers.set('authorization', `Bearer ${marketToken}`)
+    return baseMarketFetch(url, { ...options, headers })
+  }
+  const marketRequest = async (path, init = {}) => {
+    if (!marketConfigured || !marketBaseUrl) throw new MarketInstallError('团队工作台市场尚未配置。', 503)
+    let response
+    try {
+      response = await marketFetch(`${marketBaseUrl}${path}`, { redirect: 'error', credentials: 'omit', ...init })
+    } catch (error) {
+      ctx.logger?.warn?.('Workbench market request failed: %s', error?.message || 'network')
+      throw new MarketInstallError('无法连接团队工作台市场，请检查网络后重试。', 502)
+    }
+    let data = null
+    try { data = await response.json() } catch { data = null }
+    if (!response.ok) {
+      const detail = typeof data?.detail === 'string' ? data.detail : typeof data?.error === 'string' ? data.error : ''
+      const message = response.status === 401 ? '请重新登录鹏宝账号后再试。' : detail || '团队工作台市场请求失败。'
+      throw new MarketInstallError(message, response.status >= 400 && response.status < 500 ? response.status : 502)
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new MarketInstallError('团队工作台市场返回了无效响应。', 502)
+    return data
+  }
   const readCatalog = createCatalogReader({
     url: marketConfigured ? config.catalogUrl : 'disabled://workbench-market',
-    fetch: marketConfigured ? selectMarketFetch() : unavailableCatalog,
+    fetch: marketConfigured ? marketFetch : unavailableCatalog,
     cachePath: join(config.root, 'workbench-catalog-cache.json'),
+    // The loopback gateway port changes each launch; keep the offline snapshot key stable.
+    cacheKey: marketToken ? 'pengbao-workbench-market' : undefined,
     onWarning: error => ctx.logger?.warn?.(error)
   })
   const marketInstalls = createMarketInstallStore(config.root)
@@ -251,6 +286,54 @@ export function apply(ctx, config) {
     headers: { 'cache-control': 'no-store' }
   })
   // Market entries are identified by their Awesome repository identity.
+  const publishPayload = async (request) => {
+    const payload = await readPayload(request, 8192, 'Request is too large.')
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new MarketInstallError('分享信息无效。')
+    const pluginName = typeof payload.pluginName === 'string' ? payload.pluginName.trim() : ''
+    if (!pluginName) throw new MarketInstallError('请选择一个已安装的工作台。')
+    const text = (value, fallback = '') => typeof value === 'string' ? value : fallback
+    const visibility = ['everyone', 'groups', 'private'].includes(payload.visibility) ? payload.visibility : 'everyone'
+    const groupIds = Array.isArray(payload.groupIds)
+      ? payload.groupIds.filter(value => typeof value === 'string' && value.length > 0).slice(0, 100)
+      : []
+    const packed = await packInstalledWorkbench(pluginName)
+    return {
+      package: packed.bytes.toString('base64'),
+      title: text(payload.title, packed.manifest.name),
+      descriptionZh: text(payload.descriptionZh, text(packed.manifest.description, '')),
+      descriptionEn: text(payload.descriptionEn, ''),
+      category: text(payload.category, 'other'),
+      license: text(payload.license, 'Internal'),
+      visibility,
+      groupIds
+    }
+  }
+  ctx.connection.fetch.register({
+    path: '/api/desktop-workbenches/publish/audience',
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch() {
+      try {
+        return Response.json(await marketRequest('audience'), { headers: { 'cache-control': 'no-store' } })
+      } catch (error) { return installFailure(error, '无法读取可分享的群组列表。') }
+    }
+  })
+  ctx.connection.fetch.register({
+    path: '/api/desktop-workbenches/publish',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        const upload = await publishPayload(request)
+        const data = await marketRequest('upload', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify(upload)
+        })
+        return Response.json({ workbench: data.workbench }, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) { return installFailure(error, '分享工作台失败。') }
+    }
+  })
   const catalogPayloadFrom = async (request) => {
     const payload = await readPayload(request, 4096, 'Request is too large.')
     if (typeof payload?.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.\.?$)[A-Za-z0-9_.-]{1,100}$/.test(payload.id)) throw new MarketInstallError('A workbench market entry is required.')
@@ -333,7 +416,7 @@ export function apply(ctx, config) {
             }
           }
           await requireReplacement([entry.distribution.name, installs[id]?.pluginName].filter(Boolean))
-          const target = await resolveInstallTarget(entry)
+          const target = await resolveInstallTarget(entry, { fetchImpl: marketFetch, marketBaseUrl })
           let result
           try {
             await requireReplacement([target.expectedPluginName])

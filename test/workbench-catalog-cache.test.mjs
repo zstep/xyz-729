@@ -88,7 +88,7 @@ describe('persistent workbench catalog fallback', () => {
     expect(await readFile(cachePath, 'utf8')).toBe(snapshot)
   })
 
-  it.each(['invalid JSON', JSON.stringify({ schemaVersion: 1, url: 'https://market.dshdesktop.com/index.json', fetchedAt: 1, catalog: { schemaVersion: 1 } }), ' '.repeat(2 * 1024 * 1024 + 4097)])('rejects corrupt or oversized snapshots while allowing network recovery (%#)', async bad => {
+  it.each(['invalid JSON', JSON.stringify({ schemaVersion: 1, url: 'disabled://workbench-market', fetchedAt: 1, catalog: { schemaVersion: 1 } }), ' '.repeat(2 * 1024 * 1024 + 4097)])('rejects corrupt or oversized snapshots while allowing network recovery (%#)', async bad => {
     const cachePath = await cacheFile()
     await writeFile(cachePath, bad)
     const onWarning = vi.fn()
@@ -96,6 +96,15 @@ describe('persistent workbench catalog fallback', () => {
     expect(onWarning).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('cache read failed') }))
     await expect(createCatalogReader({ cachePath, fetch: online })()).resolves.toEqual({ catalog, stale: false })
     await expect(createCatalogReader({ cachePath, fetch: offline })()).resolves.toEqual({ catalog, stale: true })
+  })
+
+  it('keeps the snapshot across changing loopback gateway URLs when a cache key is supplied', async () => {
+    const cachePath = await cacheFile()
+    await createCatalogReader({ cachePath, fetch: online, url: 'http://127.0.0.1:41111/desktop-workbenches/catalog', cacheKey: 'pengbao-workbench-market' })()
+    const fetch = vi.fn(offline)
+    const read = createCatalogReader({ cachePath, fetch, url: 'http://127.0.0.1:42222/desktop-workbenches/catalog', cacheKey: 'pengbao-workbench-market' })
+    await expect(read()).resolves.toEqual({ catalog, stale: true })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('does not use a different market snapshot', async () => {

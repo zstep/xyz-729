@@ -18,6 +18,7 @@ import {
   removePengbaoProviderOverlay
 } from '../enterprise/provider-overlay'
 import { preparePengbaoMcpOverlay, removePengbaoMcpOverlay } from '../enterprise/mcp-overlay'
+import { preparePengbaoWorkbenchMarketOverlay, removePengbaoWorkbenchMarketOverlay } from '../enterprise/workbench-market-overlay'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
 import { createFileSessionStore } from '../enterprise/session-store'
@@ -239,6 +240,7 @@ let privateModelServiceGrant: { revoke(): void } | undefined
 let privateImageLease: { revoke(): void } | undefined
 let privatePluginConfigurationLease: { revoke(): void } | undefined
 let privateMcpLease: { revoke(): void } | undefined
+let privateWorkbenchMarketLease: { revoke(): void } | undefined
 
 function accountRequired(): void {
   if (activeAccount === undefined || accountCleanupBlocked) throw new Error('No verified Pengbao account is active')
@@ -303,7 +305,14 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
   accountGateResolve = undefined
 }
 
+function revokeWorkbenchMarketLease(): void {
+  const lease = privateWorkbenchMarketLease
+  privateWorkbenchMarketLease = undefined
+  lease?.revoke()
+}
+
 function revokePrivateLeases(): void {
+  revokeWorkbenchMarketLease()
   const configuration = privatePluginConfigurationLease
   privatePluginConfigurationLease = undefined
   configuration?.revoke()
@@ -336,6 +345,7 @@ async function deactivateAccount(): Promise<void> {
         if (home !== undefined) {
           await removePengbaoProviderOverlay(home)
           await removePengbaoMcpOverlay(home)
+          await removePengbaoWorkbenchMarketOverlay(home)
         }
         await stopAccountBackend?.()
       })(),
@@ -1318,6 +1328,7 @@ async function main(): Promise<void> {
   const hostProfile = safeMode ? SAFE_MODE_PROFILE : 'desktop'
   let providerPatchPath: string | undefined
   let mcpPatchPath: string | undefined
+  let workbenchMarketPatchPath: string | undefined
   let additionalPatchFiles: string[] = []
   backend = new DesktopBackendController(onFailure => {
     const host = new DesktopHostProcess({
@@ -1466,6 +1477,9 @@ async function main(): Promise<void> {
       mcpPatchPath = undefined
       revokeMcpLease()
       await removePengbaoMcpOverlay(accountHome())
+      workbenchMarketPatchPath = undefined
+      revokeWorkbenchMarketLease()
+      await removePengbaoWorkbenchMarketOverlay(accountHome())
     } else {
       revokeMcpLease()
       const mcpLease = gateway.createMcpLease()
@@ -1479,8 +1493,20 @@ async function main(): Promise<void> {
         revokeMcpLease()
         throw error
       }
+      revokeWorkbenchMarketLease()
+      const workbenchMarketLease = gateway.createWorkbenchMarketLease()
+      privateWorkbenchMarketLease = workbenchMarketLease
+      try {
+        workbenchMarketPatchPath = await preparePengbaoWorkbenchMarketOverlay(accountHome(), {
+          baseUrl: workbenchMarketLease.baseUrl,
+          capabilityToken: workbenchMarketLease.capabilityToken
+        })
+      } catch (error) {
+        revokeWorkbenchMarketLease()
+        throw error
+      }
     }
-    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath]
+    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath]
       .filter((path): path is string => path !== undefined)
     try {
       const discovered = await ensurePluginMarketDefaults(

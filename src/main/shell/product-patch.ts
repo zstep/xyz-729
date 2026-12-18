@@ -66,10 +66,9 @@ function desktopNormalRows(): DesktopInsertRow[] {
       id: 'dsh-desktop-workbenches',
       name: 'dsh-desktop-workbenches',
       config: {
-        root: jsExpr("dshHomePath('desktop-workbenches')"),
-        // Without this the workbench plugin intentionally disables its online
-        // market and the page reports the catalog as unavailable.
-        catalogUrl: 'https://market.dshdesktop.com/index.json'
+        // The Pengbao workbench market overlay adds the authenticated catalog
+        // URL and loopback capability after account activation.
+        root: jsExpr("dshHomePath('desktop-workbenches')")
       }
     },
     {

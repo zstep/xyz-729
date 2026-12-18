@@ -24,8 +24,8 @@ function deferred() {
 }
 
 describe('Awesome workbench published catalog', () => {
-  it('uses the DSH Desktop market domain', () => {
-    expect(DEFAULT_CATALOG_URL).toBe('https://market.dshdesktop.com/index.json')
+  it('does not configure an external market by default', () => {
+    expect(DEFAULT_CATALOG_URL).toBe('disabled://workbench-market')
   })
 
   it('uses the published repository identity as the workbench identity', () => {
@@ -41,6 +41,47 @@ describe('Awesome workbench published catalog', () => {
     const duplicateRepository = catalog()
     duplicateRepository.workbenches.push({ ...duplicateRepository.workbenches[0] })
     expect(() => validatePublishedCatalog(duplicateRepository)).toThrow('Invalid workbench catalog entry')
+  })
+
+  it('accepts internal Pengbao entries with archive distributions and empty screenshots', () => {
+    const value = {
+      ...catalog(),
+      source: 'pengbao',
+      workbenches: [{
+        id: 'pengbao/team-helper-12345678', source: 'pengbao', owner: '张三', author: '张三',
+        repository: 'team-helper-12345678', url: 'https://pengbao.ecombus.net', name: '团队助手',
+        category: 'productivity', description: { zh: '团队共享工作台。', en: 'Shared team workbench.' },
+        version: '1.2.0', license: 'Internal',
+        distribution: { type: 'pengbao', name: '@team/helper', version: '1.2.0', url: 'download/team-helper-12345678/1.2.0', sha256: 'c'.repeat(64), bytes: 2048 },
+        screenshots: [], visibility: 'groups', mine: true
+      }]
+    }
+    expect(validatePublishedCatalog(value).workbenches[0]).toMatchObject({ id: 'pengbao/team-helper-12345678', source: 'pengbao', visibility: 'groups', mine: true })
+  })
+
+  it('rejects malformed internal Pengbao entries', () => {
+    const internal = (patch = {}) => ({
+      ...catalog(),
+      workbenches: [{
+        id: 'pengbao/team-helper-12345678', source: 'pengbao', owner: '张三', repository: 'team-helper-12345678',
+        url: 'https://pengbao.ecombus.net', name: '团队助手', category: 'productivity',
+        description: { zh: '共享。', en: 'Shared.' }, version: '1.2.0', license: 'Internal',
+        distribution: { type: 'pengbao', name: '@team/helper', version: '1.2.0', url: 'download/team-helper-12345678/1.2.0', sha256: 'c'.repeat(64), bytes: 2048 },
+        screenshots: [], ...patch
+      }]
+    })
+    expect(() => validatePublishedCatalog(internal({ id: 'pengbao/other-12345678' }))).toThrow('identity')
+    expect(() => validatePublishedCatalog(internal({ source: 'other' }))).toThrow('Invalid workbench catalog entry')
+    expect(() => validatePublishedCatalog(internal({ distribution: { type: 'pengbao', name: '@team/helper', version: '1.2.0', url: 'https://evil.example/w.tgz', sha256: 'c'.repeat(64), bytes: 2048 } }))).toThrow('distribution')
+    expect(() => validatePublishedCatalog(internal({ distribution: { type: 'pengbao', name: '@team/helper', version: '1.2.0', url: 'download/team-helper-12345678/1.2.0', sha256: 'bad', bytes: 2048 } }))).toThrow('distribution')
+    expect(() => validatePublishedCatalog(internal({ distribution: { type: 'pengbao', name: '@team/helper', version: '1.2.0', url: 'download/team-helper-12345678/1.2.0', sha256: 'c'.repeat(64), bytes: 9 * 1024 * 1024 } }))).toThrow('distribution')
+    expect(() => validatePublishedCatalog(internal({ screenshots: [{ url: 'http://evil.example/a.png' }] }))).toThrow('screenshot')
+  })
+
+  it('still requires external market screenshots', () => {
+    const value = catalog()
+    value.workbenches[0].screenshots = []
+    expect(() => validatePublishedCatalog(value)).toThrow('Invalid workbench catalog entry')
   })
 
   it('validates unique legacy identities used for stored-state migration', () => {

@@ -8,11 +8,15 @@ import { createImageGateway, IMAGE_GATEWAY_TIMEOUT_MS, type PengbaoImageLease, t
 import { createNativeVideoGateway, type NativeVideoLease, type VideoCatalogRow } from './native-video-gateway'
 import { createPluginConfigurationGateway, type PluginConfigurationLease } from './plugin-configuration-gateway'
 import { createMcpProxy, type PengbaoMcpLease } from './mcp-proxy'
+import { createWorkbenchMarketProxy, type PengbaoWorkbenchMarketLease } from './workbench-market-proxy'
 import { clientAccessConfigured, entryClientAccess, type ClientAccess, type ClientSurface } from './client-access'
 export type { PluginConfigurationLease, PluginConfigurationPolicy } from './plugin-configuration-gateway'
 export type { PengbaoMcpLease } from './mcp-proxy'
+export type { PengbaoWorkbenchMarketLease } from './workbench-market-proxy'
 
 const DEFAULT_MCP_UPSTREAM_URL = 'https://data.ecombus.net/mcp'
+const WORKBENCH_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/workbenches`
+const WORKBENCH_MARKET_MAX_BODY_BYTES = 16 * 1024 * 1024
 
 const TOP_LEVEL = ['model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'temperature', 'max_tokens', 'max_completion_tokens', 'top_p', 'stop', 'frequency_penalty', 'presence_penalty', 'seed', 'response_format', 'reasoning_effort'] as const
 const FORBIDDEN = new Set(['chat_id', 'id', 'session_id', 'parent_id', 'tool_ids', 'metadata', 'files', 'filter_ids', 'function_call', 'functions'])
@@ -76,6 +80,8 @@ export interface PengbaoGatewayOptions {
   imageMaxConcurrent?: number
   /** Fixed MCP upstream for the local proxy; only tests override the default. */
   mcpUpstreamUrl?: string
+  /** Fixed Pengbao workbench market upstream; only tests override the default. */
+  workbenchMarketUpstreamUrl?: string
   onFailure?: (failure: PengbaoGatewayFailure) => void
   onImageFailure?: (failure: PengbaoImageFailure) => void
   onModelDenial?: (denial: PengbaoModelDenial) => void
@@ -96,6 +102,8 @@ export interface PengbaoGateway {
   createPluginConfigurationLease: () => PluginConfigurationLease
   /** Issue a loopback-only MCP lease; the gateway injects the account JWT upstream. */
   createMcpLease: () => PengbaoMcpLease
+  /** Issue a loopback-only workbench market lease; the gateway injects the account JWT upstream. */
+  createWorkbenchMarketLease: () => PengbaoWorkbenchMarketLease
   /** Publish one already-authorized local HTML artifact through the account API. */
   publishHtml: (html: string, password?: string) => Promise<PublishedPageResult>
   publishHtmlBundle: (value: unknown) => Promise<PublishedPageResult>
@@ -306,6 +314,14 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     timeoutMs: timeout,
     allowedAuthority: () => authority
   })
+  const workbenchMarket = createWorkbenchMarketProxy({
+    upstreamUrl: options.workbenchMarketUpstreamUrl ?? WORKBENCH_MARKET_UPSTREAM_URL,
+    getJwt: () => jwt,
+    fetch: upstreamFetch,
+    maxBodyBytes: Math.max(maxBody, WORKBENCH_MARKET_MAX_BODY_BYTES),
+    timeoutMs: Math.max(timeout, 120_000),
+    allowedAuthority: () => authority
+  })
   const pluginConfiguration = createPluginConfigurationGateway({ videoModels: signal => videos.models(signal), getGatewayUrl: () => `http://${authority}`, issue: policy => {
     if (stopping) throw new Error('Gateway is stopped')
     const token = randomBytes(32).toString('base64url')
@@ -342,6 +358,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     // Unsupported methods on /mcp are rejected there with 404 instead of falling
     // through to the account-grant routes.
     if (req.url === '/mcp' || req.url?.startsWith('/mcp?')) return mcp.handle(req, res)
+    if (req.url === '/desktop-workbenches' || req.url?.startsWith('/desktop-workbenches/') || req.url?.startsWith('/desktop-workbenches?')) return workbenchMarket.handle(req, res)
     // Image routes authenticate against runtime-scoped image leases, never chat-only credentials.
     if (req.url?.startsWith('/v1/image-generation/') || req.url?.startsWith('/v1/images/')) {
       const supplied = Buffer.from(req.headers.authorization ?? '')
@@ -842,6 +859,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     videoModels: signal => videos.models(signal ?? AbortSignal.timeout(10000)),
     createPluginConfigurationLease: pluginConfiguration.createLease,
     createMcpLease: mcp.createLease,
+    createWorkbenchMarketLease: workbenchMarket.createLease,
     publishHtml,
     publishHtmlBundle,
     setPublishedPassword,
@@ -852,12 +870,14 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       images.stop()
       videos.stop()
       const mcpStopped = mcp.stop()
+      const workbenchMarketStopped = workbenchMarket.stop()
       for (const grant of modelGrants) revokeModelGrant(grant)
       credential = Buffer.alloc(0)
       jwt = ''
       for (const controller of active) controller.abort()
       stopPromise = Promise.all([
         mcpStopped,
+        workbenchMarketStopped,
         new Promise<void>(resolve => {
           server.close(() => resolve())
           server.closeAllConnections()
