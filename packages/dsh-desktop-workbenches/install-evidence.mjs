@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { workbenchProfileDirectory } from './runtime-profile.mjs'
 
 const safeName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
 const json = async path => JSON.parse(await readFile(path, 'utf8'))
@@ -59,7 +60,7 @@ async function fingerprint(directory, sourceSpec) {
  * @returns {Promise<Record<string, import('./market-install.mjs').WorkbenchInstallEvidence>>}
  */
 export async function readInstallEvidence(installs, home = process.env.DSH_HOME || join(homedir(), '.dsh'), requestedNames = []) {
-  const profile = join(home, 'profiles', 'web')
+  const profile = workbenchProfileDirectory(home)
   const dependencies = await json(join(profile, 'package.json')).then(value => value.dependencies || {}, () => ({}))
   const generations = new Map()
   try {
@@ -130,7 +131,7 @@ export async function readInstallEvidence(installs, home = process.env.DSH_HOME 
  */
 export async function inspectWorkbenchReloadRequirement(pluginName, home = process.env.DSH_HOME || join(homedir(), '.dsh')) {
   try {
-    const profile = join(home, 'profiles', 'web')
+    const profile = workbenchProfileDirectory(home)
     const candidate = join(profile, 'node_modules', pluginName)
     const directory = await realpath(candidate).catch(() => candidate)
     const manifestPath = join(directory, 'package.json')

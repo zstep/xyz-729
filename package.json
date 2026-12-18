@@ -294,6 +294,7 @@
     "dsh-desktop-model-service": "file:packages/dsh-desktop-model-service",
     "dsh-desktop-office": "file:packages/dsh-desktop-office",
     "dsh-desktop-onboarding": "file:packages/dsh-desktop-onboarding",
+    "dsh-desktop-package-services": "file:packages/dsh-desktop-package-services",
     "dsh-desktop-preset-transfer": "file:packages/dsh-desktop-preset-transfer",
     "dsh-desktop-workbenches": "file:packages/dsh-desktop-workbenches",
     "dsh-image-generation": "file:packages/dsh-image-generation",

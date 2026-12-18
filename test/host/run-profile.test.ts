@@ -45,6 +45,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:dsh-desktop-model-service',
   'include:dsh-image-generation',
   'include:dsh-desktop-office',
+  'include:dsh-desktop-package-services',
   'include:dsh-desktop-workbenches',
   'include:dsh-ppt-composer',
   'include:entry-customization',
@@ -432,7 +433,7 @@ function expectEnabledBoundaries(ids: readonly string[] | undefined, mode: 'desk
   expect(ids.filter(id => id === 'include:skill-office')).toHaveLength(1)
   expect(ids.filter(id => id === 'include:workspace-dependencies')).toHaveLength(mode === 'desktop' ? 1 : 0)
   expect(ids.filter(id => id.includes('cua') || id.includes('chat-import'))).toEqual([])
-  for (const id of ['include:dsh-desktop-office', 'include:dsh-ppt-composer', 'include:dsh-desktop-workbenches', 'include:dsh-image-generation']) {
+  for (const id of ['include:dsh-desktop-office', 'include:dsh-ppt-composer', 'include:dsh-desktop-workbenches', 'include:dsh-image-generation', 'include:dsh-desktop-package-services']) {
     expect(ids.includes(id)).toBe(mode === 'desktop')
   }
   expect(ids).not.toContain('include:dsh-desktop-market-installer')

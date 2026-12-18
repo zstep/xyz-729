@@ -33,6 +33,11 @@
     - id: dsh-desktop-client-ui
       name: dsh-desktop-client-ui
 
+    # Host package services back verified Plugin Manager installs, the workbench
+    # market and dshmarket; the optional market-installer UI stays unmounted.
+    - id: dsh-desktop-package-services
+      name: dsh-desktop-package-services
+
     - id: dsh-desktop-workbenches
       name: dsh-desktop-workbenches
       config:

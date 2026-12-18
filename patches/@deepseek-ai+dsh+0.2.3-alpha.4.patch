@@ -56,7 +56,7 @@ index b4131a6..40c4cb9 100644
 diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek-ai/dsh/package.json
 --- a/node_modules/@deepseek-ai/dsh/package.json
 +++ b/node_modules/@deepseek-ai/dsh/package.json
-@@ -122,6 +122,19 @@
+@@ -122,6 +122,20 @@
      "@deepseek-ai/dsh-office-frame-forwarding-bundle": "0.2.3-alpha.4",
      "@deepseek-ai/dsh-session-auto-resume": "0.2.3-alpha.4",
      "@deepseek-ai/dsh-client-ui-environment": "0.2.3-alpha.4"
@@ -68,6 +68,7 @@ diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek
 +    "dsh-desktop-hmr-fallback": "0.1.0",
 +    "dsh-desktop-log-bridge": "0.1.0",
 +    "dsh-desktop-market-installer": "0.1.0",
++    "dsh-desktop-package-services": "0.1.0",
 +    "dsh-desktop-preset-transfer": "0.1.0",
 +    "react-dom": "18.3.1",
 +    "dsh-desktop-onboarding": "0.1.0",

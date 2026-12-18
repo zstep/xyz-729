@@ -61,6 +61,7 @@ const PENGBAO_MODEL_SERVICE_ROW: DesktopInsertRow = {
 function desktopNormalRows(): DesktopInsertRow[] {
   return [
     { id: 'dsh-image-generation', name: 'dsh-image-generation' },
+    { id: 'dsh-desktop-package-services', name: 'dsh-desktop-package-services' },
     {
       id: 'dsh-desktop-workbenches',
       name: 'dsh-desktop-workbenches',

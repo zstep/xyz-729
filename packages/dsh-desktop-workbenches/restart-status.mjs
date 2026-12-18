@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { readInstallEvidence } from './install-evidence.mjs'
+import { workbenchProfileDirectory } from './runtime-profile.mjs'
 
 const safeName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
 const json = async path => JSON.parse(await readFile(path, 'utf8'))
@@ -15,7 +16,7 @@ const json = async path => JSON.parse(await readFile(path, 'utf8'))
  * @returns {Promise<Record<string, string>>}
  */
 export async function readLocalWorkbenchSnapshot(home = process.env.DSH_HOME || join(homedir(), '.dsh'), installs = {}) {
-  const profile = join(home, 'profiles', 'web')
+  const profile = workbenchProfileDirectory(home)
   const dependencies = await json(join(profile, 'package.json')).then(value => value.dependencies || {}, error => {
     if (error.code === 'ENOENT') return {}
     throw error
