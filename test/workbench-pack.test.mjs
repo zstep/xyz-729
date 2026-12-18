@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -52,7 +52,7 @@ describe('workbench package packing', () => {
     expect(tar.toString('utf8')).toContain('package/client.js')
     expect(tar.toString('utf8')).toContain('package/nested/readme.txt')
     expect(tar.toString('utf8')).not.toContain('package/node_modules')
-    expect(await resolveInstalledWorkbenchPackage('@team/project-helper', home)).toMatchObject({ directory, manifest: { version: '1.2.3' } })
+    expect(await resolveInstalledWorkbenchPackage('@team/project-helper', home)).toMatchObject({ directory: await realpath(directory), manifest: { version: '1.2.3' } })
   })
 
   it('prefers the active generation package directory over the profile link', async () => {
