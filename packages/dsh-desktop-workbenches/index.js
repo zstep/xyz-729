@@ -287,7 +287,7 @@ export function apply(ctx, config) {
   })
   // Market entries are identified by their Awesome repository identity.
   const publishPayload = async (request) => {
-    const payload = await readPayload(request, 8192, 'Request is too large.')
+    const payload = await readPayload(request, 65536, 'Request is too large.')
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new MarketInstallError('分享信息无效。')
     const pluginName = typeof payload.pluginName === 'string' ? payload.pluginName.trim() : ''
     if (!pluginName) throw new MarketInstallError('请选择一个已安装的工作台。')
