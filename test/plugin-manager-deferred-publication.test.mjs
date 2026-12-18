@@ -7,6 +7,7 @@ import { TYPERT } from '@deepseek-ai/dsh-plugin-manager/typert'
 import remote from '@deepseek-ai/dsh-plugin-manager/remote'
 import { createGenerationPackageBackend } from '../packages/dsh-desktop-market-installer/generations/package-backend.mjs'
 import { readDesired } from '../packages/dsh-desktop-market-installer/generations/registry.mjs'
+import { projectGenerations } from '../packages/dsh-desktop-market-installer/generations/projection.mjs'
 
 // Manager 0.2.2-rc.1 compatibility regression; remove when upstream supports deferred backend publication.
 const roots = []
@@ -63,6 +64,7 @@ async function fixture({ installed = true, restartRequired = installed, replaced
   // Exercise the actual manager transaction, file snapshots, selection, patch composition and HMR boundary.
   const manager = Object.assign(Object.create(PluginManager.prototype), {
     profile: { dir, name: 'web', startedBundles: [], installAnchor: resolve('node_modules/@deepseek-ai/dsh/package.json') },
+    ctx: { loader: { entries: () => [] } },
     ownerContext: { get: name => name === 'profileBundlePackageBackend' ? backend : name === 'hmr' ? hmr : undefined, emit: vi.fn(), parallel: vi.fn(async () => {}) },
     abort: new AbortController(), installs: new Map(), installedFrom: new Map(), packageOperations: new Set(),
     managementBundles: new Set(), ownerEntryId: 'include:manager', lockWaitMs: 1000, metas: new Map()
@@ -144,6 +146,25 @@ describe('Plugin Manager deferred backend publication', () => {
     expect((await lstat(legacy)).isSymbolicLink()).toBe(false)
     expect(JSON.parse(await readFile(join(legacy, 'package.json'), 'utf8')).version).toBe('1.0.0')
     expect(hmr.reconcileProfile).not.toHaveBeenCalled()
+  })
+
+  it('removes an installed generation through the actual generation backend and survives restart projection', async () => {
+    const { manager, dir, home, hmr } = await fixture({ installed: false, generationBackend: true })
+    expect(await manager.installBundle('demo-plugin@2.0.0', verified)).toMatchObject({ application: 'applied', version: '2.0.0' })
+    expect(await readDesired(home)).toHaveLength(1)
+    const removed = await manager.removeBundle('demo-plugin')
+    expect(removed).toMatchObject({ application: 'applied', stage: 'remove', changed: true })
+    expect(await readDesired(home)).toEqual([])
+    const manifest = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
+    expect(manifest.dependencies?.['demo-plugin']).toBeUndefined()
+    expect(manifest.dsh.profile.bundles).not.toContain('demo-plugin')
+    expect(manifest.pnpm?.overrides?.['demo-plugin']).toBeUndefined()
+    expect(hmr.reconcileProfile).toHaveBeenCalled()
+    // Projection on the next launch removes the inactive junction and does not restore the plugin.
+    const result = await projectGenerations(home)
+    expect(result.linked).toEqual([])
+    await expect(lstat(join(dir, 'node_modules', 'demo-plugin'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).dependencies?.['demo-plugin']).toBeUndefined()
   })
 
   it('retains compatibility evaluation of the new manifest under the advisory Desktop policy', async () => {
