@@ -4823,4 +4823,21 @@ describe('desktop workbench team market', () => {
     expect(JSON.parse(calls[0].options.body)).toMatchObject({ pluginName: 'team-helper', visibility: 'groups', groupIds: ['g1'] })
     expect(calls.some(call => call.url === '/api/desktop-workbenches/catalog?force=1')).toBe(true)
   })
+
+  it('uses the internal catalog identity even when the package carries GitHub repository metadata', async () => {
+    const { service } = await fixture()
+    const provider = service.providers.get('research')
+    expect(provider).toBeTruthy()
+    provider.repository = 'https://github.com/legacy/team-helper'
+    service.remoteCatalog = [{
+      id: 'pengbao/team-helper-12345678', source: 'pengbao', owner: '张三', author: '张三',
+      repository: 'team-helper-12345678', url: 'https://pengbao.ecombus.net', name: '团队助手',
+      categoryName: '办公', description: { zh: '共享。', en: 'Shared.' }, screenshots: [], version: '1.0.0',
+      distribution: { type: 'pengbao', name: 'research', version: '1.0.0', url: 'download/team-helper-12345678/1.0.0', sha256: 'a'.repeat(64), bytes: 10 }
+    }]
+    service.rebuildProviders()
+    expect([...service.registrationFailures.values()].filter(failure => failure.sourcePackage === 'research')).toEqual([])
+    expect([...service.catalog.keys()]).toContain('pengbao/team-helper-12345678')
+    expect(service.catalog.get('pengbao/team-helper-12345678')?.sourcePackage).toBe('research')
+  })
 })

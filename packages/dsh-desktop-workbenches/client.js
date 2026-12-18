@@ -824,7 +824,14 @@ Start by asking for the first piece of information still missing.`,
       }
       identityForSource(source, repository, legacyId) {
         const local = this.localIdentity(source)
-        const declared = this.repositoryIdentity(repository)
+        const rawDeclared = this.repositoryIdentity(repository)
+        // A team workbench package may still carry its original GitHub metadata.
+        // When the internal catalog lists the package, the Pengbao entry owns
+        // its identity instead of conflicting with that historical repository.
+        const internalListed = this.remoteCatalog
+          .filter(entry => entry.source === 'pengbao' && entry.distribution?.name === source)
+          .map(entry => entry.id)
+        const declared = rawDeclared && internalListed.length && !internalListed.includes(rawDeclared) ? null : rawDeclared
         // Once introduced locally, later catalog discovery must not move owned sessions.
         const referenced = this.state.added.includes(local) || this.state.pinned.includes(local) || this.state.active === local
           || this.state.favorites.includes(local) || Object.values(this.state.sessionBindings).includes(local)
