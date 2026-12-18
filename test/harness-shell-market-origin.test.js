@@ -39,4 +39,25 @@ describe('recommended market host integration', () => {
       ['webServer']
     ])
   })
+
+  it('does not register duplicate package services when the always-mounted provider already owns them', async () => {
+    home = await mkdtemp(join(tmpdir(), 'recommended-market-'))
+    vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_DESKTOP_PROFILE', 'desktop')
+    const existing = new Map([
+      ['desktopProfiles', { current: { name: 'desktop' } }],
+      ['desktopPnpm', {}],
+      ['profileBundlePackageBackend', {}]
+    ])
+    const provided = new Map()
+    await apply({
+      get(name) { return existing.get(name) },
+      provide(name, service) { provided.set(name, service) },
+      effect(callback) { disposers.push(callback()) },
+      inject: vi.fn(),
+      webServer: { register: vi.fn() }
+    })
+    expect([...provided.keys()]).toEqual([])
+    expect([...existing.keys()].sort()).toEqual(['desktopPnpm', 'desktopProfiles', 'profileBundlePackageBackend'])
+  })
 })

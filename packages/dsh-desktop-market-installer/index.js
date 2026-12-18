@@ -861,9 +861,13 @@ export async function apply(ctx) {
     pnpmEntryPath: resolvePnpmEntry(),
     profile: marketProfile()
   })
-  ctx.provide('desktopProfiles', desktopProfiles)
-  ctx.provide('desktopPnpm', desktopPnpm)
-  ctx.provide('profileBundlePackageBackend', profileBundlePackageBackend)
+  const hasPackageServices = typeof ctx.get === 'function' && ['desktopProfiles', 'desktopPnpm', 'profileBundlePackageBackend']
+    .some(name => ctx.get(name) !== undefined)
+  if (!hasPackageServices) {
+    ctx.provide('desktopProfiles', desktopProfiles)
+    ctx.provide('desktopPnpm', desktopPnpm)
+    ctx.provide('profileBundlePackageBackend', profileBundlePackageBackend)
+  }
   ctx.effect(() => () => desktopPnpm.dispose(), 'dsh-desktop-market-installer: desktop pnpm')
   // Optional services become available after composition. Never hold ready on
   // market I/O, and never seed/provision the recovery Profile.

@@ -23,9 +23,19 @@ function dshHome() {
  * optional market-installer settings UI and default-market provisioning stay
  * out of the default composition.
  */
+function hasPackageServices(ctx) {
+  return typeof ctx.get === 'function' && ['desktopProfiles', 'desktopPnpm', 'profileBundlePackageBackend']
+    .some(name => ctx.get(name) !== undefined)
+}
+
 export async function apply(ctx) {
+  // The optional market-installer bundle provides the same host services when
+  // it is explicitly mounted. Never register a second provider; whichever
+  // plugin mounts first owns them and both share the same implementation.
+  if (hasPackageServices(ctx)) return
   const home = dshHome()
   const binDirectory = await ensurePnpmShim(home)
+  if (hasPackageServices(ctx)) return
   const desktopProfiles = createDesktopProfilesService(home)
   const desktopPnpm = createDesktopPnpmService({ binDirectory })
   const profileBundlePackageBackend = createGenerationPackageBackend({

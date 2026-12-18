@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply } from 'dsh-desktop-package-services'
+import { apply } from '../packages/dsh-desktop-package-services/index.js'
 
 const homes = []
 const disposers = []
@@ -32,5 +32,19 @@ describe('desktop package services', () => {
     expect(services.get('profileBundlePackageBackend').install).toBeTypeOf('function')
     expect(services.get('profileBundlePackageBackend').remove).toBeTypeOf('function')
     expect(inject).not.toHaveBeenCalled()
+  })
+
+  it('does not register a second provider when the optional market installer already owns the services', async () => {
+    const services = new Map([['desktopProfiles', { current: { name: 'desktop' } }]])
+    const provided = new Map()
+    const set = vi.fn()
+    await apply({
+      get(name) { return services.get(name) },
+      provide(name, service) { provided.set(name, service) },
+      effect: set,
+      inject: vi.fn()
+    })
+    expect([...provided.keys()]).toEqual([])
+    expect(set).not.toHaveBeenCalled()
   })
 })
