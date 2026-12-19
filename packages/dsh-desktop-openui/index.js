@@ -118,11 +118,6 @@ export function openuiTool() {
   return defineTool({
     name: 'render_openui',
     description: OPENUI_TOOL_DESCRIPTION,
-    guidance: {
-      order: 'TOOL_OPENUI',
-      text: 'When a chart, table, form, card, step list or clickable follow-up would communicate better than plain text, call render_openui with OpenUI Lang code. Never echo OpenUI Lang source in the reply; briefly describe the rendered result and available interactions.',
-      retirement: 'The OpenUI rendering tool is no longer available. Describe results with normal Markdown instead.',
-    },
     parameters: {
       openui_lang_code: { type: 'string', required: true, description: 'Complete OpenUI Lang code starting with root = Card(...).' },
       title: { type: 'string', description: 'Short descriptive title for the rendered UI.' },

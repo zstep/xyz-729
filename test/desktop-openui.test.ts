@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { DESKTOP_PRODUCT_PATCH, DESKTOP_SAFE_PRODUCT_PATCH } from '../src/main/shell/product-patch'
 // The Host plugin is plain ESM JavaScript without TypeScript declarations.
 // @ts-expect-error TS7016
-import { openuiTool } from '../packages/dsh-desktop-openui/index.js'
+import { apply, openuiTool } from '../packages/dsh-desktop-openui/index.js'
 import { projectRoot } from './patch-path'
 
 describe('desktop OpenUI integration', () => {
@@ -40,13 +40,21 @@ describe('desktop OpenUI integration', () => {
     const schema = tool.parameters as { required?: string[], properties?: Record<string, unknown> }
     expect(schema.required).toContain('openui_lang_code')
     expect(schema.properties).toHaveProperty('title')
-    expect(tool.guidance?.text).toContain('render_openui')
+    expect(tool.guidance).toBeUndefined()
 
     const result = await tool.execute({ openui_lang_code: 'root = Card([])', title: ' Demo ' }, {})
     expect(result).toEqual({ status: 'rendered', title: 'Demo' })
 
     await expect(tool.execute({ openui_lang_code: '   ' }, {})).rejects.toThrow('openui_lang_code')
     await expect(tool.execute({ openui_lang_code: 'x'.repeat(64 * 1024 + 1) }, {})).rejects.toThrow('64 KiB')
+  })
+
+  it('registers render_openui without adding an unsupported prompt section', () => {
+    const registered: unknown[] = []
+    apply({ tools: { register: (tool: unknown) => registered.push(tool) } })
+    expect(registered).toHaveLength(1)
+    expect((registered[0] as { name: string }).name).toBe('render_openui')
+    expect((registered[0] as { guidance?: unknown }).guidance).toBeUndefined()
   })
 
   it('ships a prebuilt client bundle that registers the tool view', async () => {
