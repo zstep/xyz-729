@@ -1,0 +1,29 @@
+{
+  "name": "dsh-desktop-openui",
+  "version": "0.1.0",
+  "description": "OpenUI generative UI rendering for DSH Desktop conversations.",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-tool",
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-api-session-controller"
+      ],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1 || ^4.0.6-alpha.1 || ^4.1.0 || 4.2.0-alpha.2 || 4.2.0-alpha.3 || 4.2.0",
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.4 || 0.3.0-rc.1 || 0.3.0-rc.2"
+  },
+  "license": "MIT"
+}

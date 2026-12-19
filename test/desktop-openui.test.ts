@@ -1,0 +1,57 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { DESKTOP_PRODUCT_PATCH, DESKTOP_SAFE_PRODUCT_PATCH } from '../src/main/shell/product-patch'
+import { openuiTool } from '../packages/dsh-desktop-openui/index.js'
+import { projectRoot } from './patch-path'
+
+describe('desktop OpenUI integration', () => {
+  it('declares a local Host + client plugin and mounts it outside Safe Mode', async () => {
+    const manifest = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>
+      build: { extraMetadata?: { dshDesktopHostPlugins?: unknown } }
+    }
+    expect(manifest.dependencies['dsh-desktop-openui']).toBe('file:packages/dsh-desktop-openui')
+
+    const plugin = JSON.parse(await readFile(path.join(projectRoot, 'packages/dsh-desktop-openui/package.json'), 'utf8')) as {
+      name: string
+      exports: Record<string, string>
+      dsh: { client: { platform: string, inject: string[] } }
+    }
+    expect(plugin.name).toBe('dsh-desktop-openui')
+    expect(plugin.exports['./client']).toBe('./client.js')
+    expect(plugin.dsh.client.platform).toBe('web')
+    expect(plugin.dsh.client.inject).toContain('@deepseek-ai/dsh-client-ui-tool')
+
+    expect(DESKTOP_PRODUCT_PATCH).toContain('dsh-desktop-openui')
+    expect(DESKTOP_SAFE_PRODUCT_PATCH).not.toContain('dsh-desktop-openui')
+
+    const patch = await readFile(path.join(projectRoot, 'build/dsh-desktop.patch.yml'), 'utf8')
+    expect(patch).toContain('dsh-desktop-openui')
+  })
+
+  it('registers render_openui with OpenUI syntax guidance and validates input', async () => {
+    const tool = openuiTool()
+    expect(tool.name).toBe('render_openui')
+    expect(tool.description).toContain('OpenUI Lang Syntax')
+    expect(tool.description).toContain('FollowUpBlock')
+    const schema = tool.parameters as { required?: string[], properties?: Record<string, unknown> }
+    expect(schema.required).toContain('openui_lang_code')
+    expect(schema.properties).toHaveProperty('title')
+    expect(tool.guidance?.text).toContain('render_openui')
+
+    const result = await tool.execute({ openui_lang_code: 'root = Card([])', title: ' Demo ' }, {})
+    expect(result).toEqual({ status: 'rendered', title: 'Demo' })
+
+    await expect(tool.execute({ openui_lang_code: '   ' }, {})).rejects.toThrow('openui_lang_code')
+    await expect(tool.execute({ openui_lang_code: 'x'.repeat(64 * 1024 + 1) }, {})).rejects.toThrow('64 KiB')
+  })
+
+  it('ships a prebuilt client bundle that registers the tool view', async () => {
+    const bundle = await readFile(path.join(projectRoot, 'packages/dsh-desktop-openui/client.js'), 'utf8')
+    expect(bundle).toContain("id: 'dsh-desktop-openui'")
+    expect(bundle).toContain('tool.call.toolview')
+    expect(bundle).toContain('render_openui')
+    expect(bundle).toContain('__ModuleLoader__')
+  })
+})

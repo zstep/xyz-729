@@ -59,6 +59,10 @@
     - id: dsh-image-generation
       name: dsh-image-generation
 
+    # OpenUI renders charts, tables, forms and follow-ups as native components.
+    - id: dsh-desktop-openui
+      name: dsh-desktop-openui
+
     # DSH PPT owns one direct PPTD workflow and one standard Composer client.
     # The package contains no Tencent editor runtime or SlideP route.
     - id: dsh-ppt-composer
