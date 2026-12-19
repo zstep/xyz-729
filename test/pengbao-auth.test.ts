@@ -25,6 +25,51 @@ describe('Pengbao client', () => {
     await expect(client.signIn('u', 'p')).resolves.toEqual({ kind: 'mfa', challengeToken: 'challenge', expiresIn: 30, nextStep: 'verify' })
   })
 
+  it('parses bearer refresh credentials from a completed sign-in', async () => {
+    const client = new PengbaoClient({ fetch: async () => Response.json({
+      token: 'access-token', user, expires_at: 100, refresh_token: 'refresh-token', refresh_expires_at: 200
+    }) })
+    await expect(client.signIn('u', 'p')).resolves.toEqual({
+      kind: 'session', token: 'access-token', user, expiresAt: 100, refreshToken: 'refresh-token', refreshExpiresAt: 200
+    })
+  })
+
+  it('rotates a native session without sending the expired bearer token', async () => {
+    const calls: { url: string; headers: Record<string, string>; body?: string }[] = []
+    const client = new PengbaoClient({ fetch: async (url, init) => {
+      calls.push({ url: String(url), headers: init?.headers as Record<string, string>, body: init?.body === undefined ? undefined : String(init.body) })
+      if (String(url).endsWith('/api/v1/auths/sessions/refresh')) {
+        return Response.json({ token: 'new-token', token_type: 'Bearer', expires_at: 1000, refresh_token: 'refresh-2', refresh_expires_at: 2000 })
+      }
+      return Response.json({ ...user, role: 'user' })
+    } })
+    client.setToken('expired-token')
+    await expect(client.refresh('refresh-1', 'request-id')).resolves.toEqual({
+      token: 'new-token', expiresAt: 1000, refreshToken: 'refresh-2', refreshExpiresAt: 2000
+    })
+    expect(calls[0]).toMatchObject({ url: 'https://pengbao.ecombus.net/api/v1/auths/sessions/refresh', body: JSON.stringify({ refresh_token: 'refresh-1', request_id: 'request-id' }) })
+    expect(calls[0]?.headers.Authorization).toBeUndefined()
+    await client.session()
+    expect(calls[1]?.headers.Authorization).toBe('Bearer new-token')
+  })
+
+  it('exchanges a fresh login for a renewable native session', async () => {
+    const calls: { url: string; headers: Record<string, string>; body?: string }[] = []
+    const client = new PengbaoClient({ fetch: async (url, init) => {
+      calls.push({ url: String(url), headers: init?.headers as Record<string, string>, body: init?.body === undefined ? undefined : String(init.body) })
+      return Response.json({ token: 'renewable-token', token_type: 'Bearer', expires_at: 1000, refresh_token: 'renewable-refresh', refresh_expires_at: 2000 })
+    } })
+    client.setToken('fresh-login-token')
+    await expect(client.createSession('Pengbao AI Desktop')).resolves.toEqual({
+      token: 'renewable-token', expiresAt: 1000, refreshToken: 'renewable-refresh', refreshExpiresAt: 2000
+    })
+    expect(calls[0]).toEqual({
+      url: 'https://pengbao.ecombus.net/api/v1/auths/sessions',
+      headers: expect.objectContaining({ Authorization: 'Bearer fresh-login-token', 'Content-Type': 'application/json', Accept: 'application/json' }),
+      body: JSON.stringify({ name: 'Pengbao AI Desktop' })
+    })
+  })
+
   it('uses POST JSON, bearer token, timeout signal and rejects redirects', async () => {
     let seen: RequestInit | undefined
     const client = new PengbaoClient({ fetch: async (_url, init) => {
@@ -107,16 +152,28 @@ describe('Pengbao session store', () => {
     const dir = await mkdtemp(join(tmpdir(), 'pengbao-session-'))
     const path = join(dir, 'session.json')
     const store = createFileSessionStore(path, crypto)
-    await store.save('https://pengbao.ecombus.net/', 'jwt')
-    expect(await store.load('https://pengbao.ecombus.net')).toBe('jwt')
+    const credential = { token: 'jwt', expiresAt: 1_900_000_000, refreshToken: 'refresh-jwt', refreshExpiresAt: 1_900_100_000 }
+    await store.save('https://pengbao.ecombus.net/', credential)
+    expect(await store.load('https://pengbao.ecombus.net')).toEqual(credential)
     expect(await store.load('https://other.example')).toBeUndefined()
-    expect((await readFile(path, 'utf8')).includes('jwt')).toBe(false)
+    const raw = await readFile(path, 'utf8')
+    expect(raw.includes('jwt')).toBe(false)
+    expect(raw.includes('refresh')).toBe(false)
     // Windows uses inherited ACLs and does not expose POSIX owner-only mode bits.
     if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o600)
     await store.clear('https://other.example')
-    expect(await store.load('https://pengbao.ecombus.net')).toBe('jwt')
+    expect(await store.load('https://pengbao.ecombus.net')).toEqual(credential)
     await store.clear('https://pengbao.ecombus.net')
     expect(await store.load('https://pengbao.ecombus.net')).toBeUndefined()
+  })
+
+  it('loads legacy files that stored a raw token', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pengbao-session-'))
+    const path = join(dir, 'session.json')
+    const store = createFileSessionStore(path, crypto)
+    const encrypted = crypto.encrypt('legacy-jwt')
+    await writeFile(path, JSON.stringify({ version: 1, server: 'https://pengbao.ecombus.net/', encryptedToken: encrypted.toString('base64') }))
+    expect(await store.load('https://pengbao.ecombus.net')).toEqual({ token: 'legacy-jwt' })
   })
 
   it('removes malformed credential files but leaves a different server binding alone', async () => {
@@ -135,7 +192,7 @@ describe('Pengbao session store', () => {
     const dir = await mkdtemp(join(tmpdir(), 'pengbao-session-'))
     const path = join(dir, 'session.json')
     const store = createFileSessionStore(path, { encrypt: () => { throw new Error('no key') }, decrypt: crypto.decrypt })
-    await expect(store.save('https://pengbao.ecombus.net', 'jwt')).rejects.toThrow('Unable to encrypt Pengbao session')
+    await expect(store.save('https://pengbao.ecombus.net', { token: 'jwt' })).rejects.toThrow('Unable to encrypt Pengbao session')
     await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })

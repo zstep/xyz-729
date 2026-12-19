@@ -110,6 +110,8 @@ export interface PengbaoGateway {
   createMcpLease: () => PengbaoMcpLease
   /** Issue a loopback-only workbench market lease; the gateway injects the account JWT upstream. */
   createWorkbenchMarketLease: () => PengbaoWorkbenchMarketLease
+  /** Replace the account bearer token after a native session refresh. */
+  updateJwt: (token: string) => void
   createTeamPluginMarketLease: () => PengbaoWorkbenchMarketLease
   /** Publish one already-authorized local HTML artifact through the account API. */
   publishHtml: (html: string, password?: string) => Promise<PublishedPageResult>
@@ -821,6 +823,12 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     for (const abortOperation of grant.active) abortOperation()
   }
 
+  function updateJwt(token: string): void {
+    if (stopping) throw new Error('Gateway is stopped')
+    if (!token || /[\r\n]/.test(token)) throw new Error('Invalid gateway credential')
+    jwt = token
+  }
+
   function createModelServiceGrant(capabilities: readonly ModelServiceCapability[]): PengbaoModelServiceGrant {
     const unique = new Set(capabilities)
     if (stopping || capabilities.length !== 1 || unique.size !== capabilities.length ||
@@ -940,6 +948,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     createMcpLease: mcp.createLease,
     createWorkbenchMarketLease: workbenchMarket.createLease,
     createTeamPluginMarketLease: teamPluginMarket.createLease,
+    updateJwt,
     publishHtml,
     publishHtmlBundle,
     setPublishedPassword,

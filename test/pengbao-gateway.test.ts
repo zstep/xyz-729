@@ -142,6 +142,21 @@ describe('Pengbao gateway', () => {
     await expect(gateway.publishHtml('')).rejects.toThrow('Invalid HTML artifact')
   })
 
+  it('uses a rotated account token for subsequent upstream requests', async () => {
+    const seen: (string | undefined)[] = []
+    const gateway = await gatewayFor((req, res) => {
+      seen.push(req.headers.authorization)
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ data: [] }))
+    })
+    gateway.updateJwt('rotated-jwt')
+    const response = await request(gateway)
+    expect(response.status).toBe(200)
+    expect(seen).toEqual(['Bearer rotated-jwt'])
+    expect(() => gateway.updateJwt('bad\nheader')).toThrow('Invalid gateway credential')
+    expect(() => gateway.updateJwt('')).toThrow('Invalid gateway credential')
+  })
+
   it('mounts video routes with a separate revoked model-scoped lease', async () => {
     let submissions = 0
     const gateway = await gatewayFor((req, res) => {

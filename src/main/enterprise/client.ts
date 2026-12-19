@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { PENGBAO_PRODUCT } from './config'
 import { entryClientAccess, type ClientAccess, type ClientSurface } from './client-access'
 import { nodeHttpFetch } from './node-http-fetch'
@@ -18,11 +19,16 @@ export interface PengbaoUser {
 
 const USER_FIELDS = ['id', 'email', 'name', 'role', 'profile_image_url', 'status'] as const
 
-export interface PengbaoSession {
-  kind: 'session'
+export interface PengbaoCredential {
   token: string
-  user: PengbaoUser
   expiresAt?: number
+  refreshToken?: string
+  refreshExpiresAt?: number
+}
+
+export interface PengbaoSession extends PengbaoCredential {
+  kind: 'session'
+  user: PengbaoUser
 }
 
 export interface PengbaoPending {
@@ -118,6 +124,33 @@ export class PengbaoClient {
     }, signal)
     return parseLogin(response)
   }
+  /**
+   * Upgrade a password/MFA login to a renewable native session. The initial
+   * sign-in response is a short-lived session (15 minutes by default), while a
+   * session created here carries a long-lived refresh token the desktop can
+   * rotate and restore after restarts.
+   */
+  async createSession(name: string, signal?: AbortSignal): Promise<PengbaoCredential> {
+    const response = await this.request('/api/v1/auths/sessions', 'POST', { name }, signal)
+    const credential = parseCredential(response)
+    if (!credential) throw new PengbaoError('Invalid response from Pengbao')
+    this.token = credential.token
+    return credential
+  }
+  /**
+   * Rotate a native session credential. The server issues short-lived access
+   * tokens (15 minutes by default) and a long-lived refresh token; reusing the
+   * same request_id makes a retried refresh idempotent on the server.
+   */
+  async refresh(refreshToken: string, requestId: string = randomUUID(), signal?: AbortSignal): Promise<PengbaoCredential> {
+    const response = await this.request('/api/v1/auths/sessions/refresh', 'POST', {
+      refresh_token: refreshToken, request_id: requestId
+    }, signal, false)
+    const credential = parseCredential(response)
+    if (!credential) throw new PengbaoError('Invalid response from Pengbao')
+    this.token = credential.token
+    return credential
+  }
   async models(signal?: AbortSignal): Promise<PengbaoModel[]> {
     return parseModels(await this.request('/api/v1/models', 'GET', undefined, signal))
   }
@@ -135,10 +168,10 @@ export class PengbaoClient {
     return { defaultModels: [...new Set(ids)] }
   }
 
-  private async request(path: string, method: string, body: Record<string, unknown> | undefined, signal?: AbortSignal): Promise<unknown> {
+  private async request(path: string, method: string, body: Record<string, unknown> | undefined, signal?: AbortSignal, useToken = true): Promise<unknown> {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (body) headers['Content-Type'] = 'application/json'
-    if (this.token) headers.Authorization = `Bearer ${this.token}`
+    if (useToken && this.token) headers.Authorization = `Bearer ${this.token}`
     let response: Response
     const timeout = AbortSignal.timeout(PENGBAO_REQUEST_TIMEOUT_MS)
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
@@ -193,14 +226,26 @@ function parseModels(value: unknown): PengbaoModel[] {
   return models
 }
 
+function parseCredential(value: unknown): PengbaoCredential | undefined {
+  if (!isRecord(value)) return undefined
+  const token = value.token ?? value.access_token
+  if (!string(token)) return undefined
+  const expiresAt = typeof value.expires_at === 'number' && Number.isFinite(value.expires_at) && value.expires_at > 0 ? value.expires_at : undefined
+  const refreshToken = string(value.refresh_token) ? value.refresh_token : undefined
+  const refreshExpiresAt = typeof value.refresh_expires_at === 'number' && Number.isFinite(value.refresh_expires_at) && value.refresh_expires_at > 0 ? value.refresh_expires_at : undefined
+  return {
+    token,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    ...(refreshToken === undefined ? {} : { refreshToken }),
+    ...(refreshExpiresAt === undefined ? {} : { refreshExpiresAt })
+  }
+}
+
 function parseLogin(value: unknown): PengbaoLoginResult {
   if (!isRecord(value)) throw new PengbaoError('Invalid response from Pengbao')
-  const token = value.token ?? value.access_token
   const profile = user(value.user ?? value)
-  if (string(token) && profile) return {
-    kind: 'session', token, user: profile,
-    ...(typeof value.expires_at === 'number' && Number.isFinite(value.expires_at) ? { expiresAt: value.expires_at } : {})
-  }
+  const credential = parseCredential(value)
+  if (credential && profile) return { kind: 'session', ...credential, user: profile }
   if (string(value.challenge_token)) return {
     kind: 'mfa', challengeToken: value.challenge_token,
     ...(typeof value.expires_in === 'number' && Number.isFinite(value.expires_in) && value.expires_in > 0 ? { expiresIn: value.expires_in } : {}),

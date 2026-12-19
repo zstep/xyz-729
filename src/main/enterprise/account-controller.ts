@@ -1,13 +1,28 @@
+import { randomUUID } from 'node:crypto'
 import type { PengbaoAccountState, PengbaoMfaInput, PengbaoSignInInput } from '../../shared/pengbao-account'
 import { isPengbaoMfaInput, isPengbaoSignInInput } from '../../shared/pengbao-account'
-import { PengbaoClient, PengbaoError, type PengbaoLoginResult, type PengbaoSession } from './client'
-import type { SessionStore } from './session-store'
+import { PengbaoClient, PengbaoError, type PengbaoCredential, type PengbaoLoginResult, type PengbaoSession } from './client'
+import type { SessionStore, StoredSession } from './session-store'
 
 export interface AccountControllerOptions {
   client: PengbaoClient
   store: SessionStore
   activate(session: PengbaoSession): Promise<void>
   deactivate(): Promise<void>
+  /** Publish a rotated credential to the live account gateway. */
+  updateSession?: (session: PengbaoSession) => void | Promise<void>
+}
+
+const REFRESH_RETRY_MS = 15_000
+const REFRESH_LEAD_MS = 60_000
+
+function storedSession(session: PengbaoCredential): StoredSession {
+  return {
+    token: session.token,
+    ...(session.expiresAt === undefined ? {} : { expiresAt: session.expiresAt }),
+    ...(session.refreshToken === undefined ? {} : { refreshToken: session.refreshToken }),
+    ...(session.refreshExpiresAt === undefined ? {} : { refreshExpiresAt: session.refreshExpiresAt })
+  }
 }
 
 /** Serializes credential persistence and runtime transitions across all windows. */
@@ -18,6 +33,10 @@ export class PengbaoAccountController {
   private active = false
   private storageBlocked = false
   private expiry?: ReturnType<typeof setTimeout>
+  private session?: PengbaoSession
+  private renewing?: Promise<void>
+  private signingOut = false
+  private pendingRefresh?: { refreshToken: string; requestId: string }
 
   constructor(private readonly options: AccountControllerOptions) {}
 
@@ -43,13 +62,44 @@ export class PengbaoAccountController {
     return this.run(async () => {
       if (this.active) throw new Error('Account already active')
       if (this.storageBlocked) { this.state = { phase: 'error', reason: 'storage' }; return }
-      let token: string | undefined
-      try { token = await this.options.store.load(this.options.client.serverUrl) }
+      let stored: StoredSession | undefined
+      try { stored = await this.options.store.load(this.options.client.serverUrl) }
       catch { this.state = { phase: 'error', reason: 'storage' }; return }
-      if (!token) { this.state = { phase: 'signed-out' }; return }
-      this.options.client.setToken(token)
-      try { await this.accept(await this.options.client.session(), true) }
-      catch (error) {
+      if (!stored) { this.state = { phase: 'signed-out' }; return }
+      let credential: PengbaoCredential = stored
+      let refreshed = false
+      try {
+        if (this.shouldRefresh(credential)) {
+          credential = await this.options.client.refresh(credential.refreshToken!, randomUUID())
+          refreshed = true
+        }
+        this.options.client.setToken(credential.token)
+        let session: PengbaoSession
+        try {
+          session = await this.options.client.session()
+        } catch (error) {
+          if (!refreshed && error instanceof PengbaoError && error.status === 401 && credential.refreshToken !== undefined) {
+            credential = await this.options.client.refresh(credential.refreshToken, randomUUID())
+            refreshed = true
+            this.options.client.setToken(credential.token)
+            session = await this.options.client.session()
+          } else {
+            throw error
+          }
+        }
+        const merged: PengbaoSession = {
+          ...session,
+          ...(credential.expiresAt === undefined ? {} : { expiresAt: credential.expiresAt }),
+          ...(credential.refreshToken === undefined ? {} : { refreshToken: credential.refreshToken }),
+          ...(credential.refreshExpiresAt === undefined ? {} : { refreshExpiresAt: credential.refreshExpiresAt })
+        }
+        let persistent = true
+        if (refreshed) {
+          try { await this.options.store.save(this.options.client.serverUrl, storedSession(merged)) }
+          catch { persistent = false }
+        }
+        await this.accept(merged, true, persistent)
+      } catch (error) {
         if (this.active || this.storageBlocked) throw error
         this.options.client.clearToken()
         if (error instanceof PengbaoError && error.status === 401) {
@@ -60,6 +110,12 @@ export class PengbaoAccountController {
         throw error
       }
     })
+  }
+
+  private shouldRefresh(credential: PengbaoCredential): boolean {
+    if (credential.refreshToken === undefined || credential.expiresAt === undefined) return false
+    if (credential.refreshExpiresAt !== undefined && credential.refreshExpiresAt * 1000 <= Date.now()) return false
+    return credential.expiresAt * 1000 <= Date.now() + REFRESH_LEAD_MS
   }
 
   signIn(input: PengbaoSignInInput): Promise<PengbaoAccountState> {
@@ -106,7 +162,7 @@ export class PengbaoAccountController {
     })
   }
 
-  private async accept(result: PengbaoLoginResult, restored = false): Promise<void> {
+  private async accept(result: PengbaoLoginResult, restored = false, restoredPersistent = true): Promise<void> {
     if (result.kind === 'pending') { this.state = { phase: 'pending' }; return }
     if (result.kind === 'mfa') {
       this.challenge = {
@@ -124,11 +180,24 @@ export class PengbaoAccountController {
       return
     }
     this.challenge = undefined
+    this.signingOut = false
     this.options.client.setToken(result.token)
-    let persistent = restored
+    let session = result
+    if (!restored && result.refreshToken !== undefined) {
+      // Password/MFA sign-in issues a short-lived bearer session. Exchange it
+      // immediately for a renewable session so refresh works across restarts.
+      try {
+        const renewable = await this.options.client.createSession('Pengbao AI Desktop')
+        session = { ...result, ...renewable, kind: 'session' }
+        this.options.client.setToken(session.token)
+      } catch {
+        this.options.client.setToken(result.token)
+      }
+    }
+    let persistent = restoredPersistent
     if (!restored) {
       persistent = true
-      try { await this.options.store.save(this.options.client.serverUrl, result.token) }
+      try { await this.options.store.save(this.options.client.serverUrl, storedSession(session)) }
       catch {
         // Remove any older identity before allowing an explicitly memory-only session.
         this.storageBlocked = true
@@ -140,7 +209,7 @@ export class PengbaoAccountController {
     // Activation may partially start processes before rejecting. Keep the identity
     // locked until cleanup has positively completed.
     this.active = true
-    try { await this.options.activate(result) }
+    try { await this.options.activate(session) }
     catch (error) {
       this.options.client.clearToken()
       try { await this.options.deactivate() }
@@ -152,29 +221,100 @@ export class PengbaoAccountController {
       throw error
     }
     this.active = true
+    this.session = session
+    this.pendingRefresh = undefined
     this.state = {
-      phase: 'signed-in', name: result.user.name ?? '', email: result.user.email ?? '', persistent
+      phase: 'signed-in', name: session.user.name ?? '', email: session.user.email ?? '', persistent
     }
-    if (result.expiresAt !== undefined) this.scheduleExpiry(result.expiresAt)
+    this.scheduleSession(session.expiresAt)
   }
 
-  private scheduleExpiry(expiresAt: number): void {
+  private scheduleSession(expiresAt?: number): void {
     if (this.expiry) clearTimeout(this.expiry)
+    this.expiry = undefined
+    if (expiresAt === undefined) return
     const remaining = expiresAt * 1000 - Date.now()
-    this.expiry = setTimeout(() => {
-      if (expiresAt * 1000 > Date.now()) this.scheduleExpiry(expiresAt)
-      else void this.signOut()
-    }, Math.max(0, Math.min(remaining, 2_147_483_647)))
+    if (this.session?.refreshToken !== undefined) {
+      const lead = Math.min(REFRESH_LEAD_MS, Math.max(5_000, Math.floor(remaining / 5)))
+      this.expiry = setTimeout(() => {
+        this.expiry = undefined
+        void this.renewSession()
+      }, Math.max(0, Math.min(remaining - lead, 2_147_483_647)))
+    } else {
+      // Older servers issued only a bearer token; keep the historical expiry behavior.
+      this.expiry = setTimeout(() => {
+        this.expiry = undefined
+        if (expiresAt * 1000 > Date.now()) this.scheduleSession(expiresAt)
+        else void this.signOut()
+      }, Math.max(0, Math.min(remaining, 2_147_483_647)))
+    }
     this.expiry.unref()
+  }
+
+  private renewSession(): Promise<void> {
+    if (this.renewing !== undefined) return this.renewing
+    const task = this.performRenewal().finally(() => { this.renewing = undefined })
+    this.renewing = task
+    return task
+  }
+
+  private async performRenewal(): Promise<void> {
+    const current = this.session
+    if (!this.active || this.signingOut || current?.refreshToken === undefined) return
+    if (current.refreshExpiresAt !== undefined && current.refreshExpiresAt * 1000 <= Date.now()) {
+      await this.signOut()
+      return
+    }
+    if (this.pendingRefresh === undefined || this.pendingRefresh.refreshToken !== current.refreshToken) {
+      this.pendingRefresh = { refreshToken: current.refreshToken, requestId: randomUUID() }
+    }
+    try {
+      const credential = await this.options.client.refresh(current.refreshToken, this.pendingRefresh.requestId)
+      this.pendingRefresh = undefined
+      if (!this.active || this.signingOut || this.session !== current) return
+      const next: PengbaoSession = { ...current, ...credential, kind: 'session' }
+      this.session = next
+      this.options.client.setToken(next.token)
+      if (this.state.phase === 'signed-in' && this.state.persistent) {
+        try { await this.options.store.save(this.options.client.serverUrl, storedSession(next)) }
+        catch {
+          if (this.state.phase === 'signed-in') this.state = { ...this.state, persistent: false }
+        }
+      }
+      await this.options.updateSession?.(next)
+      this.scheduleSession(next.expiresAt)
+    } catch (error) {
+      if (!this.active || this.signingOut || this.session !== current) return
+      const status = error instanceof PengbaoError ? error.status : undefined
+      if (status === 401 || status === 403) {
+        await this.signOut()
+        return
+      }
+      // Keep the running workspace alive across transient network failures.
+      if (this.expiry) clearTimeout(this.expiry)
+      this.expiry = setTimeout(() => {
+        this.expiry = undefined
+        void this.renewSession()
+      }, REFRESH_RETRY_MS)
+      this.expiry.unref()
+    }
   }
 
   signOut(): Promise<{ remoteConfirmed: boolean }> {
     let remoteConfirmed = false
     return this.run(async () => {
       // Failure here blocks the next identity and leaves its state and expiry intact.
-      await this.options.deactivate()
+      this.signingOut = true
+      try { await this.options.deactivate() }
+      catch (error) {
+        this.signingOut = false
+        throw error
+      }
       this.active = false
+      this.signingOut = false
       this.challenge = undefined
+      this.session = undefined
+      this.pendingRefresh = undefined
       if (this.expiry) clearTimeout(this.expiry)
       this.expiry = undefined
       try { await this.options.client.signOut(); remoteConfirmed = true }

@@ -52,7 +52,7 @@ function fixture({ stored, port = 1234 }: { stored?: { port: number; token: stri
   })
   const controller = new PengbaoAccountController({
     client,
-    store: { load: async () => 'fixture-token', save: async () => {}, clear: async () => {} },
+    store: { load: async () => ({ token: 'fixture-token' }), save: async () => {}, clear: async () => {} },
     activate,
     deactivate: async () => {}
   })

@@ -6,12 +6,48 @@ export interface SecretStore {
   encrypt(value: string): Buffer
   decrypt(value: Buffer): string
 }
+export interface StoredSession {
+  token: string
+  expiresAt?: number
+  refreshToken?: string
+  refreshExpiresAt?: number
+}
+
 export interface SessionStore {
-  load(server: string): Promise<string | undefined>
-  save(server: string, token: string): Promise<void>
+  load(server: string): Promise<StoredSession | undefined>
+  save(server: string, session: StoredSession): Promise<void>
   clear(server: string): Promise<void>
 }
-interface StoredSession { version: 1; server: string; encryptedToken: string }
+interface StoredSessionFile { version: 1; server: string; encryptedToken: string }
+
+function validOptionalTime(value: unknown): value is number | undefined {
+  return value === undefined || (typeof value === 'number' && Number.isFinite(value) && value > 0)
+}
+
+function validSession(value: unknown): value is StoredSession {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  return typeof record.token === 'string' && record.token.length > 0 &&
+    validOptionalTime(record.expiresAt) &&
+    (record.refreshToken === undefined || (typeof record.refreshToken === 'string' && record.refreshToken.length > 0)) &&
+    validOptionalTime(record.refreshExpiresAt)
+}
+
+function parseCredential(plain: string): StoredSession | undefined {
+  try {
+    const parsed: unknown = JSON.parse(plain)
+    if (validSession(parsed)) {
+      return {
+        token: parsed.token,
+        ...(parsed.expiresAt === undefined ? {} : { expiresAt: parsed.expiresAt }),
+        ...(parsed.refreshToken === undefined ? {} : { refreshToken: parsed.refreshToken }),
+        ...(parsed.refreshExpiresAt === undefined ? {} : { refreshExpiresAt: parsed.refreshExpiresAt })
+      }
+    }
+  } catch { /* Legacy files store the raw token string. */ }
+  // Compatibility with sessions saved before bearer refresh tokens existed.
+  return plain.length > 0 ? { token: plain } : undefined
+}
 
 function canonicalServer(server: string): string {
   const url = new URL(server)
@@ -19,7 +55,7 @@ function canonicalServer(server: string): string {
   url.pathname = url.pathname.replace(/\/$/, '')
   return url.href
 }
-function isStored(value: unknown): value is StoredSession {
+function isStored(value: unknown): value is StoredSessionFile {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
   return record.version === 1 && typeof record.server === 'string' && typeof record.encryptedToken === 'string'
@@ -34,12 +70,15 @@ export function createFileSessionStore(path: string, secretStore: SecretStore): 
         throw new Error('Unable to read Pengbao session')
       }
       if (!isStored(parsed) || parsed.server !== canonicalServer(server)) return undefined
-      try { return secretStore.decrypt(Buffer.from(parsed.encryptedToken, 'base64')) } catch { throw new Error('Unable to decrypt Pengbao session') }
+      let plain: string
+      try { plain = secretStore.decrypt(Buffer.from(parsed.encryptedToken, 'base64')) } catch { throw new Error('Unable to decrypt Pengbao session') }
+      return parseCredential(plain)
     },
-    async save(server, token) {
+    async save(server, session) {
       const canonical = canonicalServer(server)
+      if (!validSession(session)) throw new Error('Invalid Pengbao session')
       let encrypted: Buffer
-      try { encrypted = secretStore.encrypt(token) } catch { throw new Error('Unable to encrypt Pengbao session') }
+      try { encrypted = secretStore.encrypt(JSON.stringify(session)) } catch { throw new Error('Unable to encrypt Pengbao session') }
       const temporary = `${path}.${randomUUID()}.tmp`
       try {
         await mkdir(dirname(path), { recursive: true, mode: 0o700 })

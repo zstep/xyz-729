@@ -406,7 +406,15 @@ function acquirePengbaoAccount(): Promise<void> {
       pengbaoSecretStore(safeStorage)
     ),
     activate: signedIn => activateAccount(signedIn),
-    deactivate: () => deactivateAccount()
+    deactivate: () => deactivateAccount(),
+    updateSession: session => {
+      const gateway = accountGateway
+      if (gateway === undefined) return
+      try { gateway.updateJwt(session.token) }
+      catch (error) {
+        console.warn('[pengbao-gateway] credential refresh failed', error instanceof Error ? error.message : 'unknown')
+      }
+    }
   })
   registerPengbaoAccountIpc({
     window: () => accountWindow,

@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PengbaoAccountController } from '../src/main/enterprise/account-controller'
 import { PengbaoClient } from '../src/main/enterprise/client'
 import type { SessionStore } from '../src/main/enterprise/session-store'
+
+afterEach(() => { vi.useRealTimers() })
 
 function setup() {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
@@ -13,8 +15,9 @@ function setup() {
   }
   const activate = vi.fn(async () => {})
   const deactivate = vi.fn(async () => {})
-  const controller = new PengbaoAccountController({ client, store, activate, deactivate })
-  return { controller, store, fetcher, activate, deactivate }
+  const updateSession = vi.fn(async () => {})
+  const controller = new PengbaoAccountController({ client, store, activate, deactivate, updateSession })
+  return { controller, store, fetcher, activate, deactivate, updateSession }
 }
 
 const login = { email: 'person@example.test', password: 'private-password' }
@@ -79,7 +82,7 @@ describe('Pengbao account lifecycle', () => {
 
   it('revalidates persisted credentials before activating a workspace', async () => {
     const { controller, store, activate } = setup()
-    vi.mocked(store.load).mockResolvedValue('saved-token')
+    vi.mocked(store.load).mockResolvedValue({ token: 'saved-token' })
     expect(await controller.restore()).toMatchObject({ phase: 'signed-in' })
     expect(activate).toHaveBeenCalledWith(expect.objectContaining({ token: 'saved-token' }))
   })
@@ -118,7 +121,7 @@ describe('Pengbao account lifecycle', () => {
 
   it('does not rewrite saved credentials when restoring and blocks failed revocation', async () => {
     const { controller, store, activate } = setup()
-    vi.mocked(store.load).mockResolvedValue('saved-token')
+    vi.mocked(store.load).mockResolvedValue({ token: 'saved-token' })
     vi.mocked(store.save).mockRejectedValue(new Error('No key'))
     expect(await controller.restore()).toMatchObject({ phase: 'signed-in', persistent: true })
     expect(store.save).not.toHaveBeenCalled()
@@ -127,7 +130,7 @@ describe('Pengbao account lifecycle', () => {
 
   it('blocks switching after restore cannot delete a rejected credential', async () => {
     const { controller, store, fetcher } = setup()
-    vi.mocked(store.load).mockResolvedValue('saved-token')
+    vi.mocked(store.load).mockResolvedValue({ token: 'saved-token' })
     fetcher.mockResolvedValueOnce(new Response('{}', { status: 401 }))
     vi.mocked(store.clear).mockRejectedValueOnce(new Error('Disk unavailable'))
     expect(await controller.restore()).toEqual({ phase: 'error', reason: 'storage' })
@@ -158,7 +161,7 @@ describe('Pengbao account lifecycle', () => {
 
   it('keeps an active restored workspace locked if activation partially fails', async () => {
     const { controller, store, activate, deactivate } = setup()
-    vi.mocked(store.load).mockResolvedValue('saved-token')
+    vi.mocked(store.load).mockResolvedValue({ token: 'saved-token' })
     activate.mockRejectedValueOnce(new Error('Partial activation'))
     deactivate.mockRejectedValueOnce(new Error('Cannot stop'))
     expect(await controller.restore()).toMatchObject({ phase: 'error' })
@@ -198,5 +201,151 @@ describe('Pengbao account lifecycle', () => {
     expect(await controller.signIn(login)).toEqual({ phase: 'mfa', enrollmentRequired: true })
     expect(await controller.verifyMfa({ code: '123456', recovery: false })).toMatchObject({ phase: 'error', reason: 'expired' })
     expect(activate).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the short-lived bearer token before expiry without signing out', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T00:00:00Z'))
+    const now = Math.floor(Date.now() / 1000)
+    const { controller, store, fetcher, deactivate, updateSession } = setup()
+    let refreshCount = 0
+    fetcher.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname
+      if (path === '/api/v1/auths/signin') {
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
+          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+      }
+      if (path === '/api/v1/auths/sessions') {
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer short-access')
+        expect(JSON.parse(String(init?.body))).toEqual({ name: 'Pengbao AI Desktop' })
+        return Response.json({ token: 'access-1', token_type: 'Bearer', expires_at: now + 900,
+          refresh_token: 'refresh-1', refresh_expires_at: now + 86_400 })
+      }
+      if (path === '/api/v1/auths/sessions/refresh') {
+        refreshCount += 1
+        expect(new Headers(init?.headers).get('authorization')).toBeNull()
+        expect(JSON.parse(String(init?.body))).toMatchObject({ refresh_token: refreshCount === 1 ? 'refresh-1' : 'refresh-2' })
+        return Response.json({ token: `access-${refreshCount + 1}`, token_type: 'Bearer',
+          expires_at: now + 900 + refreshCount * 900, refresh_token: `refresh-${refreshCount + 1}`, refresh_expires_at: now + 86_400 })
+      }
+      if (path === '/api/v1/auths/signout') return Response.json({})
+      throw new Error(`unexpected ${path}`)
+    })
+    expect(await controller.signIn(login)).toMatchObject({ phase: 'signed-in' })
+    expect(store.save).toHaveBeenCalledWith('https://pengbao.ecombus.net', expect.objectContaining({
+      token: 'access-1', expiresAt: now + 900, refreshToken: 'refresh-1', refreshExpiresAt: now + 86_400
+    }))
+    await vi.advanceTimersByTimeAsync(840_000)
+    expect(refreshCount).toBe(1)
+    expect(updateSession).toHaveBeenCalledWith(expect.objectContaining({ token: 'access-2', refreshToken: 'refresh-2' }))
+    expect(store.save).toHaveBeenLastCalledWith('https://pengbao.ecombus.net', expect.objectContaining({ token: 'access-2', refreshToken: 'refresh-2' }))
+    expect(controller.snapshot()).toMatchObject({ phase: 'signed-in' })
+    expect(deactivate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(900_000)
+    expect(refreshCount).toBe(2)
+    expect(controller.snapshot()).toMatchObject({ phase: 'signed-in' })
+  })
+
+  it('restores an expired access token by refreshing the persisted credential', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const { controller, store, fetcher, activate } = setup()
+    vi.mocked(store.load).mockResolvedValue({
+      token: 'expired-access', expiresAt: now - 10, refreshToken: 'refresh-1', refreshExpiresAt: now + 86_400
+    })
+    const calls: { path: string; auth: string | null }[] = []
+    fetcher.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname
+      calls.push({ path, auth: new Headers(init?.headers).get('authorization') })
+      if (path === '/api/v1/auths/sessions/refresh') {
+        return Response.json({ token: 'fresh-access', token_type: 'Bearer', expires_at: now + 900,
+          refresh_token: 'refresh-2', refresh_expires_at: now + 86_400 })
+      }
+      if (path === '/api/v1/auths/') return Response.json({ id: 'account-a', email: 'person@example.test', role: 'user', name: 'Person' })
+      throw new Error(`unexpected ${path}`)
+    })
+    expect(await controller.restore()).toMatchObject({ phase: 'signed-in' })
+    expect(calls[0]).toEqual({ path: '/api/v1/auths/sessions/refresh', auth: null })
+    expect(calls[1]).toEqual({ path: '/api/v1/auths/', auth: 'Bearer fresh-access' })
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ token: 'fresh-access', refreshToken: 'refresh-2' }))
+    expect(store.save).toHaveBeenCalledWith('https://pengbao.ecombus.net', expect.objectContaining({ token: 'fresh-access', refreshToken: 'refresh-2' }))
+  })
+
+  it('signs out when the server rejects a refresh token', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T00:00:00Z'))
+    const now = Math.floor(Date.now() / 1000)
+    const { controller, store, fetcher, deactivate } = setup()
+    fetcher.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname
+      if (path === '/api/v1/auths/signin') {
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
+          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+      }
+      if (path === '/api/v1/auths/sessions') {
+        return Response.json({ token: 'access-1', token_type: 'Bearer', expires_at: now + 900,
+          refresh_token: 'refresh-1', refresh_expires_at: now + 86_400 })
+      }
+      if (path === '/api/v1/auths/sessions/refresh') return Response.json({ detail: 'revoked' }, { status: 401 })
+      if (path === '/api/v1/auths/signout') return Response.json({})
+      throw new Error(`unexpected ${path}`)
+    })
+    await controller.signIn(login)
+    await vi.advanceTimersByTimeAsync(840_000)
+    expect(deactivate).toHaveBeenCalledOnce()
+    expect(store.clear).toHaveBeenCalledWith('https://pengbao.ecombus.net')
+    expect(controller.snapshot()).toEqual({ phase: 'signed-out' })
+  })
+
+  it('keeps a short session when the server cannot issue a renewable one', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const { controller, store, fetcher } = setup()
+    fetcher.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname
+      if (path === '/api/v1/auths/signin') {
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
+          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+      }
+      if (path === '/api/v1/auths/sessions') return Response.json({ detail: 'not found' }, { status: 404 })
+      throw new Error(`unexpected ${path}`)
+    })
+    expect(await controller.signIn(login)).toMatchObject({ phase: 'signed-in' })
+    expect(store.save).toHaveBeenCalledWith('https://pengbao.ecombus.net', expect.objectContaining({
+      token: 'short-access', refreshToken: 'short-refresh'
+    }))
+  })
+
+  it('keeps the session active and retries after a transient refresh failure', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T00:00:00Z'))
+    const now = Math.floor(Date.now() / 1000)
+    const { controller, fetcher, deactivate } = setup()
+    let attempts = 0
+    fetcher.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname
+      if (path === '/api/v1/auths/signin') {
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
+          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+      }
+      if (path === '/api/v1/auths/sessions') {
+        return Response.json({ token: 'access-1', token_type: 'Bearer', expires_at: now + 900,
+          refresh_token: 'refresh-1', refresh_expires_at: now + 86_400 })
+      }
+      if (path === '/api/v1/auths/sessions/refresh') {
+        attempts += 1
+        if (attempts === 1) throw new TypeError('offline')
+        return Response.json({ token: 'access-2', token_type: 'Bearer', expires_at: now + 1800,
+          refresh_token: 'refresh-2', refresh_expires_at: now + 86_400 })
+      }
+      throw new Error(`unexpected ${path}`)
+    })
+    await controller.signIn(login)
+    await vi.advanceTimersByTimeAsync(840_000)
+    expect(attempts).toBe(1)
+    expect(deactivate).not.toHaveBeenCalled()
+    expect(controller.snapshot()).toMatchObject({ phase: 'signed-in' })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(attempts).toBe(2)
+    expect(controller.snapshot()).toMatchObject({ phase: 'signed-in' })
+    expect(deactivate).not.toHaveBeenCalled()
   })
 })
