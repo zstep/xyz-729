@@ -102,7 +102,7 @@ describe('Pengbao account lifecycle', () => {
     deactivate.mockRejectedValueOnce(new Error('Still running'))
     expect(await controller.signOut()).toEqual({ remoteConfirmed: false })
     expect(controller.snapshot()).toEqual(signedIn)
-    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledTimes(2)
     expect(await controller.signIn(login)).toEqual(signedIn)
     expect(await controller.signOut()).toEqual({ remoteConfirmed: true })
     expect(controller.snapshot()).toEqual({ phase: 'signed-out' })
@@ -143,8 +143,8 @@ describe('Pengbao account lifecycle', () => {
     deactivate.mockRejectedValueOnce(new Error('Cannot stop'))
     expect(await controller.signIn(login)).toMatchObject({ phase: 'error' })
     await controller.signOut()
-    const request = fetcher.mock.calls[1]?.[1]
-    expect((request?.headers as Record<string, string>).Authorization).toBeUndefined()
+    const request = fetcher.mock.calls.at(-1)?.[1]
+    expect(new Headers(request?.headers).get('authorization')).toBeNull()
   })
 
 
@@ -212,8 +212,7 @@ describe('Pengbao account lifecycle', () => {
     fetcher.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname
       if (path === '/api/v1/auths/signin') {
-        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
-          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person', expires_at: now + 900 })
       }
       if (path === '/api/v1/auths/sessions') {
         expect(new Headers(init?.headers).get('authorization')).toBe('Bearer short-access')
@@ -278,8 +277,7 @@ describe('Pengbao account lifecycle', () => {
     fetcher.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname
       if (path === '/api/v1/auths/signin') {
-        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
-          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person', expires_at: now + 900 })
       }
       if (path === '/api/v1/auths/sessions') {
         return Response.json({ token: 'access-1', token_type: 'Bearer', expires_at: now + 900,
@@ -302,16 +300,15 @@ describe('Pengbao account lifecycle', () => {
     fetcher.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname
       if (path === '/api/v1/auths/signin') {
-        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
-          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person', expires_at: now + 900 })
       }
       if (path === '/api/v1/auths/sessions') return Response.json({ detail: 'not found' }, { status: 404 })
       throw new Error(`unexpected ${path}`)
     })
     expect(await controller.signIn(login)).toMatchObject({ phase: 'signed-in' })
-    expect(store.save).toHaveBeenCalledWith('https://pengbao.ecombus.net', expect.objectContaining({
-      token: 'short-access', refreshToken: 'short-refresh'
-    }))
+    expect(store.save).toHaveBeenCalledWith('https://pengbao.ecombus.net', {
+      token: 'short-access', expiresAt: now + 900
+    })
   })
 
   it('keeps the session active and retries after a transient refresh failure', async () => {
@@ -323,8 +320,7 @@ describe('Pengbao account lifecycle', () => {
     fetcher.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname
       if (path === '/api/v1/auths/signin') {
-        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person',
-          expires_at: now + 900, refresh_token: 'short-refresh', refresh_expires_at: now + 900 })
+        return Response.json({ token: 'short-access', id: 'account-a', role: 'user', name: 'Person', expires_at: now + 900 })
       }
       if (path === '/api/v1/auths/sessions') {
         return Response.json({ token: 'access-1', token_type: 'Bearer', expires_at: now + 900,

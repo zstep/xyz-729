@@ -183,9 +183,9 @@ export class PengbaoAccountController {
     this.signingOut = false
     this.options.client.setToken(result.token)
     let session = result
-    if (!restored && result.refreshToken !== undefined) {
-      // Password/MFA sign-in issues a short-lived bearer session. Exchange it
-      // immediately for a renewable session so refresh works across restarts.
+    if (!restored) {
+      // Password/MFA sign-in returns only a short-lived bearer token. Exchange
+      // it immediately for a renewable session so refresh works across restarts.
       try {
         const renewable = await this.options.client.createSession('Pengbao AI Desktop')
         session = { ...result, ...renewable, kind: 'session' }
