@@ -47,6 +47,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:dsh-desktop-model-service',
   'include:dsh-image-generation',
   'include:dsh-desktop-office',
+  'include:dsh-desktop-openui',
   'include:dsh-desktop-package-services',
   'include:dsh-desktop-team-plugins',
   'include:dsh-desktop-workbenches',
@@ -457,7 +458,7 @@ const nativeComputerUse = [
   else expect(ids).toContain('include:ui-cua')
   expect(ids.includes('include:deepseek-chat-import')).toBe(mode === 'desktop')
   expect(ids).not.toContain('include:remote-connection')
-  for (const id of ['include:dsh-desktop-office', 'include:dsh-ppt-composer', 'include:dsh-desktop-workbenches', 'include:dsh-desktop-team-plugins', 'include:dsh-image-generation', 'include:dsh-desktop-package-services']) {
+  for (const id of ['include:dsh-desktop-office', 'include:dsh-desktop-openui', 'include:dsh-ppt-composer', 'include:dsh-desktop-workbenches', 'include:dsh-desktop-team-plugins', 'include:dsh-image-generation', 'include:dsh-desktop-package-services']) {
     expect(ids.includes(id)).toBe(mode === 'desktop')
   }
   expect(ids).not.toContain('include:dsh-desktop-market-installer')
