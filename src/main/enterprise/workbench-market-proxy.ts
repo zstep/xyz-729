@@ -9,7 +9,7 @@ const DEFAULT_TIMEOUT_MS = 120_000
 const FORWARDED_HEADERS = ['content-type', 'accept'] as const
 const ALLOWED_METHODS = new Set(['GET', 'POST'])
 const LOOPBACK_HOST = /^(127\.0\.0\.1|\[::1\]):\d{1,5}$/
-const ROUTE_PREFIX = '/desktop-workbenches'
+const DEFAULT_ROUTE_PREFIX = '/desktop-workbenches'
 
 export interface PengbaoWorkbenchMarketLease {
   contractVersion: 1
@@ -24,6 +24,7 @@ export interface PengbaoWorkbenchMarketProxyOptions {
   fetch?: typeof fetch
   maxBodyBytes?: number
   timeoutMs?: number
+  routePrefix?: string
   /** Gateway authority (`127.0.0.1:<port>`) or a getter for the authority bound at listen time. */
   allowedAuthority?: string | (() => string)
 }
@@ -150,6 +151,8 @@ function readBody(req: IncomingMessage, limit: number, signal: AbortSignal): Pro
 }
 
 export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyOptions): PengbaoWorkbenchMarketProxy {
+  const routePrefix = options.routePrefix ?? DEFAULT_ROUTE_PREFIX
+  if (!/^\/[a-z0-9-]+$/u.test(routePrefix)) throw new Error('Invalid workbench market route prefix')
   const upstreamUrl = fixedUpstreamUrl(options.upstreamUrl)
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -187,7 +190,7 @@ export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyO
     const authority = currentAuthority() ?? '127.0.0.1'
     return {
       contractVersion: 1,
-      baseUrl: `http://${authority}${ROUTE_PREFIX}`,
+      baseUrl: `http://${authority}${routePrefix}`,
       capabilityToken,
       revoke: () => revokeLease(lease)
     }
@@ -206,7 +209,7 @@ export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyO
     const rawUrl = typeof req.url === 'string' ? req.url : ''
     const queryIndex = rawUrl.indexOf('?')
     const pathname = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex)
-    if (!pathname.startsWith(`${ROUTE_PREFIX}/`) || req.method === undefined || !ALLOWED_METHODS.has(req.method)) return fail(res, 404)
+    if (!pathname.startsWith(`${routePrefix}/`) || req.method === undefined || !ALLOWED_METHODS.has(req.method)) return fail(res, 404)
 
     const supplied = Buffer.from(req.headers.authorization ?? '')
     const lease = [...leases].find(item => !item.revoked && supplied.length === item.credential.length && timingSafeEqual(supplied, item.credential))
@@ -235,7 +238,7 @@ export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyO
       const body = method === 'GET' ? undefined : await readBody(req, maxBodyBytes, controller.signal)
       controller.signal.throwIfAborted()
 
-      const subpath = pathname.slice(ROUTE_PREFIX.length)
+      const subpath = pathname.slice(routePrefix.length)
       const query = queryIndex === -1 ? '' : rawUrl.slice(queryIndex + 1)
       const target = `${upstreamUrl}${subpath}${query.length > 0 ? `?${query}` : ''}`
       const headers: Record<string, string> = {}
@@ -270,7 +273,10 @@ export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyO
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff'
       }
-      for (const name of ['content-type', 'content-disposition', 'content-length'] as const) {
+      // fetch() decodes compressed bodies but keeps the compressed
+      // content-length header. Forwarding it would truncate the decoded stream
+      // (for example a gzip catalog response), so let Node frame the length.
+      for (const name of ['content-type', 'content-disposition'] as const) {
         const value = upstream.headers.get(name)
         if (value !== null) responseHeaders[name] = value
       }

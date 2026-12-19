@@ -16,6 +16,7 @@ export type { PengbaoWorkbenchMarketLease } from './workbench-market-proxy'
 
 const DEFAULT_MCP_UPSTREAM_URL = 'https://data.ecombus.net/mcp'
 const WORKBENCH_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/workbenches`
+const TEAM_PLUGIN_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/plugins`
 const WORKBENCH_MARKET_MAX_BODY_BYTES = 16 * 1024 * 1024
 
 const TOP_LEVEL = ['model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'temperature', 'max_tokens', 'max_completion_tokens', 'top_p', 'stop', 'frequency_penalty', 'presence_penalty', 'seed', 'response_format', 'reasoning_effort'] as const
@@ -82,6 +83,11 @@ export interface PengbaoGatewayOptions {
   mcpUpstreamUrl?: string
   /** Fixed Pengbao workbench market upstream; only tests override the default. */
   workbenchMarketUpstreamUrl?: string
+  teamPluginMarketUpstreamUrl?: string
+  /** Preferred loopback port; falls back to an ephemeral port when unavailable. */
+  listenPort?: number
+  /** Stable per-account manual configuration credential. */
+  manualToken?: string
   onFailure?: (failure: PengbaoGatewayFailure) => void
   onImageFailure?: (failure: PengbaoImageFailure) => void
   onModelDenial?: (denial: PengbaoModelDenial) => void
@@ -104,6 +110,7 @@ export interface PengbaoGateway {
   createMcpLease: () => PengbaoMcpLease
   /** Issue a loopback-only workbench market lease; the gateway injects the account JWT upstream. */
   createWorkbenchMarketLease: () => PengbaoWorkbenchMarketLease
+  createTeamPluginMarketLease: () => PengbaoWorkbenchMarketLease
   /** Publish one already-authorized local HTML artifact through the account API. */
   publishHtml: (html: string, password?: string) => Promise<PublishedPageResult>
   publishHtmlBundle: (value: unknown) => Promise<PublishedPageResult>
@@ -288,7 +295,13 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
   const upstreamFetch = options.fetch ?? fetch
   const capabilityToken = randomBytes(32).toString('base64url')
   let credential = Buffer.from(`Bearer ${capabilityToken}`)
-  type ModelGrant = { credential: Buffer; capabilities: ReadonlySet<ModelServiceCapability | 'video.generate'>; models?: ReadonlySet<string>; active: Set<() => void>; revoked: boolean }
+  const CAPABILITY_TOKEN = /^[A-Za-z0-9_-]{32,512}$/
+  if (options.listenPort !== undefined && (!Number.isSafeInteger(options.listenPort) || options.listenPort < 1 || options.listenPort > 65535)) {
+    throw new Error('Invalid gateway port')
+  }
+  const manualToken = options.manualToken
+  if (manualToken !== undefined && !CAPABILITY_TOKEN.test(manualToken)) throw new Error('Invalid manual token')
+  type ModelGrant = { credential: Buffer; capabilities: ReadonlySet<ModelServiceCapability | 'video.generate'>; models?: ReadonlySet<string>; manual?: boolean; active: Set<() => void>; revoked: boolean }
   const modelGrants = new Set<ModelGrant>()
   const defaultChatGrant: ModelGrant = {
     credential,
@@ -322,7 +335,25 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     timeoutMs: Math.max(timeout, 120_000),
     allowedAuthority: () => authority
   })
-  const pluginConfiguration = createPluginConfigurationGateway({ videoModels: signal => videos.models(signal), getGatewayUrl: () => `http://${authority}`, issue: policy => {
+  const teamPluginMarket = createWorkbenchMarketProxy({
+    upstreamUrl: options.teamPluginMarketUpstreamUrl ?? TEAM_PLUGIN_MARKET_UPSTREAM_URL,
+    getJwt: () => jwt,
+    fetch: upstreamFetch,
+    maxBodyBytes: Math.max(maxBody, WORKBENCH_MARKET_MAX_BODY_BYTES),
+    timeoutMs: Math.max(timeout, 120_000),
+    allowedAuthority: () => authority,
+    routePrefix: '/desktop-plugins'
+  })
+  let manualRevoke: (() => void) | undefined
+  if (manualToken !== undefined) {
+    const grant: ModelGrant = { credential: Buffer.from(`Bearer ${manualToken}`),
+      capabilities: new Set(['chat.completions', 'image.generate', 'video.generate']), manual: true, active: new Set(), revoked: false }
+    modelGrants.add(grant)
+    const image = images.createLease({ capabilityToken: manualToken, models: [], capabilities: ['image.generate'], compatibilityOnly: true, manual: true })
+    const video = videos.createLease({ models: [], capabilityToken: manualToken, manual: true })
+    manualRevoke = () => { video.revoke(); image.revoke(); revokeModelGrant(grant) }
+  }
+  const pluginConfiguration = createPluginConfigurationGateway({ videoModels: signal => videos.models(signal), getGatewayUrl: () => `http://${authority}`, manualToken, issue: policy => {
     if (stopping) throw new Error('Gateway is stopped')
     const token = randomBytes(32).toString('base64url')
     const grant: ModelGrant = { credential: Buffer.from(`Bearer ${token}`), capabilities: new Set(policy.capabilities), models: new Set(policy.models), active: new Set(), revoked: false }
@@ -359,6 +390,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     // through to the account-grant routes.
     if (req.url === '/mcp' || req.url?.startsWith('/mcp?')) return mcp.handle(req, res)
     if (req.url === '/desktop-workbenches' || req.url?.startsWith('/desktop-workbenches/') || req.url?.startsWith('/desktop-workbenches?')) return workbenchMarket.handle(req, res)
+    if (req.url === '/desktop-plugins' || req.url?.startsWith('/desktop-plugins/') || req.url?.startsWith('/desktop-plugins?')) return teamPluginMarket.handle(req, res)
     // Image routes authenticate against runtime-scoped image leases, never chat-only credentials.
     if (req.url?.startsWith('/v1/image-generation/') || req.url?.startsWith('/v1/images/')) {
       const supplied = Buffer.from(req.headers.authorization ?? '')
@@ -373,16 +405,18 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     if (!grant || grant.revoked) return fail(res, 401)
     const modelUrl = req.method === 'GET' && typeof req.url === 'string' && req.url.startsWith('/v1/models?')
       ? new URL(req.url, 'http://gateway.local') : undefined
+    const exactModels = req.method === 'GET' && req.url === '/v1/models'
     const imageModelsOnly = modelUrl?.pathname === '/v1/models' && modelUrl.searchParams.get('kind') === 'image'
-    const isModels = req.method === 'GET' && req.url === '/v1/models' && grant.models === undefined
-    const isPluginModels = req.method === 'GET' && grant.models !== undefined &&
-      ((req.url === '/v1/models' && grant.capabilities.has('chat.completions')) ||
-       (imageModelsOnly && grant.capabilities.has('image.generate')))
-    const isPluginChat = req.method === 'POST' && req.url === '/v1/chat/completions' && grant.models !== undefined && grant.capabilities.has('chat.completions')
+    const isManual = grant.manual === true
+    const isModels = exactModels && !isManual && grant.models === undefined
+    const isPluginModels = (isManual || grant.models !== undefined) && (
+      (exactModels && (isManual || grant.capabilities.has('chat.completions') || grant.capabilities.has('image.generate'))) ||
+      (imageModelsOnly && grant.capabilities.has('image.generate')))
+    const isPluginChat = req.method === 'POST' && req.url === '/v1/chat/completions' && grant.capabilities.has('chat.completions') && (grant.models !== undefined || isManual)
     const isChat = req.method === 'POST' && req.url === '/v1/chat/completions' && grant.capabilities.has('chat.completions')
     const isDefaults = req.method === 'GET' && req.url === '/v1/model-service/defaults' && grant.capabilities.has('chat.completions') && grant.models === undefined
     if (!isModels && !isPluginModels && !isPluginChat && !isChat && !isDefaults) return fail(res, 404)
-    if (!grant.capabilities.has('chat.completions') && !isDefaults) return fail(res, 401)
+    if (!grant.capabilities.has('chat.completions') && !isDefaults && !isPluginModels) return fail(res, 401)
     const bodyLimit = isChat || isPluginChat ? maxChatBody : maxBody
     if (active.size >= maxConcurrent) return fail(res, 429)
     const started = Date.now()
@@ -564,8 +598,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       const declaredBytes = Number(req.headers['content-length'] ?? 0)
       if (declaredBytes > bodyLimit) throw new BodySizeFailure(declaredBytes, 'declared')
       const body = isChat || isPluginChat ? chatBody(await readBody(req, bodyLimit, controller.signal)) : undefined
-      if (body && grant.models !== undefined) {
-        if (!grant.models.has(body.model as string)) denyLocal('not-granted', 'chat', body.model as string)
+      if (body && (grant.models !== undefined || isManual)) {
+        if (grant.models !== undefined && !grant.models.has(body.model as string)) denyLocal('not-granted', 'chat', body.model as string)
         // Compatibility chat currently supports text/tool inference only, never arbitrary media URLs.
         if ((body.messages as Record<string, unknown>[]).some(message => {
           const content = message.content
@@ -576,8 +610,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
         const catalog = index.catalog
         if (!Array.isArray(catalog.data)) throw new RequestFailure(502)
         const catalogIds = new Set(catalog.data.flatMap((item: unknown) => item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' ? [item.id] : []))
-        const explicitAllowed = grant.models === undefined || grant.models.has(body.model as string)
-        const isDefaultAlias = body.model === 'pengbao-default-chat' && grant.models?.has('pengbao-default-chat')
+        const explicitAllowed = isManual || grant.models === undefined || grant.models.has(body.model as string)
+        const isDefaultAlias = body.model === 'pengbao-default-chat' && (isManual || grant.models?.has('pengbao-default-chat'))
         if (isDefaultAlias) {
           const current = (await defaults()).find(id => catalogIds.has(id) && visibleFor(index, id, 'text'))
           if (!current) denyLocal('not-in-catalog', 'chat', body.model as string)
@@ -585,18 +619,53 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
         } else {
           if (!explicitAllowed) denyLocal('not-granted', 'chat', body.model as string)
           if (!catalogIds.has(body.model as string)) denyLocal('not-in-catalog', 'chat', body.model as string)
-          if (grant.models !== undefined && (await taggedImageIds()).has(body.model as string)) denyLocal('image-classified', 'chat', body.model as string)
+          if ((grant.models !== undefined || isManual) && (await taggedImageIds()).has(body.model as string)) denyLocal('image-classified', 'chat', body.model as string)
         }
         if (!visibleFor(index, body.model as string, 'text')) denyLocal('not-in-catalog', 'chat', body.model as string)
       }
       if (isPluginModels) {
+        if (isManual) {
+          const index = await clientIndex()
+          const catalog = catalogModels(index.catalog.data)
+          const imageOnly = imageModelsOnly || !grant.capabilities.has('chat.completions')
+          let imageIds: Set<string>
+          try { imageIds = await imageCatalogIds() }
+          catch (error) {
+            if (imageOnly) throw error
+            imageIds = new Set()
+          }
+          const nameOf = (id: string) => modelDisplayName(id, catalog.get(id))
+          if (imageOnly) {
+            res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+            res.end(JSON.stringify({ object: 'list', data: [...imageIds].map(id => ({ id, object: 'model', name: nameOf(id), capabilities: { image_generation: true } })) }))
+            return
+          }
+          const rows = new Map<string, { id: string; object: 'model'; name: string; capabilities: Record<string, boolean> }>()
+          const add = (id: string, kind: 'text' | 'image'): void => {
+            let row = rows.get(id)
+            if (!row) { row = { id, object: 'model', name: nameOf(id), capabilities: {} }; rows.set(id, row) }
+            if (kind === 'text') row.capabilities.chat_completion = true
+            else row.capabilities.image_generation = true
+          }
+          if (Array.isArray(index.catalog.data)) {
+            for (const entry of index.catalog.data) {
+              const id = modelEntryId(entry)
+              if (id && visibleFor(index, id, 'text')) add(id, 'text')
+            }
+          }
+          for (const id of imageIds) add(id, 'image')
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify({ object: 'list', data: [...rows.values()] }))
+          return
+        }
         const allowed = [...(grant.models ?? [])]
-        if (imageModelsOnly) {
+        const imageOnly = imageModelsOnly || !grant.capabilities.has('chat.completions')
+        if (imageOnly) {
           // Image plugins ask for their own catalog; returning chat or video
           // models here pollutes the image-model picker.
           const imageIds = await imageCatalogIds()
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-          res.end(JSON.stringify({ object: 'list', data: allowed.filter(model => imageIds.has(model)).map(id => ({ id, object: 'model', name: id })) }))
+          res.end(JSON.stringify({ object: 'list', data: allowed.filter(model => imageIds.has(model)).map(id => ({ id, object: 'model', name: id, capabilities: { image_generation: true } })) }))
           return
         }
         const index = await clientIndex()
@@ -843,8 +912,18 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
   }
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve() })
+    const attempt = (port: number, fallback: boolean): void => {
+      const onError = (error: NodeJS.ErrnoException): void => {
+        server.off('listening', onListening)
+        if (!fallback && port !== 0 && error?.code === 'EADDRINUSE') { attempt(0, true); return }
+        reject(error)
+      }
+      const onListening = (): void => { server.off('error', onError); resolve() }
+      server.once('error', onError)
+      server.once('listening', onListening)
+      server.listen(port, '127.0.0.1')
+    }
+    attempt(options.listenPort ?? 0, false)
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Gateway did not bind')
@@ -860,17 +939,21 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     createPluginConfigurationLease: pluginConfiguration.createLease,
     createMcpLease: mcp.createLease,
     createWorkbenchMarketLease: workbenchMarket.createLease,
+    createTeamPluginMarketLease: teamPluginMarket.createLease,
     publishHtml,
     publishHtmlBundle,
     setPublishedPassword,
     stop: () => {
       if (stopPromise) return stopPromise
       stopping = true
+      manualRevoke?.()
+      manualRevoke = undefined
       pluginConfiguration.stop()
       images.stop()
       videos.stop()
       const mcpStopped = mcp.stop()
       const workbenchMarketStopped = workbenchMarket.stop()
+      const teamPluginMarketStopped = teamPluginMarket.stop()
       for (const grant of modelGrants) revokeModelGrant(grant)
       credential = Buffer.alloc(0)
       jwt = ''
@@ -878,6 +961,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       stopPromise = Promise.all([
         mcpStopped,
         workbenchMarketStopped,
+        teamPluginMarketStopped,
         new Promise<void>(resolve => {
           server.close(() => resolve())
           server.closeAllConnections()
