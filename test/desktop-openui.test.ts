@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DESKTOP_PRODUCT_PATCH, DESKTOP_SAFE_PRODUCT_PATCH } from '../src/main/shell/product-patch'
+// The Host plugin is plain ESM JavaScript without TypeScript declarations.
+// @ts-expect-error TS7016
 import { openuiTool } from '../packages/dsh-desktop-openui/index.js'
 import { projectRoot } from './patch-path'
 
