@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml'
 import { composeEntries, readDisabledProfileBundles } from '@deepseek-ai/dsh-app-boot'
-import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
+import { PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { readModelServiceConsumerDeclaration, type ModelServiceCapability, type ModelServiceConsumerDeclaration } from '../../shared/model-service'
 import { readEffectiveDisabledHostPlugins } from './host-plugin-selection'
 import { SAFE_MODE_PROFILE } from '../recovery/safe-mode-profile'
@@ -19,6 +19,10 @@ export interface ModelServiceConsumer {
 }
 
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
+// app-boot migrates the retired Computer Use bundle out of profiles before
+// composition; discovery runs earlier and must ignore the same retired names
+// instead of treating their removed package as a broken profile.
+const RETIRED_PROFILE_BUNDLES = new Set<string>([...RETIRED_BUNDLES, '@deepseek-ai/dsh-cua-bundle'])
 const semver = (value: unknown): value is string => typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(value)
 const MAX_MANIFEST_BYTES = 262_144
 const MAX_PROFILE_BUNDLES = 512
@@ -259,7 +263,7 @@ export async function discoverModelServiceConsumers(
   const directory = join(dshHome, 'profiles', profile)
   const candidates = new Map<string, Candidate>()
   const disabled = readDisabledProfileBundles(directory)
-  const bundles = await profileBundleIds(directory, profile)
+  const bundles = (await profileBundleIds(directory, profile)).filter(id => !RETIRED_PROFILE_BUNDLES.has(id))
   const sources: StaticSource[] = []
   const bundleLayers: StaticRow[][] = []
   const sourceId = (source: StaticSource): number => sources.push(source) - 1

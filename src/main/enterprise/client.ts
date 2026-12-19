@@ -1,5 +1,6 @@
 import { PENGBAO_PRODUCT } from './config'
 import { entryClientAccess, type ClientAccess, type ClientSurface } from './client-access'
+import { nodeHttpFetch } from './node-http-fetch'
 
 export const PENGBAO_SERVER = PENGBAO_PRODUCT.serverUrl
 export const PENGBAO_REQUEST_TIMEOUT_MS = 15_000
@@ -85,7 +86,7 @@ export class PengbaoClient {
   private readonly server: URL
   private token?: string
   constructor(options: { fetch?: FetchLike; server?: string } = {}) {
-    this.fetcher = options.fetch ?? fetch
+    this.fetcher = options.fetch ?? nodeHttpFetch
     this.server = validateServerUrl(options.server ?? PENGBAO_SERVER)
   }
 

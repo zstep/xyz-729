@@ -168,6 +168,15 @@ describe('static model consumer discovery follows Harness composition', () => {
     await expect(request).rejects.not.toThrow('private-fixture-value')
   })
 
+  it('ignores retired bundles that app-boot removes before composing a profile', async () => {
+    const f = await fixture()
+    await f.pkg('fixture-consumer', { declaration, patch: '- insert:\n    - id: consumer\n      name: fixture-consumer\n' })
+    await f.manifest(['@deepseek-ai/dsh-cua-bundle', '@deepseek-ai/dsh-personalized-recommendations', 'fixture-consumer'])
+    expect((await f.discover()).map(consumer => consumer.id)).toEqual(['fixture-consumer'])
+    await f.manifest(['@deepseek-ai/dsh-cua-bundle'])
+    expect(await f.discover()).toEqual([])
+  })
+
   it('fails closed for malformed active layers and missing active bundles', async () => {
     const f = await fixture()
     await f.manifest(['missing-bundle'])
