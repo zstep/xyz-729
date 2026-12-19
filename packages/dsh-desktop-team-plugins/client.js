@@ -88,9 +88,10 @@ window.__ModuleLoader__.load({
       return normalized
     }
     function visibilitySummary(entry) {
-      if (entry.visibility === 'everyone') return t('visibilityPublic')
+      if (entry.accessScope === 'public' || entry.visibility === 'everyone') return t('visibilityPublic')
+      if (entry.accessScope === 'selected') return t('visibilitySelected')
       if (entry.visibility === 'groups') return t('visibilityGroups')
-      if (entry.visibility === 'private' && entry.mine) return t('visibilityPrivate')
+      if (entry.accessScope === 'private' || entry.visibility === 'private') return t('visibilityPrivate')
       return entry.mine ? t('visibilityPrivate') : t('visibilitySelected')
     }
     function ensureStyles() {
@@ -235,15 +236,40 @@ window.__ModuleLoader__.load({
       const openShare = (entry) => {
         const name = entry?.packageName || ''
         const installedEntry = installed.find(item => item.name === name)
+        const publishedEntry = published.find(item => item.packageName === name || (entry && item.id === entry.id))
         setSharePlugin(name || (installed[0]?.name || ''))
-        setShareTitle(entry?.name || installedEntry?.title || '')
-        setShareZh(entry?.description?.zh || installedEntry?.description || '')
-        setShareEn(entry?.description?.en || '')
-        setShareCategory(entry?.category || 'general')
-        setShareLicense(entry?.license || installedEntry?.license || 'Internal')
-        const initialMode = supportsGrants ? 'public' : 'everyone'
-        setShareMode(initialMode)
-        setSelectedUsers([]); setSelectedTeams([]); setSelectedGroups([])
+        setShareTitle(publishedEntry?.name || entry?.name || installedEntry?.title || '')
+        setShareZh(publishedEntry?.description?.zh || entry?.description?.zh || installedEntry?.description || '')
+        setShareEn(publishedEntry?.description?.en || entry?.description?.en || '')
+        setShareCategory(publishedEntry?.category || entry?.category || 'general')
+        setShareLicense(publishedEntry?.license || entry?.license || installedEntry?.license || 'Internal')
+        let nextMode = supportsGrants ? 'public' : 'everyone'
+        let nextUsers = []
+        let nextGroups = []
+        let nextTeams = []
+        if (publishedEntry) {
+          const grants = Array.isArray(publishedEntry.accessGrants) ? publishedEntry.accessGrants : null
+          if (grants) {
+            if (!supportsGrants) {
+              nextMode = publishedEntry.visibility === 'groups' ? 'groups' : publishedEntry.visibility === 'private' ? 'private' : 'everyone'
+              nextGroups = Array.isArray(publishedEntry.allowedGroupIds) ? publishedEntry.allowedGroupIds : grants.filter(item => item.principal_type === 'group').map(item => item.principal_id)
+            } else if (grants.some(item => item.principal_type === 'user' && item.principal_id === '*')) {
+              nextMode = 'public'
+            } else if (grants.length === 0) {
+              nextMode = 'private'
+            } else {
+              nextMode = 'selected'
+              nextUsers = grants.filter(item => item.principal_type === 'user').map(item => item.principal_id)
+              nextGroups = grants.filter(item => item.principal_type === 'group').map(item => item.principal_id)
+              nextTeams = grants.filter(item => item.principal_type === 'team').map(item => item.principal_id)
+            }
+          } else if (!supportsGrants) {
+            nextMode = publishedEntry.visibility === 'groups' ? 'groups' : publishedEntry.visibility === 'private' ? 'private' : 'everyone'
+            nextGroups = Array.isArray(publishedEntry.allowedGroupIds) ? publishedEntry.allowedGroupIds : []
+          }
+        }
+        setShareMode(nextMode)
+        setSelectedUsers(nextUsers); setSelectedTeams(nextTeams); setSelectedGroups(nextGroups)
         setUserQuery(''); setUserResults([])
         setShareOpen(true)
       }

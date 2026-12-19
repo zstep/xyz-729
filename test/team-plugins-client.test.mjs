@@ -78,5 +78,6 @@ describe('team plugins client', () => {
     expect(client.visibilitySummary({ visibility: 'everyone' })).toMatch(/公开|Public/)
     expect(client.visibilitySummary({ visibility: 'groups' })).toMatch(/群组|groups/)
     expect(client.visibilitySummary({ visibility: 'private', mine: true })).toMatch(/仅自己|Only me/)
+    expect(client.visibilitySummary({ accessScope: 'selected', visibility: 'private', mine: true })).toMatch(/指定|Selected/)
   })
 })

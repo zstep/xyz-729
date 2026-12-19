@@ -308,6 +308,17 @@ export function apply(ctx, config) {
     }
   }
   ctx.connection.fetch.register({
+    path: '/api/desktop-workbenches/publish/published',
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch() {
+      try {
+        const data = await marketRequest('manage')
+        return Response.json({ workbenches: Array.isArray(data.workbenches) ? data.workbenches : [] }, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) { return installFailure(error, '无法读取已发布的工作台。') }
+    }
+  })
+  ctx.connection.fetch.register({
     path: '/api/desktop-workbenches/publish/users',
     methods: ['GET'],
     requestBody: 'buffered',

@@ -1332,6 +1332,12 @@ Start by asking for the first piece of information still missing.`,
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
         return data
       }
+      async readPublishedWorkbenches() {
+        const response = await this.request(`${PUBLISH_API}/published`, { credentials: 'same-origin', cache: 'no-store' })
+        const data = await readWorkbenchJson(response)
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+        return Array.isArray(data.workbenches) ? data.workbenches : []
+      }
       async readPublishUsers(query) {
         const response = await this.request(`${PUBLISH_API}/users?query=${encodeURIComponent(query)}`, { credentials: 'same-origin', cache: 'no-store' })
         const data = await readWorkbenchJson(response)
@@ -2580,11 +2586,36 @@ Start by asking for the first piece of information still missing.`,
       useDialogFocus(true, dismiss, dialogRef)
       React.useEffect(() => {
         let alive = true
-        service.readPublishAudience()
-          .then((data) => {
+        Promise.all([
+          service.readPublishAudience(),
+          service.readPublishedWorkbenches().catch(() => [])
+        ])
+          .then(([data, publishedList]) => {
             if (!alive) return
             setAudience(data)
-            if (data?.capabilities?.accessGrants === true) setVisibility(current => current === 'everyone' ? 'public' : current)
+            const supports = data?.capabilities?.accessGrants === true
+            const pluginNameForEntry = service.pluginFor(entry)
+            const published = Array.isArray(publishedList)
+              ? publishedList.find(item => item?.distribution?.name === pluginNameForEntry || item?.owner === data?.user?.name && item?.name === title)
+              : undefined
+            if (supports) {
+              const grants = Array.isArray(published?.accessGrants) ? published.accessGrants : null
+              if (grants && grants.some(grant => grant.principal_type === 'user' && grant.principal_id === '*')) {
+                setVisibility('public')
+              } else if (grants && grants.length === 0) {
+                setVisibility('private')
+              } else if (grants) {
+                setVisibility('selected')
+                setUserIds(grants.filter(grant => grant.principal_type === 'user').map(grant => grant.principal_id))
+                setGroupIds(grants.filter(grant => grant.principal_type === 'group').map(grant => grant.principal_id))
+                setTeamIds(grants.filter(grant => grant.principal_type === 'team').map(grant => grant.principal_id))
+              } else {
+                setVisibility(current => current === 'everyone' ? 'public' : current)
+              }
+            } else if (published) {
+              setVisibility(published.visibility === 'groups' ? 'groups' : published.visibility === 'private' ? 'private' : 'everyone')
+              setGroupIds(Array.isArray(published.allowedGroupIds) ? published.allowedGroupIds : [])
+            }
           })
           .catch((failure) => { if (alive) setError(failure instanceof Error ? failure.message : String(failure)) })
           .finally(() => { if (alive) setLoading(false) })
