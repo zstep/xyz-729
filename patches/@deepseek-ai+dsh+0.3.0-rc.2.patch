@@ -57,7 +57,7 @@ index b4131a6..62c46b6 100644
 diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek-ai/dsh/package.json
 --- a/node_modules/@deepseek-ai/dsh/package.json
 +++ b/node_modules/@deepseek-ai/dsh/package.json
-@@ -123,6 +123,20 @@
+@@ -123,6 +123,21 @@
      "@deepseek-ai/dsh-session-auto-resume": "0.3.0-rc.2",
      "@deepseek-ai/dsh-client-ui-exec-host": "0.3.0-rc.2"
    },
