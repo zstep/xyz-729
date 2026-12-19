@@ -173,9 +173,13 @@ export function createTeamPluginMarket(config, deps = {}) {
     async users(request) {
       try {
         requireMarket()
-        const query = new URL(request.url).searchParams.get('query') ?? ''
-        if (query.trim() === '') return Response.json({ users: [] }, { headers: { 'cache-control': 'no-store' } })
-        return Response.json(await requestUpstream(`users?query=${encodeURIComponent(query)}`), { headers: { 'cache-control': 'no-store' } })
+        const params = new URL(request.url).searchParams
+        const query = (params.get('query') ?? '').trim()
+        const rawLimit = Number(params.get('limit'))
+        const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(50, rawLimit) : 20
+        const search = new URLSearchParams({ limit: String(limit) })
+        if (query !== '') search.set('query', query)
+        return Response.json(await requestUpstream(`users?${search.toString()}`), { headers: { 'cache-control': 'no-store' } })
       } catch (error) { return failure(error, '无法搜索用户。') }
     },
     async published() {

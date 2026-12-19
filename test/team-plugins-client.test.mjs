@@ -77,7 +77,46 @@ describe('team plugins client', () => {
     const client = await loadClient()
     expect(client.visibilitySummary({ visibility: 'everyone' })).toMatch(/公开|Public/)
     expect(client.visibilitySummary({ visibility: 'groups' })).toMatch(/群组|groups/)
-    expect(client.visibilitySummary({ visibility: 'private', mine: true })).toMatch(/仅自己|Only me/)
+    expect(client.visibilitySummary({ visibility: 'private', mine: true })).toMatch(/仅自己|Only me|私有|Private/)
     expect(client.visibilitySummary({ accessScope: 'selected', visibility: 'private', mine: true })).toMatch(/指定|Selected/)
+  })
+
+  it('publishes web-style private access lists and public grants', async () => {
+    const client = await loadClient()
+    expect(client.buildPublishGrants('public')).toEqual([
+      { principal_type: 'user', principal_id: '*', permission: 'read' }
+    ])
+    expect(client.buildPublishGrants('private')).toEqual([])
+    expect(client.buildPublishGrants('selected', {})).toEqual([])
+    expect(client.buildPublishGrants('selected', {
+      users: [{ id: 'u1', name: 'Alice' }],
+      groups: ['g1', 'g1'],
+      teams: ['t1']
+    })).toEqual([
+      { principal_type: 'user', principal_id: 'u1', permission: 'read' },
+      { principal_type: 'group', principal_id: 'g1', permission: 'read' },
+      { principal_type: 'team', principal_id: 't1', permission: 'read' }
+    ])
+  })
+
+  it('reads existing grants back into the web-style access selection', async () => {
+    const client = await loadClient()
+    expect(client.selectionFromGrants([
+      { principal_type: 'user', principal_id: '*', permission: 'read' }
+    ])).toEqual({ mode: 'public', users: [], groups: [], teams: [] })
+    expect(client.selectionFromGrants([
+      { principal_type: 'user', principal_id: 'u1', permission: 'read' },
+      { principal_type: 'group', principal_id: 'g1', permission: 'read' },
+      { principal_type: 'team', principal_id: 't1', permission: 'read' }
+    ])).toEqual({ mode: 'private', users: ['u1'], groups: ['g1'], teams: ['t1'] })
+    expect(client.selectionFromGrants([])).toEqual({ mode: 'private', users: [], groups: [], teams: [] })
+    expect(client.selectionFromGrants(undefined)).toEqual({ mode: 'private', users: [], groups: [], teams: [] })
+  })
+
+  it('keeps built-in categories so the publish form works when the catalog is unavailable', async () => {
+    const client = await loadClient()
+    expect(client.DEFAULT_CATEGORIES.map(item => item.id)).toEqual([
+      'general', 'office', 'data', 'development', 'design', 'sales', 'finance', 'hr', 'other'
+    ])
   })
 })
