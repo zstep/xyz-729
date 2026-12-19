@@ -1,0 +1,30 @@
+runId=50447368182 attempt=1 sha=f3ec0f7799b08781779e4a3d99e1ee8c2a2f15be
+uploaded and SHA-256 verified pengbao/desktop/pengbao-ai-0.15.1.12-50447368182-1-mac-arm64.dmg (460839281 bytes)
+Traceback (most recent call last):
+  File "/home/runner/work/_temp/oss-env/lib/python3.12/site-packages/urllib3/response.py", line 949, in _error_catcher
+    yield
+  File "/home/runner/work/_temp/oss-env/lib/python3.12/site-packages/urllib3/response.py", line 1087, in _raw_read
+    raise IncompleteRead(self._fp_bytes_read, self.length_remaining)
+urllib3.exceptions.IncompleteRead: IncompleteRead(351075759 bytes read, 119314745 more expected)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/runner/work/xyz-729/xyz-729/scripts/mirror-to-oss.py", line 240, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/runner/work/xyz-729/xyz-729/scripts/mirror-to-oss.py", line 182, in main
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+  File "/home/runner/work/xyz-729/xyz-729/scripts/mirror-to-oss.py", line 182, in <lambda>
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/_temp/oss-env/lib/python3.12/site-packages/urllib3/response.py", line 1160, in read
+    data = self._raw_read(amt)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/_temp/oss-env/lib/python3.12/site-packages/urllib3/response.py", line 1065, in _raw_read
+    with self._error_catcher():
+  File "/usr/lib/python3.12/contextlib.py", line 158, in __exit__
+    self.gen.throw(value)
+  File "/home/runner/work/_temp/oss-env/lib/python3.12/site-packages/urllib3/response.py", line 969, in _error_catcher
+    raise ProtocolError(arg, e) from e
+urllib3.exceptions.ProtocolError: ('Connection broken: IncompleteRead(351075759 bytes read, 119314745 more expected)', IncompleteRead(351075759 bytes read, 119314745 more expected))
