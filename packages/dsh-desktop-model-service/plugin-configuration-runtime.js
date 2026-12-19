@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
 import { createPluginConfigurationBroker } from './private.js'
-import { configurationSchemaDigest } from './plugin-config-analysis.js'
 import { identifier } from './common.js'
 
 const installed = new WeakMap()
@@ -34,7 +33,6 @@ const ID = /^[A-Za-z0-9_@.-]{1,128}$/u
 const PACKAGE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
 const SEMVER = /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?$/
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-const schemaDigest = schema => { try { return configurationSchemaDigest(schema) } catch { fail('BINDINGS_UNAVAILABLE') } }
 const clone = value => structuredClone(value)
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 const marker = (id, field) => `pengbao-runtime:${id}:${field}`
@@ -202,6 +200,10 @@ export async function installPluginConfigurationRuntime(ctx) {
   const active = new Map()
   let disposed = false
   const controller = Object.freeze({
+    async manual(options) {
+      if (disposed) fail('UNAVAILABLE')
+      return broker.manual(options)
+    },
     async videoModels(options) { return broker.videoModels(options) },
     async activate(record, configDigest = record.configDigest) {
       if (disposed) fail('UNAVAILABLE')

@@ -18,6 +18,7 @@ export function createPluginConfigurationGateway(options: {
   getGatewayUrl(): string
   issue(policy: PluginConfigurationPolicy): { capabilityToken: string; revoke(): void }
   videoModels?: (signal: AbortSignal) => Promise<unknown>
+  manualToken?: string
 }) {
   type Broker = { credential: Buffer; children: Map<string, { revoke(): void }>; active: Set<AbortController>; revoked: boolean }
   const brokers = new Set<Broker>()
@@ -63,13 +64,14 @@ export function createPluginConfigurationGateway(options: {
       const fail = (status: number) => respond(res, status, { error: { type: 'plugin_configuration_error', message: 'Plugin configuration request failed',
         ...(status === 403 && denial && REASON.test(denial) ? { reason: denial } : {}) } })
       const catalog = req.method === 'GET' && req.url === '/v1/plugin-configuration/video-models'
-      if (!catalog && (req.method !== 'POST' || (req.url !== '/v1/plugin-configuration/issue' && req.url !== '/v1/plugin-configuration/revoke'))) return fail(404)
+      const manual = req.method === 'GET' && req.url === '/v1/plugin-configuration/manual'
+      if (!catalog && !manual && (req.method !== 'POST' || (req.url !== '/v1/plugin-configuration/issue' && req.url !== '/v1/plugin-configuration/revoke'))) return fail(404)
       const supplied = Buffer.from(req.headers.authorization ?? '')
       const broker = [...brokers].find(item => supplied.length === item.credential.length && timingSafeEqual(supplied, item.credential))
       if (!broker || broker.revoked || stopped) return fail(401)
       const issue = req.method === 'POST' && req.url === '/v1/plugin-configuration/issue'
       const remove = req.method === 'POST' && req.url === '/v1/plugin-configuration/revoke'
-      if (!issue && !remove && !catalog) return fail(404)
+      if (!issue && !remove && !catalog && !manual) return fail(404)
       if (broker.active.size >= 4) return fail(429)
       const controller = new AbortController()
       broker.active.add(controller)
@@ -81,6 +83,10 @@ export function createPluginConfigurationGateway(options: {
       let abort = () => {}
       try {
         const work = async () => {
+          if (manual) {
+            if (options.manualToken === undefined) throw new Error('Manual configuration unavailable')
+            return { baseUrl: `${options.getGatewayUrl()}/v1`, apiKey: options.manualToken }
+          }
           if (catalog) return { data: await options.videoModels?.(controller.signal) ?? [] }
           const input = await read(req, controller.signal)
           if (remove) {

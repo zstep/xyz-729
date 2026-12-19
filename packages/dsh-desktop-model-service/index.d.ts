@@ -106,8 +106,6 @@ export interface SettingsDescriptor {
 export interface SettingsAccess {
   describe(options?: { redactSecrets?: boolean }): readonly SettingsDescriptor[]
 }
-export { createPluginConfigurationController, setupPluginConfiguration } from './plugin-configuration.js'
-export type { PluginConfigurationController, PluginConfigurationPublicPlan, PluginConfigurationPublicWrite } from './plugin-configuration.js'
 export declare const Config: unknown
 export declare const name: 'dsh-desktop-model-service'
 export declare const inject: readonly ['llm', 'settings']

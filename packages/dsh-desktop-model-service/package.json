@@ -32,11 +32,6 @@
       "import": "./config-bindings.js",
       "default": "./config-bindings.js"
     },
-    "./plugin-config-analysis": {
-      "types": "./plugin-config-analysis.d.ts",
-      "import": "./plugin-config-analysis.js",
-      "default": "./plugin-config-analysis.js"
-    },
     "./package.json": "./package.json"
   },
   "dsh": {

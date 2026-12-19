@@ -5,8 +5,6 @@ import { isHarnessShellUrl, type HarnessBootPayload } from '../shared/harness-bo
 export { HARNESS_SHELL_URL, isHarnessShellUrl } from '../shared/harness-boot'
 const SHELL_ORIGIN = 'dsh-desktop://harness'
 const TIMEOUT_MS = 30_000
-// Includes evidence/catalog preflight plus the analyzer's bounded 120-second work.
-const ANALYSIS_TIMEOUT_MS = 150_000
 // Painting returns its JSON only after generation/editing and image storage finish.
 const IMAGE_PAINT_TIMEOUT_MS = 240_000
 // Market search waits for the index's bounded 90-second download and parsing.
@@ -237,9 +235,8 @@ let timedOut = false
     if (!backend) return new Response('Harness unavailable', { status: 503, headers: { 'cache-control': 'no-store' } })
 const painting = request.method === 'POST' && url.pathname === '/plugins/copylee-image-gen/paint'
     const marketSearch = request.method === 'POST' && url.pathname === '/api/pluginMarket/search'
-    const configurationAnalysis = request.method === 'POST' && url.pathname === '/api/model-service.configuration.analyze'
     const isWorkbenchInstall = request.method === 'POST' && url.pathname === WORKBENCH_INSTALL_PATH
-    const timeoutMs = isWorkbenchInstall ? WORKBENCH_INSTALL_TIMEOUT_MS : painting ? IMAGE_PAINT_TIMEOUT_MS : marketSearch ? MARKET_SEARCH_TIMEOUT_MS : configurationAnalysis ? ANALYSIS_TIMEOUT_MS : TIMEOUT_MS
+    const timeoutMs = isWorkbenchInstall ? WORKBENCH_INSTALL_TIMEOUT_MS : painting ? IMAGE_PAINT_TIMEOUT_MS : marketSearch ? MARKET_SEARCH_TIMEOUT_MS : TIMEOUT_MS
     const operation = this.operation(request.signal, timeoutMs)
     try {
       const headers = new Headers(request.headers)
@@ -305,7 +302,7 @@ const painting = request.method === 'POST' && url.pathname === '/plugins/copylee
     } catch {
       operation.finish()
       if (operation.timedOut()) return Response.json(
-        configurationAnalysis ? { code: 'ANALYSIS_TIMEOUT' } : {
+        {
           error: painting
             ? 'Image operation timed out. The server may still have generated and charged for the image. Do not automatically retry.'
             : 'Harness request timed out.'

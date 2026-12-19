@@ -162,7 +162,7 @@ function normalizeModels(value: unknown): { id: string; name: string }[] {
   return models
 }
 
-interface ImageLeaseScope { capabilityToken?: string; models: readonly string[]; capabilities: readonly ('image.generate' | 'image.edit')[]; compatibilityOnly?: boolean }
+interface ImageLeaseScope { capabilityToken?: string; models: readonly string[]; capabilities: readonly ('image.generate' | 'image.edit')[]; compatibilityOnly?: boolean; manual?: boolean }
 
 async function promptBody(req: IncomingMessage, limit: number, signal: AbortSignal, batch = false, compatibility = false, edit = false): Promise<ImageInput> {
   if (req.headers['content-encoding']) throw new ImageFailure(400, 'IMAGE_INVALID_REQUEST')
@@ -466,7 +466,7 @@ export function createImageGateway(options: {
   maxConcurrent: number
   onFailure?: (failure: PengbaoImageFailure) => void
 }): { createLease: (scope?: ImageLeaseScope) => PengbaoImageLease; handle: (req: IncomingMessage, res: ServerResponse) => Promise<void>; stop: () => void } {
-  type Lease = { credential: Buffer; models?: ReadonlySet<string>; capabilities?: ReadonlySet<'image.generate' | 'image.edit'>; compatibilityOnly: boolean; active: Set<AbortController>; revoked: boolean }
+  type Lease = { credential: Buffer; models?: ReadonlySet<string>; capabilities?: ReadonlySet<'image.generate' | 'image.edit'>; compatibilityOnly: boolean; manual: boolean; active: Set<AbortController>; revoked: boolean }
   const leases = new Set<Lease>()
   let activeCount = 0
   let stopped = false
@@ -593,7 +593,7 @@ export function createImageGateway(options: {
     createLease: (scope) => {
       if (stopped) throw new Error('Image gateway is stopped')
       const capabilityToken = scope?.capabilityToken ?? randomBytes(32).toString('base64url')
-      const lease: Lease = { credential: Buffer.from(`Bearer ${capabilityToken}`), ...(scope ? { models: new Set(scope.models), capabilities: new Set(scope.capabilities) } : {}), compatibilityOnly: scope?.compatibilityOnly ?? false, active: new Set(), revoked: false }
+      const lease: Lease = { credential: Buffer.from(`Bearer ${capabilityToken}`), ...(scope ? { models: new Set(scope.models), capabilities: new Set(scope.capabilities) } : {}), compatibilityOnly: scope?.compatibilityOnly ?? false, manual: scope?.manual === true, active: new Set(), revoked: false }
       leases.add(lease)
       return { capabilityToken, revoke: () => revoke(lease) }
     },
@@ -656,8 +656,8 @@ export function createImageGateway(options: {
         const input = isModels ? undefined :
           isEditCompatibility ? await editCompatibilityBody(req, Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 2 * 1024 * 1024, controller.signal) :
             await promptBody(req, isEdit ? Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 65_536 : Math.min(options.maxBodyBytes, 65_536), controller.signal, isBatch, isCompatibility, isEdit)
-        if (isCompatibility && input?.model !== 'pengbao-default-image' && (!input?.model || !lease.models?.has(input.model))) throw new ImageFailure(403, 'IMAGE_MODEL_UNAVAILABLE')
-        if (isCompatibility && input?.model === 'pengbao-default-image' && !lease.models?.has('pengbao-default-image')) throw new ImageFailure(403, 'IMAGE_MODEL_UNAVAILABLE')
+        if (isCompatibility && !lease.manual && input?.model !== 'pengbao-default-image' && (!input?.model || !lease.models?.has(input.model))) throw new ImageFailure(403, 'IMAGE_MODEL_UNAVAILABLE')
+        if (isCompatibility && !lease.manual && input?.model === 'pengbao-default-image' && !lease.models?.has('pengbao-default-image')) throw new ImageFailure(403, 'IMAGE_MODEL_UNAVAILABLE')
         stage = 'status'
         const reason = await status(controller.signal, isEdit || isEditCompatibility)
         if (reason !== 'available') throw new ImageFailure(reason === 'unauthenticated' ? 401 : reason === 'unavailable' ? 502 : 403,
@@ -675,7 +675,7 @@ export function createImageGateway(options: {
           // Validate against a fresh catalog so revoked or stale selections never generate.
           stage = 'catalog'
           const catalog = await models(controller.signal)
-          const serverDefault = isCompatibility && input.model === 'pengbao-default-image'
+          const serverDefault = isCompatibility && (input.model === 'pengbao-default-image' || (catalog.selection === 'server-only' && input.model === catalog.defaultModel?.id))
           const selectedModel = serverDefault ? catalog.defaultModel?.id : input.model
           if (serverDefault && !selectedModel) throw new ImageFailure(400, 'IMAGE_MODEL_UNAVAILABLE')
           if (input.model !== undefined && !serverDefault && catalog.selection !== 'request-local') throw new ImageFailure(400, 'IMAGE_MODEL_UNSUPPORTED')

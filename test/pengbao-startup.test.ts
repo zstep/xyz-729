@@ -5,19 +5,24 @@ import { describe, expect, it, vi } from 'vitest'
 import { PengbaoAccountController } from '../src/main/enterprise/account-controller'
 import { PengbaoClient } from '../src/main/enterprise/client'
 
-function fixture() {
+function fixture({ stored, port = 1234 }: { stored?: { port: number; token: string }; port?: number } = {}) {
   const source = readFileSync(new URL('../src/main/shell/app.ts', import.meta.url), 'utf8')
   const start = source.indexOf('async function activateAccount(')
   const end = source.indexOf('function revokePrivateLeases(', start)
   const code = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
-  const gateway = { url: 'http://127.0.0.1:1234', capabilityToken: 'fixture-token' }
+  const gateway = { url: `http://127.0.0.1:${port}`, port, capabilityToken: 'fixture-token' }
   const resolvedGate = vi.fn()
   const models = vi.fn(async () => [{ id: 'test-model' }])
   const removeOverlay = vi.fn(async () => {})
   const assertModels = vi.fn()
-  const startGateway = vi.fn(async () => gateway)
+  const startGateway = vi.fn(async (_options: unknown) => gateway)
+  const endpointStore = {
+    load: vi.fn(async () => stored),
+    save: vi.fn(async () => {})
+  }
+  const manualToken = 'r'.repeat(32)
   const context = {
     accountCleanupBlocked: false,
     activeAccount: undefined,
@@ -26,11 +31,17 @@ function fixture() {
     accountGateResolve: resolvedGate,
     accountClient: { models },
     app: { getPath: () => 'isolated-test-profile' },
-    pengbaoAccountPaths: () => ({ home: 'isolated-test-home', partition: 'test' }),
+    pengbaoAccountPaths: () => ({ home: 'isolated-test-home/account', partition: 'test' }),
     startPengbaoGateway: startGateway,
     assertServableModels: assertModels,
     removePengbaoProviderOverlay: removeOverlay,
-    accountHome: () => 'isolated-test-home'
+    accountHome: () => 'isolated-test-home/account',
+    dirname: () => 'isolated-test-home',
+    join: (...parts: string[]) => parts.join('/'),
+    randomBytes: (length: number) => ({ toString: () => manualToken.slice(0, length) }),
+    safeStorage: {},
+    pengbaoSecretStore: () => ({}),
+    createManualEndpointStore: () => endpointStore
   }
   const activate: ConstructorParameters<typeof PengbaoAccountController>[0]['activate'] =
     runInNewContext(code + ';activateAccount', context)
@@ -45,7 +56,7 @@ function fixture() {
     activate,
     deactivate: async () => {}
   })
-  return { controller, context, gateway, resolvedGate, models, removeOverlay, assertModels, startGateway }
+  return { controller, context, gateway, resolvedGate, models, removeOverlay, assertModels, startGateway, endpointStore, manualToken }
 }
 
 describe('Pengbao account activation', () => {
@@ -58,11 +69,30 @@ describe('Pengbao account activation', () => {
     expect(f.startGateway).toHaveBeenCalledOnce()
     expect(f.models).toHaveBeenCalledOnce()
     expect(f.assertModels).toHaveBeenCalledOnce()
-    expect(f.removeOverlay).toHaveBeenCalledWith('isolated-test-home')
+    expect(f.removeOverlay).toHaveBeenCalledWith('isolated-test-home/account')
     expect(f.context.accountGateway).toBe(f.gateway)
-    expect(f.context.activeAccount).toEqual({ home: 'isolated-test-home', partition: 'test' })
+    expect(f.context.activeAccount).toEqual({ home: 'isolated-test-home/account', partition: 'test' })
     expect(f.resolvedGate).toHaveBeenCalledOnce()
     expect(f.context.accountGateResolve).toBeUndefined()
+    const call = f.startGateway.mock.calls[0]?.[0] as { manualToken?: string; listenPort?: number } | undefined
+    expect(call).toMatchObject({ manualToken: f.manualToken })
+    expect(call?.listenPort).toBeUndefined()
+    expect(f.endpointStore.save).toHaveBeenCalledWith({ port: 1234, token: f.manualToken })
+  })
+
+  it('reuses a stored manual gateway endpoint across restarts', async () => {
+    const stored = { port: 4321, token: 's'.repeat(43) }
+    const f = fixture({ stored, port: 4321 })
+    expect((await f.controller.restore()).phase).toBe('signed-in')
+    expect(f.startGateway.mock.calls[0]?.[0]).toMatchObject({ listenPort: 4321, manualToken: stored.token })
+    expect(f.endpointStore.save).not.toHaveBeenCalled()
+  })
+
+  it('persists a new port when the preferred port was taken', async () => {
+    const stored = { port: 4321, token: 's'.repeat(43) }
+    const f = fixture({ stored, port: 5432 })
+    expect((await f.controller.restore()).phase).toBe('signed-in')
+    expect(f.endpointStore.save).toHaveBeenCalledWith({ port: 5432, token: stored.token })
   })
 
   it('rejects a second identity without a clean teardown', async () => {

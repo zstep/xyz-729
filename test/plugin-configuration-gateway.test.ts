@@ -9,7 +9,7 @@ const gateways: PengbaoGateway[] = []
 afterEach(async () => { await Promise.all(gateways.splice(0).map(gateway => gateway.stop())) })
 
 function json(body: unknown, headers?: HeadersInit) { return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', ...headers } }) }
-async function fixture(options: { generation?: () => Response | Promise<Response>; bitmap?: () => Response; timeout?: number; declared?: boolean; serverOnly?: boolean; overIncluded?: string[]; client?: Record<string, { enabled: boolean; types: string[] }>; onModelDenial?: (denial: PengbaoModelDenial) => void } = {}) {
+async function fixture(options: { generation?: () => Response | Promise<Response>; bitmap?: () => Response; timeout?: number; declared?: boolean; serverOnly?: boolean; overIncluded?: string[]; client?: Record<string, { enabled: boolean; types: string[] }>; onModelDenial?: (denial: PengbaoModelDenial) => void; manualToken?: string; listenPort?: number } = {}) {
   let defaultChat = 'chat-one'
   let defaultImage = 'chosen'
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -40,7 +40,9 @@ async function fixture(options: { generation?: () => Response | Promise<Response
     if (url.pathname === '/api/v1/files/one/content' || url.pathname === '/api/v1/files/two/content') return options.bitmap?.() ?? new Response(PNG, { headers: { 'content-type': 'image/png' } })
     throw new Error('Unexpected upstream path')
   })
-  const gateway = await startPengbaoGateway({ jwt: 'fixture-main-jwt', fetch: fetcher, imageTimeoutMs: options.timeout ?? 1000, onModelDenial: options.onModelDenial })
+  const gateway = await startPengbaoGateway({ jwt: 'fixture-main-jwt', fetch: fetcher, imageTimeoutMs: options.timeout ?? 1000, onModelDenial: options.onModelDenial,
+    ...(options.manualToken === undefined ? {} : { manualToken: options.manualToken }),
+    ...(options.listenPort === undefined ? {} : { listenPort: options.listenPort }) })
   gateways.push(gateway)
   return { gateway, fetcher, changeDefaults: (chat: string, image: string) => { defaultChat = chat; defaultImage = image } }
 }
@@ -81,8 +83,100 @@ describe('private per-plugin configuration gateway', () => {
     const { child } = await issue(gateway, { ...policy, capabilities: ['image.generate', 'chat.completions'], models: ['chosen', 'chat-one'] })
     const response = await fetch(`${gateway.url}/v1/models?kind=image`, { headers: { authorization: `Bearer ${child.capabilityToken}` } })
     expect(response.status).toBe(200)
-    const body = await response.json() as { data: { id: string }[] }
+    const body = await response.json() as { data: { id: string; capabilities?: { image_generation?: boolean } }[] }
     expect(body.data.map(row => row.id)).toEqual(['chosen'])
+    expect(body.data[0]?.capabilities).toEqual({ image_generation: true })
+  })
+
+  it('lets image-only leases list their image models without a chat capability', async () => {
+    const { gateway } = await fixture({ client: {
+      'chat-one': { enabled: true, types: ['text'] },
+      chosen: { enabled: true, types: ['image'] },
+      second: { enabled: false, types: ['image'] }
+    } })
+    const { child } = await issue(gateway, { ...policy, capabilities: ['image.generate'], models: ['chosen', 'second', 'chat-one'] })
+    const scoped = await fetch(`${gateway.url}/v1/models?kind=image`, { headers: { authorization: `Bearer ${child.capabilityToken}` } })
+    expect(scoped.status).toBe(200)
+    expect(((await scoped.json()) as { data: { id: string }[] }).data.map(row => row.id)).toEqual(['chosen'])
+    const plain = await fetch(`${gateway.url}/v1/models`, { headers: { authorization: `Bearer ${child.capabilityToken}` } })
+    expect(plain.status).toBe(200)
+    expect(((await plain.json()) as { data: { id: string }[] }).data.map(row => row.id)).toEqual(['chosen'])
+  })
+
+  it('serves manual-token model discovery, chat, image and video routes with live catalog checks', async () => {
+    const token = 'm'.repeat(43)
+    const { gateway } = await fixture({ manualToken: token, client: {
+      'chat-one': { enabled: true, types: ['text'] },
+      'chat-two': { enabled: true, types: ['text'] },
+      chosen: { enabled: true, types: ['image'] },
+      second: { enabled: true, types: ['image'] }
+    } })
+    const auth = { authorization: `Bearer ${token}` }
+    const models = await fetch(`${gateway.url}/v1/models`, { headers: auth })
+    expect(models.status).toBe(200)
+    expect(await models.json()).toEqual({ object: 'list', data: [
+      { id: 'chat-one', object: 'model', name: 'Chat One Alias', capabilities: { chat_completion: true } },
+      { id: 'chat-two', object: 'model', name: 'Chat Two Name', capabilities: { chat_completion: true } },
+      { id: 'chosen', object: 'model', name: 'Image Alias', capabilities: { image_generation: true } }
+    ] })
+    const images = await fetch(`${gateway.url}/v1/models?kind=image`, { headers: auth })
+    expect(images.status).toBe(200)
+    expect(((await images.json()) as { data: { id: string }[] }).data.map(row => row.id)).toEqual(['chosen'])
+    expect((await post(gateway, token, '/v1/chat/completions', { model: 'chat-one', messages: [{ role: 'user', content: 'hi' }] })).status).toBe(200)
+    expect((await post(gateway, token, '/v1/chat/completions', { model: 'pengbao-default-chat', messages: [{ role: 'user', content: 'hi' }] })).status).toBe(200)
+    expect((await post(gateway, token, '/v1/chat/completions', { model: 'chosen', messages: [{ role: 'user', content: 'hi' }] })).status).toBe(403)
+    expect((await post(gateway, token, generation, { prompt: 'bird', model: 'chosen' })).status).toBe(200)
+    expect((await post(gateway, token, generation, { prompt: 'bird', model: 'pengbao-default-image' })).status).toBe(200)
+    expect((await post(gateway, token, generation, { prompt: 'bird', model: 'chat-one' })).status).toBe(400)
+  })
+
+  it('lets a manual token use the server default image model in server-only mode', async () => {
+  const token = 's'.repeat(43)
+  const { gateway } = await fixture({ manualToken: token, serverOnly: true })
+  expect((await post(gateway, token, generation, { prompt: 'bird', model: 'chosen' })).status).toBe(200)
+  expect((await post(gateway, token, generation, { prompt: 'bird', model: 'second' })).status).toBe(400)
+})
+
+it('serves manual-token video generation against the live video catalog', async () => {
+    const token = 'v'.repeat(43)
+    const gateway = await startPengbaoGateway({ jwt: 'fixture-jwt', manualToken: token, fetch: async (input) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/api/v1/videos/proxy/models') return json({ data: [{ id: 'seedance', name: 'Seedance', provider: 'volcengine', protocol: 'ark' }] })
+      if (path === '/api/v1/videos/proxy/submit/ark') return json({ id: 'a'.repeat(32), status: 'queued' })
+      throw new Error('unexpected fixture path')
+    } })
+    gateways.push(gateway)
+    const route = '/v1/contents/generations/tasks'
+    const input = { model: 'seedance', content: [{ type: 'text', text: 'fixture' }] }
+    expect((await post(gateway, token, route, input)).status).toBe(200)
+    expect((await post(gateway, token, route, { ...input, model: 'other' })).status).toBe(403)
+  })
+
+  it('returns the persistent manual endpoint to the broker and rejects missing tokens', async () => {
+    const token = 'p'.repeat(43)
+    const { gateway } = await fixture({ manualToken: token })
+    const broker = gateway.createPluginConfigurationLease()
+    const response = await fetch(`${gateway.url}/v1/plugin-configuration/manual`, { headers: { authorization: `Bearer ${broker.capabilityToken}` } })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ baseUrl: `${gateway.url}/v1`, apiKey: token })
+    expect((await fetch(`${gateway.url}/v1/plugin-configuration/manual`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(401)
+    broker.revoke()
+    const unconfigured = await fixture()
+    const lease = unconfigured.gateway.createPluginConfigurationLease()
+    expect((await fetch(`${unconfigured.gateway.url}/v1/plugin-configuration/manual`, { headers: { authorization: `Bearer ${lease.capabilityToken}` } })).status).toBe(403)
+  })
+
+  it('prefers a requested loopback port and falls back when it is unavailable', async () => {
+    const first = await fixture()
+    const preferred = first.gateway.port
+    await first.gateway.stop()
+    const reuse = await fixture({ listenPort: preferred })
+    expect(reuse.gateway.port).toBe(preferred)
+    const occupied = await fixture()
+    const fallback = await fixture({ listenPort: occupied.gateway.port })
+    expect(fallback.gateway.port).not.toBe(occupied.gateway.port)
+    const response = await fetch(`${fallback.gateway.url}/v1/models`, { headers: { authorization: `Bearer ${fallback.gateway.capabilityToken}` } })
+    expect(response.status).toBe(200)
   })
 
   it('uses the server image catalog verbatim before the first client tag', async () => {

@@ -71,6 +71,17 @@ export function createPluginConfigurationBroker({ fetch: fetchImpl = globalThis.
     finally { operation.finish() }
   }
   return Object.freeze({
+    async manual({ signal } = {}) {
+      if (disposed) fail('UNAVAILABLE')
+      const result = await post('/v1/plugin-configuration/manual', undefined, signal)
+      if (!record(result) || Object.keys(result).sort().join(',') !== 'apiKey,baseUrl' ||
+        typeof result.baseUrl !== 'string' || typeof result.apiKey !== 'string' || !TOKEN.test(result.apiKey)) fail('INVALID_RESPONSE')
+      let url
+      try { url = new URL(result.baseUrl) } catch { fail('INVALID_RESPONSE') }
+      if (!/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(result.baseUrl) || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
+        url.pathname !== '/v1' || !url.port || Number(url.port) < 1 || Number(url.port) > 65535 || url.search || url.hash) fail('INVALID_RESPONSE')
+      return freeze({ baseUrl: result.baseUrl, apiKey: result.apiKey })
+    },
     async videoModels({ signal } = {}) {
       const result = await post('/v1/plugin-configuration/video-models', undefined, signal)
       if (!record(result) || !Array.isArray(result.data) || result.data.length > 256) fail('INVALID_RESPONSE')

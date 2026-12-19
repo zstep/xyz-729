@@ -36,3 +36,29 @@ test('preserves only a fixed-vocabulary host denial reason on FORBIDDEN', async 
     globalThis.fetch = originalFetch
   }
 })
+
+test('fetches only the validated local manual endpoint through the broker', async () => {
+  const originalFetch = globalThis.fetch
+  const brokerFor = fetch => { globalThis.fetch = fetch; return createPluginConfigurationBroker() }
+  try {
+    const calls = []
+    const manual = brokerFor(async (url, options) => {
+      calls.push({ url: String(url), options })
+      return new Response(JSON.stringify({ baseUrl: 'http://127.0.0.1:43127/v1', apiKey: 'm'.repeat(43) }),
+        { headers: { 'content-type': 'application/json' } })
+    })
+    assert.deepEqual(await manual.manual(), { baseUrl: 'http://127.0.0.1:43127/v1', apiKey: 'm'.repeat(43) })
+    assert.equal(calls[0].url, `${gatewayUrl}/v1/plugin-configuration/manual`)
+    assert.equal(calls[0].options.method, 'GET')
+    for (const body of [
+      { baseUrl: 'http://127.0.0.1:43127/v1', apiKey: 'short' },
+      { baseUrl: 'https://example.com/v1', apiKey: 'm'.repeat(43) },
+      { baseUrl: 'http://127.0.0.1:43127/v1', apiKey: 'm'.repeat(43), extra: true }
+    ]) {
+      const invalid = brokerFor(async () => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }))
+      await assert.rejects(invalid.manual(), { code: 'INVALID_RESPONSE' })
+    }
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

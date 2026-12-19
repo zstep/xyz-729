@@ -2,7 +2,6 @@ import z from '@deepseek-ai/schemastery'
 import { createModelService } from './service.js'
 import { initializeDefaultModel } from './default-model-runtime.js'
 import { setupModelServiceConnections } from './connections.js'
-import { setupPluginConfiguration } from './plugin-configuration.js'
 
 const SAFE_MODE_PROFILE = 'desktop-safe-mode'
 
@@ -56,10 +55,5 @@ export function apply(ctx, config) {
     })()
   })
   ctx.inject(['connection', 'settings', 'webServer'], child => { setupModelServiceConnections(child, service) })
-  // The Loader is what the inventory falls back to when the config editor
-  // cannot reread the profile layers; inject it so the fallback is available.
-  ctx.inject(['connection', 'settings', 'webServer', 'configEditor', 'pluginPackages', 'profileContext', 'loader'], child => {
-    setupPluginConfiguration(child, service)
-  })
   ctx.effect(() => () => service.dispose(), 'desktop model service')
 }

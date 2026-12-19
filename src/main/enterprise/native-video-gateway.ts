@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { PENGBAO_PRODUCT } from './config'
 
 export interface NativeVideoLease { capabilityToken: string; revoke(): void }
-export interface NativeVideoScope { capabilityToken?: string; models: readonly string[] }
+export interface NativeVideoScope { capabilityToken?: string; models: readonly string[]; manual?: boolean }
 export type VideoCatalogRow = { id: string; name: string; provider: string; protocol: string; default?: boolean }
 const MAX_BODY = 16 * 1024 * 1024
 const MAX_JSON = 256 * 1024
@@ -46,7 +46,7 @@ async function read(response: Response, limit: number, signal: AbortSignal) {
 }
 
 export function createNativeVideoGateway(options: { getJwt(): string; fetch: typeof fetch; maxConcurrent?: number }) {
-  type Lease = { credential: Buffer; models: Set<string>; active: Set<AbortController>; revoked: boolean }
+  type Lease = { credential: Buffer; models: Set<string>; manual: boolean; active: Set<AbortController>; revoked: boolean }
   const leases = new Set<Lease>()
   let stopped = false
   let count = 0
@@ -87,7 +87,7 @@ export function createNativeVideoGateway(options: { getJwt(): string; fetch: typ
     createLease(scope: NativeVideoScope): NativeVideoLease {
       if (stopped || scope.models.length > 256 || scope.models.some(id => !MODEL(id))) throw new Error('Invalid video scope')
       const token = scope.capabilityToken ?? randomBytes(32).toString('base64url')
-      const lease: Lease = { credential: Buffer.from(`Bearer ${token}`), models: new Set(scope.models), active: new Set(), revoked: false }
+      const lease: Lease = { credential: Buffer.from(`Bearer ${token}`), models: new Set(scope.models), manual: scope.manual === true, active: new Set(), revoked: false }
       leases.add(lease)
       return { capabilityToken: token, revoke: () => revoke(lease) }
     },
@@ -132,14 +132,14 @@ export function createNativeVideoGateway(options: { getJwt(): string; fetch: typ
           })
           const body = JSON.parse((await input).toString('utf8'))
           if (!body || Array.isArray(body) || typeof body !== 'object' || Object.keys(body).some(key => forbidden.has(key))) throw new VideoFailure(400, 'VIDEO_INVALID_REQUEST')
-          if (!lease.models.has(body.model)) throw new VideoFailure(403, 'VIDEO_MODEL_UNAVAILABLE')
+          if (!lease.manual && !lease.models.has(body.model)) throw new VideoFailure(403, 'VIDEO_MODEL_UNAVAILABLE')
           if (!(await models(signal)).some(row => row.id === body.model)) throw new VideoFailure(403, 'VIDEO_MODEL_UNAVAILABLE')
           const value = await json(`/api/v1/videos/proxy/submit/${ark ? 'ark' : 'openai'}`, signal, body)
           if (typeof value?.id !== 'string' || !/^[a-f0-9]{32}$/.test(value.id)) throw new VideoFailure(502, 'VIDEO_RESPONSE')
           return respond(res, 200, { id: value.id, task_id: value.id, status: 'queued' })
         }
         const task = await json(`/api/v1/videos/proxy/tasks/${id}`, signal)
-        if (!lease.models.has(task?.model)) throw new VideoFailure(403, 'VIDEO_MODEL_UNAVAILABLE')
+        if (!lease.manual && !lease.models.has(task?.model)) throw new VideoFailure(403, 'VIDEO_MODEL_UNAVAILABLE')
         if (isCancel) {
           const value = await json(`/api/v1/videos/proxy/tasks/${id}/cancel`, signal, {})
           return respond(res, 200, { id, task_id: id, status: 'cancelled', upstream_may_continue: value?.upstream_may_continue !== false })

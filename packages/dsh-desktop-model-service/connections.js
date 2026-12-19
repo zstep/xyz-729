@@ -263,7 +263,18 @@ export function createModelServiceConnections(ctx, service, { videoModels = opti
   return {
     async overview() {
       const all = describe()
-      const [view, video] = await Promise.all([catalog(), videoCatalog()])
+      const manualInfo = async () => {
+        const runtime = getPluginConfigurationRuntime(ctx)
+        if (typeof runtime?.manual !== 'function') return undefined
+        try {
+          const value = await runtime.manual()
+          if (!object(value) || typeof value.baseUrl !== 'string' || typeof value.apiKey !== 'string') return undefined
+          return { baseUrl: value.baseUrl, apiKey: value.apiKey }
+        } catch {
+          return undefined
+        }
+      }
+      const [view, video, manual] = await Promise.all([catalog(), videoCatalog(), manualInfo()])
       const bindingConfig = descriptor(all, SERVICE_NS)?.value?.bindings
       const image = imageDescriptor(all, consumers())
       const records = consumers().map(item => {
@@ -278,6 +289,7 @@ export function createModelServiceConnections(ctx, service, { videoModels = opti
       }).filter(Boolean)
       return { ...view, video, writable: writable(), consumers: records,
         editable: { chat: false, image: false },
+        ...(manual ? { manual } : {}),
         ...(latestReceiptId && receipts.get(latestReceiptId)?.expires > Date.now() ? { rollbackAvailable: true, receiptId: latestReceiptId } : {}) }
     },
     async plan(input) {

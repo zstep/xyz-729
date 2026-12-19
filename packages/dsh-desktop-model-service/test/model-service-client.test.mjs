@@ -22,6 +22,7 @@ const overview = () => ({
   defaults: { chat: { provider: 'pengbao', model: 'chat-model' }, image: { id: 'image-model', name: 'Image' } },
   selections: { chat: null, image: '' }, editable: { chat: true, image: true }, imageSelection: 'request-local',
   imageCatalogStatus: 'available', video: { available: false, reason: 'unverified' },
+  manual: { baseUrl: 'http://127.0.0.1:55349/v1', apiKey: 'k'.repeat(43) },
   consumers: [
     { id: 'first', version: '0.1.0', state: 'not-connected', adapter: 'facade' },
     { id: 'second', version: '0.1.0', state: 'not-connected', adapter: 'facade' },
@@ -33,11 +34,12 @@ const overview = () => ({
 // Keep the package tests dependency-free apart from the app's existing React.
 // The hook driver exposes rendered host elements; React's server renderer also
 // checks that each resulting tree is renderable and text is escaped.
-function mount({ language = 'en', initial = overview(), plugins = [], request } = {}) {
+function mount({ language = 'en', initial = overview(), plugins = [], request, clipboard = true } = {}) {
   let cursor = 0, tree, registration, dictionaries, component, props, callbacks = []
   let nextId = 0
   const hooks = []
   const calls = []
+  const clipboardWrites = []
   const effects = []
   const sameDeps = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]))
   const react = {
@@ -71,15 +73,6 @@ function mount({ language = 'en', initial = overview(), plugins = [], request } 
     return value
   }
   const defaultRequest = (endpoint, payload) => {
-    if (endpoint === 'configuration.inventory') return { plugins }
-    if (endpoint === 'configuration.analyze') return { planId: 'assistant-plan-1', entryId: payload.entryId, packageName: 'fixture-provider', packageVersion: '1.2.3', expiresAt: Date.now() + 60_000, capabilities: ['chat.completions'], writes: [
-      { path: ['endpoint'], value: 'Pengbao gateway' },
-      { path: ['credential', 'host-id'], value: '••••••••' },
-      { path: ['chatModel'], value: '<actual-model-id>' }
-    ] }
-    if (endpoint === 'configuration.cancel') return {}
-    if (endpoint === 'configuration.apply') return { status: 'saved-active', receiptId: 'assistant-receipt-1' }
-    if (endpoint === 'configuration.rollback') return { status: 'rolled-back' }
     if (endpoint === 'overview') return initial
     if (endpoint === 'plan') {
       const skips = new Set(payload.skipConsumerIds ?? [])
@@ -113,6 +106,7 @@ function mount({ language = 'en', initial = overview(), plugins = [], request } 
     querySelector: () => null, createElement: () => ({ dataset: {}, remove() {} }), head: { appendChild() {} }
   }
   const context = vm.createContext({ window: { __ModuleLoader__: { load: value => { registration = value } } },
+    ...(clipboard ? { navigator: { clipboard: { writeText: async value => { clipboardWrites.push(value) } } } } : {}),
     document, fetch, AbortController, Date })
   new vm.Script(source, { filename: 'model-service-client.js' }).runInContext(context)
   const plugin = registration.factory(name => { assert.equal(name, 'react'); return react })
@@ -147,7 +141,7 @@ function mount({ language = 'en', initial = overview(), plugins = [], request } 
     assert.equal(matches.length, 1, `expected one ${key} button`)
     return matches[0]
   }
-  return { settle, render, calls, elements, text, button, t, dictionaries,
+  return { settle, render, calls, elements, text, button, t, dictionaries, clipboardWrites,
     html: () => renderToStaticMarkup(tree), dispose: () => { callbacks.reverse().forEach(callback => callback()); callbacks = [] } }
 }
 
@@ -373,9 +367,9 @@ test('default display prefers aliases, falls back to names or IDs and never offe
       assert.equal(app.html().includes('parametersLegacy'), false)
       assert.equal(app.html().includes('Image parameters'), false)
       assert.equal(app.html().includes('图片参数'), false)
-      const order = app.elements(node => ['model-service-chat-card', 'model-service-image-card', 'plugin-configuration-assistant'].includes(node.props['data-testid'])).map(node => node.props['data-testid'])
-      assert.deepEqual(order, ['model-service-chat-card', 'model-service-image-card', 'plugin-configuration-assistant'])
-      assert.deepEqual(app.elements(node => node.type === 'button').map(app.text), [app.t('refresh'), app.t('viewAllModels'), app.t('hideModels'), app.t('viewAllModels'), app.t('assistantRefresh'), app.t('assistantAnalyze')])
+      const order = app.elements(node => ['model-service-chat-card', 'model-service-image-card', 'model-service-manual-config'].includes(node.props['data-testid'])).map(node => node.props['data-testid'])
+      assert.deepEqual(order, ['model-service-chat-card', 'model-service-image-card', 'model-service-manual-config'])
+      assert.deepEqual(app.elements(node => node.type === 'button').map(app.text), [app.t('refresh'), app.t('viewAllModels'), app.t('hideModels'), app.t('viewAllModels'), app.t('manualCopy'), app.t('manualShowKey'), app.t('manualCopy'), ...(mode === 'alias' ? [app.t('manualCopy'), app.t('manualCopy')] : [])])
       assert.equal(/Server selected|由服务器选择|Preview changes|预览变更/.test(app.html()), false)
       assert.deepEqual(app.calls.filter(call => !call.endpoint.startsWith('configuration.')).map(call => call.endpoint), ['overview'])
       app.dispose()
@@ -396,193 +390,71 @@ test('refresh updates displayed server defaults without planning a change', asyn
   app.dispose()
 })
 
-const assistantPlugins = () => [
-  { entryId: 'fixture-provider', packageName: 'fixture-provider', packageVersion: '1.2.3', supported: true, reason: 'available' },
-  { entryId: 'unsupported', packageName: 'unsupported-plugin', packageVersion: '0.1.0', supported: false, reason: 'unsupported-schema' }
-]
-
 for (const language of ['en', 'zh']) {
-  test(`assistant reviews escaped host preview and requires explicit ${language} confirmation`, async () => {
-    const app = mount({ language, plugins: assistantPlugins() })
+  test(`manual configuration exposes address, key and models with copy controls (${language})`, async () => {
+    const initial = overview()
+    initial.video = { available: true, reason: 'available', models: [{ id: 'doubao-seedance-2-5', name: 'Seedance', provider: 'volcengine', protocol: 'ark' }] }
+    const app = mount({ language, initial })
     await app.settle()
-    assert.equal(app.elements(node => node.props['data-testid'] === 'plugin-configuration-assistant').length, 1)
-    const select = app.elements(node => node.type === 'select')[0]
-    assert.equal(select.props.value, 'fixture-provider')
-    assert.equal(app.elements(node => node.type === 'option' && node.props.value === 'unsupported')[0].props.disabled, true)
-    assert.equal(app.calls.find(call => call.endpoint === 'configuration.inventory').options.method, 'GET')
-    await app.button('assistantAnalyze').props.onClick()
-    await app.settle()
-    assert.equal(app.elements(node => node.props['data-testid'] === 'plugin-configuration-preview').length, 1)
-    assert.equal(app.elements(node => node.props.role === 'dialog').length, 0, 'assistant uses in-place review, not an unfocused dialog')
-    assert.ok(app.html().includes('Pengbao gateway'))
-    assert.ok(app.html().includes('••••••••'))
-    assert.ok(app.html().includes('&lt;actual-model-id&gt;'))
-    assert.equal(app.button('assistantSave').props.disabled, true)
-    await app.button('assistantSave').props.onClick()
-    assert.equal(app.calls.some(call => call.endpoint === 'configuration.apply'), false)
-    app.elements(node => node.type === 'input' && node.props.type === 'checkbox')[0].props.onChange({ target: { checked: true } })
+    const section = app.elements(node => node.props['data-testid'] === 'model-service-manual-config')
+    assert.equal(section.length, 1)
+    assert.ok(app.html().includes(app.t('manualTitle')))
+    assert.ok(app.text(section[0]).includes(app.t('manualDescription')))
+    assert.ok(app.text(section[0]).includes(language === 'zh' ? '登出或切换账号后本地网关停用' : 'sign out or switch accounts'))
+    assert.equal(app.elements(node => node.props['data-testid'] === 'manual-address')[0].props.children, initial.manual.baseUrl)
+    assert.equal(app.elements(node => node.props['data-testid'] === 'manual-key')[0].props.children, '••••••••')
+    assert.equal(app.html().includes(initial.manual.apiKey), false)
+    app.elements(node => node.props['data-testid'] === 'manual-toggle-key')[0].props.onClick()
     app.render()
-    assert.equal(app.button('assistantSave').props.disabled, false)
-    await app.button('assistantSave').props.onClick()
+    assert.equal(app.elements(node => node.props['data-testid'] === 'manual-key')[0].props.children, initial.manual.apiKey)
+    await app.elements(node => node.props['data-testid'] === 'manual-copy-address')[0].props.onClick()
     await app.settle()
-    assert.ok(app.html().includes(app.t('assistantSaved')))
-    assert.deepEqual(app.calls.find(call => call.endpoint === 'configuration.analyze').payload, { entryId: 'fixture-provider' })
-    assert.deepEqual(app.calls.find(call => call.endpoint === 'configuration.apply').payload, { planId: 'assistant-plan-1' })
-    assert.equal(app.elements(node => node.props['data-testid'] === 'plugin-configuration-preview').length, 0)
-    await app.button('assistantRollback').props.onClick()
+    assert.deepEqual(app.clipboardWrites.at(-1), initial.manual.baseUrl)
+    assert.ok(app.html().includes(app.t('manualCopied')))
+    await app.elements(node => node.props['data-testid'] === 'manual-copy-key')[0].props.onClick()
     await app.settle()
-    assert.deepEqual(app.calls.find(call => call.endpoint === 'configuration.rollback').payload, { receiptId: 'assistant-receipt-1' })
-    assert.ok(app.html().includes(app.t('assistantRolledBack')))
-    assert.ok(app.calls.filter(call => call.endpoint.startsWith('configuration.')).every(call => call.url.startsWith('/api/model-service.configuration.') && call.options.credentials === 'same-origin' && call.options.cache === 'no-store'))
+    assert.deepEqual(app.clipboardWrites.at(-1), initial.manual.apiKey)
+    const groups = app.elements(node => /^manual-models-/.test(node.props['data-testid'] ?? '')).map(node => node.props['data-testid'])
+    assert.deepEqual(groups, ['manual-models-chat', 'manual-models-image', 'manual-models-video'])
+    await app.elements(node => node.props['data-testid'] === 'manual-copy-chat-models')[0].props.onClick()
+    await app.settle()
+    assert.equal(app.clipboardWrites.at(-1), 'chat-model\nchat-image-model')
+    await app.elements(node => node.props['data-testid'] === 'manual-copy-image-models')[0].props.onClick()
+    await app.settle()
+    assert.equal(app.clipboardWrites.at(-1), 'image-model\nimage-model-two')
+    await app.elements(node => node.props['data-testid'] === 'manual-copy-video-models')[0].props.onClick()
+    await app.settle()
+    assert.equal(app.clipboardWrites.at(-1), 'doubao-seedance-2-5')
+    assert.ok(app.html().includes('doubao-seedance-2-5'))
+    assert.ok(app.calls.every(call => !call.endpoint.startsWith('configuration.')))
+    assert.deepEqual(app.calls.map(call => call.endpoint), ['overview'])
+    assert.equal(app.elements(node => node.props['data-testid'] === 'plugin-configuration-assistant').length, 0)
     app.dispose()
   })
 }
 
-test('assistant cancels pending analysis and ignores late output', async () => {
-  const pending = deferred()
-  const app = mount({ plugins: assistantPlugins(), request(endpoint, payload, next) {
-    return endpoint === 'configuration.analyze' ? pending.promise : next(endpoint, payload)
-  } })
+test('manual configuration explains when the gateway endpoint is unavailable', async () => {
+  const initial = overview()
+  delete initial.manual
+  const app = mount({ initial })
   await app.settle()
-  app.button('assistantAnalyze').props.onClick()
-  app.render()
-  assert.ok(app.html().includes(app.t('assistantAnalyzing')))
-  const analyzing = app.calls.find(call => call.endpoint === 'configuration.analyze')
-  await app.button('assistantCancel').props.onClick()
-  await app.settle()
-  assert.equal(analyzing.options.signal.aborted, true)
-  assert.deepEqual(app.calls.find(call => call.endpoint === 'configuration.cancel').payload, {})
-  pending.resolve({ planId: 'late', entryId: 'fixture-provider', writes: [], expiresAt: Date.now() + 60_000 })
-  await app.settle()
-  assert.equal(app.elements(node => node.props['data-testid'] === 'plugin-configuration-preview').length, 0)
-  assert.equal(app.calls.some(call => call.endpoint === 'configuration.apply'), false)
-  assert.equal(app.button('assistantAnalyze').props.disabled, false)
+  assert.equal(app.elements(node => node.props['data-testid'] === 'manual-unavailable').length, 1)
+  assert.ok(app.html().includes(app.t('manualUnavailable')))
+  assert.equal(app.elements(node => node.props['data-testid'] === 'manual-address').length, 0)
+  assert.equal(app.elements(node => node.type === 'button' && app.text(node) === app.t('manualCopy')).length, 0)
+  assert.ok(app.text(app.elements(node => node.props['data-testid'] === 'model-service-manual-config')[0]).includes(app.t('manualDescription')))
+  assert.ok(app.html().includes('sign out or switch accounts'))
   app.dispose()
 })
 
-test('assistant aborts requests and cancels the host analysis on unmount', async () => {
-  const pending = deferred()
-  const app = mount({ plugins: assistantPlugins(), request(endpoint, payload, next) {
-    return endpoint === 'configuration.analyze' ? pending.promise : next(endpoint, payload)
-  } })
+test('manual configuration reports a failed clipboard write', async () => {
+  const app = mount({ clipboard: false })
   await app.settle()
-  app.button('assistantAnalyze').props.onClick()
-  const analyzing = app.calls.find(call => call.endpoint === 'configuration.analyze')
-  app.dispose()
-  assert.equal(analyzing.options.signal.aborted, true)
-  assert.deepEqual(app.calls.find(call => call.endpoint === 'configuration.cancel').payload, {})
-  pending.resolve({})
+  await app.elements(node => node.props['data-testid'] === 'manual-copy-address')[0].props.onClick()
   await app.settle()
-  assert.equal(app.calls.some(call => call.endpoint === 'configuration.apply'), false)
-})
-
-test('assistant shows empty inventory and localized loading failures with retry', async () => {
-  const empty = mount()
-  await empty.settle()
-  assert.ok(empty.html().includes(empty.t('assistantEmpty')))
-  assert.equal(empty.button('assistantAnalyze').props.disabled, true)
-  empty.dispose()
-  let failed = true
-  const app = mount({ plugins: assistantPlugins(), request(endpoint, payload, next) {
-    return endpoint === 'configuration.inventory' && failed ? Response.json({}, { status: 503 }) : next(endpoint, payload)
-  } })
-  await app.settle()
-  assert.ok(app.html().includes(app.t('assistantInventoryFailed')))
-  failed = false
-  await app.button('assistantRefresh').props.onClick()
-  await app.settle()
-  assert.equal(app.button('assistantAnalyze').props.disabled, false)
-  assert.equal(app.html().includes(app.t('assistantInventoryFailed')), false)
-  app.dispose()
-})
-
-test('assistant refuses expired plans and never sends renderer-supplied writes', async () => {
-  const app = mount({ plugins: assistantPlugins(), request(endpoint, payload, next) {
-    const result = next(endpoint, payload)
-    return endpoint === 'configuration.analyze' ? { ...result, expiresAt: Date.now() - 1 } : result
-  } })
-  await app.settle()
-  await app.button('assistantAnalyze').props.onClick()
-  await app.settle()
-  app.elements(node => node.type === 'input')[0].props.onChange({ target: { checked: true } })
-  app.render()
-  await app.button('assistantSave').props.onClick()
-  await app.settle()
-  assert.ok(app.html().includes(app.t('assistantExpired')))
-  assert.equal(app.calls.some(call => call.endpoint === 'configuration.apply'), false)
-  app.dispose()
-})
-
-test('assistant keeps verification failure distinct from saved-active and offers receipt rollback', async () => {
-  const app = mount({ plugins: assistantPlugins(), request(endpoint, payload, next) {
-    return endpoint === 'configuration.apply' || endpoint === 'configuration.rollback'
-      ? { status: 'verification-failed', receiptId: 'failed-receipt' } : next(endpoint, payload)
-  } })
-  await app.settle()
-  await app.button('assistantAnalyze').props.onClick()
-  await app.settle()
-  app.elements(node => node.type === 'input')[0].props.onChange({ target: { checked: true } })
-  app.render()
-  await app.button('assistantSave').props.onClick()
-  await app.settle()
-  assert.ok(app.html().includes(app.t('assistantVerificationFailed')))
-  assert.equal(app.html().includes(app.t('assistantSaved')), false)
-  await app.button('assistantRollback').props.onClick()
-  await app.settle()
-  assert.ok(app.html().includes(app.t('assistantVerificationFailed')))
-  assert.equal(app.html().includes(app.t('assistantRolledBack')), false)
-  assert.deepEqual(app.calls.find(call => call.endpoint === 'configuration.rollback').payload, { receiptId: 'failed-receipt' })
-  app.dispose()
-})
-
-test('assistant explains missing implementation evidence without offering a save', async () => {
-  for (const language of ['en', 'zh']) {
-    const app = mount({ language, plugins: assistantPlugins(), request(endpoint, payload, next) {
-      return endpoint === 'configuration.analyze' ? Response.json({ code: 'EVIDENCE_UNAVAILABLE' }, { status: 422 }) : next(endpoint, payload)
-    } })
-    await app.settle()
-    await app.button('assistantAnalyze').props.onClick()
-    await app.settle()
-    assert.ok(app.html().includes(language === 'zh' ? '缺少足够的插件源码证据' : 'Not enough plugin source evidence'))
-    assert.equal(app.elements(node => node.type === 'button' && app.text(node) === app.t('assistantSave')).length, 0)
-    assert.equal(app.calls.some(call => call.endpoint === 'configuration.apply'), false)
-    app.dispose()
-  }
-})
-
-test('assistant reports each host-side apply failure with its own message', async () => {
-  const cases = [['FORBIDDEN', 'assistantNotApproved'], ['RECOVERY_REQUIRED', 'assistantRecoveryRequired'],
-    ['PLAN_EXPIRED', 'assistantExpired'], ['VERIFICATION_FAILED', 'assistantVerificationFailed'],
-    ['EVIDENCE_CHANGED', 'assistantConflict'], ['ANALYSIS_TIMEOUT', 'assistantAnalysisTimeout']]
-  for (const [code, key] of cases) {
-    const app = mount({ plugins: assistantPlugins(), request(endpoint, payload, next) {
-      return endpoint === 'configuration.apply' ? Response.json({ code }, { status: 409 }) : next(endpoint, payload)
-    } })
-    await app.settle()
-    await app.button('assistantAnalyze').props.onClick()
-    await app.settle()
-    app.elements(node => node.type === 'input')[0].props.onChange({ target: { checked: true } })
-    app.render()
-    await app.button('assistantSave').props.onClick()
-    await app.settle()
-    assert.ok(app.html().includes(app.t(key)), `expected ${key} for ${code}`)
-    assert.equal(app.html().includes(app.t('assistantFailed')), false, `unexpected generic message for ${code}`)
-    app.dispose()
-  }
-})
-
-test('assistant review cancel never applies and remains available when the overview fails', async () => {
-  const app = mount({ plugins: assistantPlugins(), request(endpoint, payload, next) {
-    return endpoint === 'overview' ? Response.json({}, { status: 503 }) : next(endpoint, payload)
-  } })
-  await app.settle()
-  assert.ok(app.html().includes(app.t('unavailable')))
-  await app.button('assistantAnalyze').props.onClick()
-  await app.settle()
-  await app.button('assistantCancel').props.onClick()
-  await app.settle()
-  assert.equal(app.calls.some(call => call.endpoint === 'configuration.apply'), false)
-  assert.equal(app.elements(node => node.props['data-testid'] === 'plugin-configuration-preview').length, 0)
+  assert.deepEqual(app.clipboardWrites, [])
+  assert.equal(app.elements(node => node.props['data-testid'] === 'manual-copy-status').length, 1)
+  assert.ok(app.html().includes(app.t('manualCopyFailed')))
   app.dispose()
 })
 
