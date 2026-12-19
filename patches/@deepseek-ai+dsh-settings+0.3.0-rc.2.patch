@@ -1,5 +1,5 @@
 diff --git a/node_modules/@deepseek-ai/dsh-settings/lib/index.js b/node_modules/@deepseek-ai/dsh-settings/lib/index.js
-index 7ea25d50..d4b8daee 100644
+index 27dad7d..63bd72e 100644
 --- a/node_modules/@deepseek-ai/dsh-settings/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-settings/lib/index.js
 @@ -24,7 +24,8 @@ function walk(node, value, path, secrets) {
@@ -22,7 +22,7 @@ index 7ea25d50..d4b8daee 100644
  		});
  	}
  	return {
-@@ -510,6 +512,19 @@ var SettingsForms = class extends Service {
+@@ -512,6 +514,19 @@ var SettingsForms = class extends Service {
  			if (descriptor === void 0) throw new Error(`Plugin entry "${ns}" is no longer configurable`);
  			if (expected !== void 0 && descriptor.revision !== expected) throw new SettingsConflictError(ns, expected, descriptor.revision);
  			const next = cloneJsonShaped(change(projectForm(form, raw), projectForm(form, inherited), schema));
@@ -43,7 +43,7 @@ index 7ea25d50..d4b8daee 100644
  				for (const [key, child] of Object.entries(value)) {
  					const target = [...path, key];
 diff --git a/node_modules/@deepseek-ai/dsh-settings/lib/types/redact.d.ts b/node_modules/@deepseek-ai/dsh-settings/lib/types/redact.d.ts
-index e03fd44f..2111a2ef 100644
+index e03fd44..2111a2e 100644
 --- a/node_modules/@deepseek-ai/dsh-settings/lib/types/redact.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-settings/lib/types/redact.d.ts
 @@ -13,6 +13,8 @@ export interface RedactedSecret {

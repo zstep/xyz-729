@@ -95,7 +95,7 @@ async function fixture() {
   let serviceCtx
   const runtime = root.plugin({ name: 'image-fixture', apply(c) {
     serviceCtx = c
-    new SystemPrompt(c, {})
+    new SystemPrompt(c, { personaPrefix: { get: () => '' }, personaSuffix: { get: () => '' } })
     new ToolRuntime(c)
     nativeExecutor.apply(c, {})
     new SkillRegistry(c)

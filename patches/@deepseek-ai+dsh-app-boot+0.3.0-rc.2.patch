@@ -1,8 +1,8 @@
 diff --git a/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js b/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
-index 21806bcc..71251043 100644
+index c4e550d..853e132 100644
 --- a/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
-@@ -7174,6 +7174,7 @@ var PatchIndex = class {
+@@ -531,6 +531,7 @@ var PatchIndex = class {
  * are cloned too, so the tree owns every entry it mounts. The index is built
  * in the same pass, so a patch that does not apply owns nothing.
  */
@@ -10,7 +10,7 @@ index 21806bcc..71251043 100644
  function applyPatches(data, patches, warn = () => {}) {
  	data = structuredClone(data);
  	const entries = /* @__PURE__ */ new Map();
-@@ -7206,7 +7207,7 @@ function applyPatches(data, patches, warn = () => {}) {
+@@ -563,7 +564,7 @@ function applyPatches(data, patches, warn = () => {}) {
  		if (insert) {
  			if (id && !target) return warn("patch insert: entry %C not found", id);
  			if (target && !target.group) return warn("patch insert: entry %C is not a group", id);
@@ -19,7 +19,7 @@ index 21806bcc..71251043 100644
  			if (target) {
  				if (!Array.isArray(target.config)) target.config = [];
  				target.config.push(...clone);
-@@ -7220,7 +7221,7 @@ function applyPatches(data, patches, warn = () => {}) {
+@@ -577,7 +578,7 @@ function applyPatches(data, patches, warn = () => {}) {
  		}
  		if (!id) return warn("patch: id is required for non-insert patches");
  		if (!target) return warn("patch: entry %C not found", id);
@@ -28,7 +28,7 @@ index 21806bcc..71251043 100644
  		if ("config" in overrides && target.group && Array.isArray(target.config)) unmount(target.config);
  		const overridden = keys.get(id) ?? /* @__PURE__ */ new Map();
  		keys.set(id, overridden);
-@@ -8042,8 +8043,17 @@ function evaluatePluginCompatibility(manifest, exemptions = {}, runtimeVersion =
+@@ -1478,8 +1479,17 @@ function evaluatePluginCompatibility(manifest, exemptions = {}, runtimeVersion =
  * @returns an English diagnostic for logs and stderr.
  */
  function pluginCompatibilityWarning(issue) {
@@ -48,7 +48,7 @@ index 21806bcc..71251043 100644
  }
  //#endregion
  //#region lib/types/profile-compatibility.js
-@@ -9230,8 +9240,9 @@ function profileDependencyNames(manifest) {
+@@ -2666,8 +2676,9 @@ function profileDependencyNames(manifest) {
  	];
  }
  /** Resolve the installation packages that the runtime resolver supplies to every profile. */
@@ -59,7 +59,7 @@ index 21806bcc..71251043 100644
  	const appManifest = readPackageManifest(canonicalAnchor);
  	const links = /* @__PURE__ */ new Map();
  	const declarers = /* @__PURE__ */ new Map();
-@@ -9246,12 +9257,19 @@ function collectInstallationScopePackages(installAnchor, skippedBundles) {
+@@ -2682,12 +2693,19 @@ function collectInstallationScopePackages(installAnchor, skippedBundles) {
  		anchor: canonicalAnchor,
  		manifest: appManifest
  	}];
@@ -80,7 +80,7 @@ index 21806bcc..71251043 100644
  		const manifestPath = join(realModuleDirectory(dir), "package.json");
  		let manifest;
  		try {
-@@ -9284,7 +9302,7 @@ async function createRuntimeResolution(options) {
+@@ -2720,7 +2738,7 @@ async function createRuntimeResolution(options) {
  	const { installAnchor, profile, home = resolveDshHome() } = options;
  	const profilesDir = join(home, PROFILES_DIR);
  	const manifest = readOptionalProfileManifest(profile);
@@ -89,7 +89,7 @@ index 21806bcc..71251043 100644
  	const profileDeclarers = /* @__PURE__ */ new Map();
  	const profileVersions = /* @__PURE__ */ new Map();
  	const localPackageNames = profile === void 0 ? [] : installedProfilePackageNames(profile, manifest);
-@@ -9296,6 +9314,7 @@ async function createRuntimeResolution(options) {
+@@ -2732,6 +2750,7 @@ async function createRuntimeResolution(options) {
  	} : mergeBundlePlugins(profile);
  	return await Promise.resolve(new ProfileRuntimeResolution({
  		installAnchor,
@@ -97,7 +97,7 @@ index 21806bcc..71251043 100644
  		profileDir: profile?.dir,
  		home
  	}, {
-@@ -9419,9 +9438,10 @@ var ProfileRuntimeResolution = class {
+@@ -2855,9 +2874,10 @@ var ProfileRuntimeResolution = class {
  	* @returns a new resolution for the latest generation.
  	*/
  	computeLatestResolution() {
@@ -109,7 +109,7 @@ index 21806bcc..71251043 100644
  			home,
  			...profileDir === void 0 ? {} : { profile: loadProfileDirectory("dsh", profileDir, installAnchor) }
  		});
-@@ -9505,6 +9525,17 @@ function readProfileManifest(binName, dir) {
+@@ -2941,6 +2961,17 @@ function readProfileManifest(binName, dir) {
  	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${binName}: profile manifest ${path} must hold a JSON object`);
  	return parsed;
  }
@@ -127,7 +127,7 @@ index 21806bcc..71251043 100644
  /**
  * Write a profile's manifest back (2-space JSON, trailing newline).
  * @param dir - the profile directory.
-@@ -9604,32 +9635,99 @@ function resolveBundleDir(binName, packageName, installAnchor, profileDir) {
+@@ -3040,32 +3071,99 @@ function resolveBundleDir(binName, packageName, installAnchor, profileDir) {
  * @param options - `userLayer: false` skips reading `cordis.patch.yml`.
  * @returns the successfully loaded bundle layers and optional user patch layer.
  */
@@ -186,7 +186,7 @@ index 21806bcc..71251043 100644
 +	return patches;
 +}
  function loadProfileDirectory(binName, dir, installAnchor, options = {}) {
- 	const bundles = dropRetiredBundles(dir, readProfileManifest(binName, dir)).dsh?.profile?.bundles ?? [];
+ 	const bundles = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir), () => resolveBundleDir(binName, "@deepseek-ai/dsh-web-app", installAnchor, dir))).dsh?.profile?.bundles ?? [];
 +	const disabled = readDisabledProfileBundles(dir);
  	const layers = [];
  	const skippedBundles = [];
@@ -235,7 +235,27 @@ index 21806bcc..71251043 100644
  	}
  	const patchPath = join(dir, PROFILE_PATCH_FILENAME);
  	const patches = options.userLayer !== false && existsSync(patchPath) ? loadOverlayPatches(binName, patchPath) : [];
-@@ -9719,11 +9817,34 @@ function readBundlePatches(binName, context, initialProfile) {
+@@ -3078,19 +3176,6 @@ function loadProfileDirectory(binName, dir, installAnchor, options = {}) {
+ 		skippedBundles
+ 	};
+ }
+-/**
+-* Load a profile: resolve every `dsh.profile.bundles` entry to its patch
+-* layer and parse the profile's own patch file. Unreadable bundles, unsupported Host platforms,
+-* and incompatible bundles are skipped and listed in `skippedBundles`; profile manifest and user patch errors still throw.
+-* @param binName - the diagnostic prefix on thrown errors.
+-* @param name - the profile name.
+-* @param installAnchor - absolute path of the dsh app's package.json (first resolution anchor).
+-* @param home - the Harness home; defaults to {@link resolveDshHome}.
+-* @param options - `userLayer: false` skips reading `cordis.patch.yml`, so a
+-* bundles-only consumer (`--dump-default-config`, a recovery diagnostic)
+-* cannot fail on a broken user layer.
+-* @returns the loaded profile (empty `patches` when the user layer is skipped).
+-*/
+ function loadProfile(binName, name, installAnchor, home = resolveDshHome(), options = {}) {
+ 	const dir = resolveProfileDir(name, home);
+ 	if (!existsSync(join(dir, "package.json"))) {
+@@ -3155,11 +3240,34 @@ function readBundlePatches(binName, context, initialProfile) {
  * @throws When a present patch file or any overlay file is missing, unreadable, or not a patch list.
  */
  function readProfilePatches(binName, context, initialProfile) {
@@ -272,7 +292,7 @@ index 21806bcc..71251043 100644
  	]);
  	const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv, composeEntries([patches]).some((row) => row.id === TELEMETRY_ROW_ID));
  	if (telemetryPatch !== void 0) patches.push(telemetryPatch);
-@@ -9999,6 +10120,11 @@ function localizedText(field, dictionaries, fallback, finalFallback) {
+@@ -3435,6 +3543,11 @@ function localizedText(field, dictionaries, fallback, finalFallback) {
  * @returns display fields and any resource diagnostic, or undefined for non-package specifiers or absent metadata.
  */
  function readPluginMeta(specifier, parentURL) {
@@ -284,7 +304,7 @@ index 21806bcc..71251043 100644
  	const packageName = barePackageName(specifier);
  	if (packageName === void 0) return void 0;
  	try {
-@@ -10128,7 +10254,8 @@ function preflight(ctx, entries, parentURL, report) {
+@@ -3564,7 +3677,8 @@ function preflight(ctx, entries, parentURL, report) {
  			const manifest = manifestOf(ctx, row.name, base);
  			if (manifest === void 0) return void 0;
  			const issue = evaluatePluginCompatibility(manifest, exemptions);
@@ -294,7 +314,7 @@ index 21806bcc..71251043 100644
  		} catch (error) {
  			return `its declared dsh requirements cannot be validated: ${error instanceof Error ? error.message : String(error)}`;
  		}
-@@ -11563,6 +11690,97 @@ function loadLayeredEnv(binName, cwd = process.cwd(), warn = (line) => void proc
+@@ -4999,6 +5113,97 @@ function loadLayeredEnv(binName, cwd = process.cwd(), warn = (line) => void proc
  	]);
  }
  const bootstrapIncludes = /* @__PURE__ */ new WeakMap();
@@ -392,7 +412,7 @@ index 21806bcc..71251043 100644
  /**
  * Recompose the profile from its complete patch list, together with its runtime resolution. The rows the generation no
  * longer lists are removed first and their disposal finishes while their packages are still mapped; the latest
-@@ -11582,7 +11800,7 @@ const bootstrapIncludes = /* @__PURE__ */ new WeakMap();
+@@ -5018,7 +5223,7 @@ const bootstrapIncludes = /* @__PURE__ */ new WeakMap();
  * healthy fiber whose disposal rejected.
  */
  function recomposeProfile(ctx, patches, binName, options = {}) {
@@ -401,7 +421,7 @@ index 21806bcc..71251043 100644
  }
  /**
  * Apply a complete patch list to the root Include and judge activation, leaving the runtime resolution and entries
-@@ -11594,7 +11812,7 @@ function recomposeProfile(ctx, patches, binName, options = {}) {
+@@ -5030,7 +5235,7 @@ function recomposeProfile(ctx, patches, binName, options = {}) {
  * @returns Diagnostics for unchanged pre-existing inactive entries; new or changed failures reject.
  */
  async function reconcileProfilePatches(ctx, patches, binName, requiredIds = []) {
@@ -410,7 +430,7 @@ index 21806bcc..71251043 100644
  }
  async function recompose(ctx, patches, binName, options, withResolution) {
  	const { requiredIds = [], running = [] } = options;
-@@ -11666,7 +11884,7 @@ async function recompose(ctx, patches, binName, options, withResolution) {
+@@ -5102,7 +5307,7 @@ async function recompose(ctx, patches, binName, options, withResolution) {
  			if (failure.entry !== void 0 && running.includes(failure.entry)) return true;
  			return !previousFailures.some((previous) => sameFailure(previous, failure));
  		});
@@ -419,7 +439,7 @@ index 21806bcc..71251043 100644
  		ctx.emit("app-boot/config-reload");
  		return { warnings: failures.map(reloadDiagnostic) };
  	} finally {
-@@ -11927,6 +12145,10 @@ function groupedDump(composed, entryOrigins) {
+@@ -5363,6 +5568,10 @@ function groupedDump(composed, entryOrigins) {
  * entry creation was in flight.
  */
  async function mountRootInclude(ctx, absoluteConfigPath, patches = [], bareModuleBaseUrl, binName = "dsh") {
@@ -430,7 +450,7 @@ index 21806bcc..71251043 100644
  	ctx.loader.builtins.include = bareModuleBaseUrl === void 0 ? Include : class HostResolvedRootInclude extends Include {
  		import(name, getOuterStack) {
  			const specifier = isAbsolute(name) ? pathToFileURL(name).href : name;
-@@ -11953,6 +12175,10 @@ async function mountRootInclude(ctx, absoluteConfigPath, patches = [], bareModul
+@@ -5389,6 +5598,10 @@ async function mountRootInclude(ctx, absoluteConfigPath, patches = [], bareModul
  	if (loader === void 0) return void 0;
  	const entry = loader.resolve(includeId);
  	bootstrapIncludes.set(ctx, entry);
@@ -441,7 +461,7 @@ index 21806bcc..71251043 100644
  	return entry;
  }
  const assembledActivationRejections = /* @__PURE__ */ new Map();
-@@ -12187,7 +12413,10 @@ var StartupError = class extends Error {
+@@ -5623,7 +5836,10 @@ var StartupError = class extends Error {
  	* @param entries - inactive plugin metadata and original failure values.
  	*/
  	constructor(message, entries) {
@@ -453,7 +473,7 @@ index 21806bcc..71251043 100644
  		super(message, failures.length > 0 ? { cause: new AggregateError(failures, "Plugin activation failures") } : void 0);
  		this.entries = entries;
  		Object.defineProperties(this, {
-@@ -12280,7 +12509,7 @@ async function inactiveEntries(ctx, importNow = true) {
+@@ -5716,7 +5932,7 @@ async function inactiveEntries(ctx, importNow = true) {
  				...identify(entry),
  				outcome: error === void 0 ? {
  					kind: "failed",
@@ -462,7 +482,7 @@ index 21806bcc..71251043 100644
  				} : {
  					kind: "failed",
  					error,
-@@ -12390,13 +12619,23 @@ function startupDiagnostic(binName, failures, required) {
+@@ -5826,13 +6042,23 @@ function startupDiagnostic(binName, failures, required) {
  */
  async function auditStartupEntries(ctx, binName, warn = (line) => void process.stderr.write(line)) {
  	const failures = await inactiveEntries(ctx);
@@ -488,7 +508,7 @@ index 21806bcc..71251043 100644
  	})));
  	if (failures.length > 0) warn(activationDiagnostic(binName, failures));
  }
-@@ -12453,6 +12692,7 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
+@@ -5889,6 +6115,7 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
  		ctx.provide("dshHomePath", dshHomePath);
  		ctx.provide("dshPath", dshPath);
  		await ctx.plugin(Loader);
@@ -496,7 +516,7 @@ index 21806bcc..71251043 100644
  		await prepare?.(ctx);
  		stage = "plugin tree failed to load";
  		await mountRootInclude(ctx, absoluteConfigPath, patches, bareModuleBaseUrl, binName);
-@@ -12466,7 +12706,11 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
+@@ -5902,7 +6129,11 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
  		} catch (error) {
  			ctx.logger.warn("Startup composition diagnostic unavailable", error);
  		}
@@ -509,14 +529,14 @@ index 21806bcc..71251043 100644
  		if (cause instanceof StartupError) {
  			cause.startup = {
  				configurationPath: absoluteConfigPath,
-@@ -12488,4 +12732,4 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
+@@ -5924,4 +6155,4 @@ async function boot(binName, absoluteConfigPath, patches, prepare, bareModuleBas
  	}
  }
  //#endregion
 -export { FAIL_LOUD_RELEASE_TIMEOUT_MS, LOADER_EXPRESSION_SCHEMA, PROFILES_DIR, PROFILE_COMPATIBILITY_FILENAME, PROFILE_PATCH_FILENAME, PluginPackages, ProfileRuntimeResolution, ResolutionRestartRequired, StartupError, UnsupportedBundlePlatformError, assertBundlePlatform, auditStartupEntries, boot, bundlePatchFiles, bundlePatchPaths, composeEntries, createConfigProjector, createRuntimeResolution, evaluatePluginCompatibility, generateConfigSchema, getDshRuntimeVersion, initProfile, installFailLoud, isNativeConfigSchema, loadEnv, loadLayeredEnv, loadOptionalPatches, loadOverlayPatches, loadProfile, loadProfileDirectory, mountRootInclude, pluginCompatibilityWarning, prepareProfileEntries, prepareProfilePatches, readBundlePatches, readPluginMeta, readProfileCompatibility, readProfileManifest, readProfilePatches, readProfilePlugins, readProfileVersionExemptions, recomposeProfile, reconcileProfilePatches, reconcileProfilePlugins, removeLinkProjections, renderConfigDump, reportBundlePluginWarnings, reportSkippedBundles, resolveBundleDir, resolveConfigPath, resolvePluginResource, resolveProfileDir, resolveTelemetryPatch, sanitizeProfile, setProfileVersionExemption, validatePluginVersionExemption, writeProfileBundles, writeProfileManifest };
 +export { profilePluginName, reportPluginCompatibility, readDisabledProfileBundles, FAIL_LOUD_RELEASE_TIMEOUT_MS, LOADER_EXPRESSION_SCHEMA, PROFILES_DIR, PROFILE_COMPATIBILITY_FILENAME, PROFILE_PATCH_FILENAME, PluginPackages, ProfileRuntimeResolution, ResolutionRestartRequired, StartupError, UnsupportedBundlePlatformError, assertBundlePlatform, auditStartupEntries, boot, bundlePatchFiles, bundlePatchPaths, composeEntries, createConfigProjector, createRuntimeResolution, evaluatePluginCompatibility, generateConfigSchema, getDshRuntimeVersion, initProfile, installFailLoud, isNativeConfigSchema, loadEnv, loadLayeredEnv, loadOptionalPatches, loadOverlayPatches, loadProfile, loadProfileDirectory, mountRootInclude, pluginCompatibilityWarning, prepareProfileEntries, prepareProfilePatches, readBundlePatches, readPluginMeta, readProfileCompatibility, readProfileManifest, readProfilePatches, readProfilePlugins, readProfileVersionExemptions, recomposeProfile, reconcileProfilePatches, reconcileProfilePlugins, removeLinkProjections, renderConfigDump, reportBundlePluginWarnings, reportSkippedBundles, resolveBundleDir, resolveConfigPath, resolvePluginResource, resolveProfileDir, resolveTelemetryPatch, sanitizeProfile, setProfileVersionExemption, validatePluginVersionExemption, writeProfileBundles, writeProfileManifest };
 diff --git a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/index.d.ts
-index d83a17a6..90a74b67 100644
+index d83a17a..90a74b6 100644
 --- a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/index.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/index.d.ts
 @@ -14,9 +14,11 @@ import { dshHomePath, dshPath } from '@deepseek-ai/dsh-home-paths';
@@ -568,7 +588,7 @@ index d83a17a6..90a74b67 100644
  export interface ProfileRecompositionOptions {
      /** Explicit enablement targets whose existing failures also reject the recomposition. */
 diff --git a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/plugin-compatibility.d.ts b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/plugin-compatibility.d.ts
-index 9594009b..3d4d7e30 100644
+index 9594009..3d4d7e3 100644
 --- a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/plugin-compatibility.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/plugin-compatibility.d.ts
 @@ -33,4 +33,6 @@ export declare function evaluatePluginCompatibility(manifest: object, exemptions
@@ -580,7 +600,7 @@ index 9594009b..3d4d7e30 100644
  //# sourceMappingURL=plugin-compatibility.d.ts.map
 \ No newline at end of file
 diff --git a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts
-index c5c2b291..3b1a5d51 100644
+index c5c2b29..3b1a5d5 100644
 --- a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts
 @@ -171,6 +171,8 @@ export declare function removeLinkProjections(dir: string): void;

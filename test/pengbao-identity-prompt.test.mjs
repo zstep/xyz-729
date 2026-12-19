@@ -12,7 +12,7 @@ async function fixture() {
   roots.push(ctx)
   // Cordis 4.2 provides a directly constructed service on this context; a sibling
   // class plugin would stay scoped to its own fiber.
-  new SystemPrompt(ctx, { personaPrefix: 'Keep the user persona.' })
+  new SystemPrompt(ctx, { personaPrefix: { get: () => 'Keep the user persona.' }, personaSuffix: { get: () => '' } })
   // No preset runtime is needed to exercise prompt assembly; preserve the host
   // registration seam while using the real Cordis/SystemPrompt lifecycle.
   ctx.provide('agentPresets', { register: async () => () => {} })
