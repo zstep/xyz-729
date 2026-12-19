@@ -37,6 +37,7 @@ import json
 import os
 import sys
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -155,7 +156,12 @@ def main() -> int:
         endpoint_url=os.environ["S3_ENDPOINT_URL"],
         aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"],
-        config=Config(s3={"addressing_style": os.environ.get("S3_ADDRESSING_STYLE", "virtual")}),
+        config=Config(
+            s3={"addressing_style": os.environ.get("S3_ADDRESSING_STYLE", "virtual")},
+            connect_timeout=60,
+            read_timeout=300,
+            retries={"max_attempts": 5, "mode": "standard"},
+        ),
     )
 
     platforms = []
@@ -168,22 +174,36 @@ def main() -> int:
         size = source.stat().st_size
         key_name = versioned_name(object_version, filename)
         key = f"{desktop_prefix}/{key_name}"
-        client.upload_file(str(source), bucket, key, ExtraArgs={
-            "ContentType": content_type(key_name),
-            "Metadata": {"sha256": digest},
-            "CacheControl": "public, max-age=31536000, immutable" if args.build_id else "no-cache",
-        })
-        # Read every uploaded byte back before publishing its URL. This catches
-        # partial/corrupt uploads instead of trusting multipart ETags.
-        obj = client.get_object(Bucket=bucket, Key=key)
-        uploaded_digest = hashlib.sha256()
-        uploaded_size = 0
-        with obj["Body"] as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                uploaded_digest.update(chunk)
-                uploaded_size += len(chunk)
-        if uploaded_size != size or uploaded_digest.hexdigest() != digest:
-            raise RuntimeError(f"OSS verification failed for {key}; catalog unchanged")
+        # Upload and read every byte back before publishing its URL. OSS
+        # occasionally drops a long read or multipart upload; retry the whole
+        # installer upload and verification instead of leaving a partial object.
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                client.upload_file(str(source), bucket, key, ExtraArgs={
+                    "ContentType": content_type(key_name),
+                    "Metadata": {"sha256": digest},
+                    "CacheControl": "public, max-age=31536000, immutable" if args.build_id else "no-cache",
+                })
+                obj = client.get_object(Bucket=bucket, Key=key)
+                uploaded_digest = hashlib.sha256()
+                uploaded_size = 0
+                with obj["Body"] as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        uploaded_digest.update(chunk)
+                        uploaded_size += len(chunk)
+                if uploaded_size != size or uploaded_digest.hexdigest() != digest:
+                    raise RuntimeError(f"OSS verification failed for {key}; catalog unchanged")
+                last_error = None
+                break
+            except Exception as error:
+                last_error = error
+                if attempt == 3:
+                    raise
+                print(f"upload/verify attempt {attempt} failed for {key}: {error}; retrying", flush=True)
+                time.sleep(5 * attempt)
+        if last_error is not None:
+            raise last_error
         platforms.append({
             "id": pid,
             "filename": key_name,
