@@ -73,6 +73,7 @@ diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek
 +    "react-dom": "19.3.1",
 +    "dsh-desktop-onboarding": "0.1.0",
 +    "dsh-desktop-workbenches": "0.1.0",
++    "dsh-desktop-team-plugins": "0.1.0",
 +    "dsh-desktop-office": "0.1.0"
 +  },
    "devDependencies": {
