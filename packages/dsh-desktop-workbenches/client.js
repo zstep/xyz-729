@@ -161,7 +161,7 @@ Start by asking for the first piece of information still missing.`,
       '卸载原生插件失败。': 'Could not uninstall the plugin.', '卸载原生插件未生效。': 'Plugin uninstallation did not take effect.', '原生插件卸载服务不可用。': 'The plugin uninstaller is unavailable.', '原生插件卸载服务不可用，请重启后重试。': 'The plugin uninstaller is unavailable. Restart and retry.', '另一个工作台正在安装，请稍候。': 'Another workbench is installing. Please wait.',
       '工作区当前不可用。': 'This workspace is unavailable.', '工作台功能已关闭。': 'Workbenches are turned off.', '工作台安装状态尚未确认，不能移除残留记录。': 'Installation status is not yet confirmed. The stale record cannot be removed.', '工作台已在其他窗口更新，请重新加载后再操作。': 'This workbench changed in another window. Reload and try again.', '工作台已移除或不可用。': 'This workbench was removed or is unavailable.', '工作台当前不可用。': 'This workbench is unavailable.', '工作台插件已关闭，请先开启。': 'The workbench plugin is off. Turn it on first.', '工作台插件已安装，但启动后未注册。请重新加载或重试安装。': 'The workbench plugin is installed but did not register on startup. Reload or retry installation.', '工作台插件当前不可用。': 'The workbench plugin is unavailable.', '工作台更改尚未保存，请先重新加载。': 'Workbench changes were not saved. Reload first.',
       '市场安装记录无效。': 'The market installation record is invalid.', '当前安装方式不支持应用内卸载。请使用原安装方式移除，并重启 Harness。': 'This installation cannot be uninstalled in the app. Remove it using the original installation method, then restart Harness.', '插件状态切换失败。': 'Could not change plugin state.', '无法切换插件状态。': 'Could not change plugin state.', '无法定位此插件的安装来源。请使用原安装方式移除，并重启 Harness。': 'The plugin installation source cannot be located. Remove it using the original method, then restart Harness.', '无法确定此工作台的原生插件状态。': 'Could not determine this workbench plugin status.', '暂时无法读取插件状态，请重启后重试。': 'Could not read plugin status. Restart and retry.', '未找到可卸载的原生插件，请检查安装来源。': 'No uninstallable plugin was found. Check its installation source.', '本机工作台版本高于市场版本，已取消安装以避免降级。': 'The installed workbench is newer than the market version. Installation was cancelled to avoid a downgrade.', '此会话已属于另一个工作台，不能重新绑定。': 'This session already belongs to another workbench and cannot be relinked.', '此工作区已从当前工作台移除。请重新添加该文件夹。': 'This workspace was removed from the current workbench. Add its folder again.', '此工作台的原生插件当前不可卸载。': 'This workbench plugin cannot be uninstalled.', '此插件由宿主管理，不能在工作台市场内卸载。': 'This plugin is managed by the host and cannot be uninstalled from the Workbench Market.', '请先打开可用的工作台。': 'Open an available workbench first.', '请先打开工作台。': 'Open a workbench first.', '请先添加可用的工作台。': 'Add an available workbench first.', '这个工作台已不在工作台市场中。': 'This workbench is no longer in the market.',
-      '团队': 'Team', '团队市场': 'Team Market', '分享': 'Share', '分享到团队市场': 'Share to Team Market', '发布后同事可以在工作台市场看到并安装这个工作台；再次分享会更新同名工作台的版本。': 'After sharing, colleagues can see and install this workbench in the Workbench Market. Sharing again updates the same workbench entry.', '工作台名称': 'Workbench name', '中文简介': 'Chinese description', '英文简介（可选）': 'English description (optional)', '分类': 'Category', '授权': 'License', '可见范围': 'Visibility', '全部同事': 'All colleagues', '指定群组': 'Specific groups', '仅自己可见': 'Only me', '正在读取群组…': 'Loading groups…', '还没有加入任何群组，请选择“全部同事”或“仅自己可见”。': 'You are not in any group yet. Choose “All colleagues” or “Only me”.', '正在分享…': 'Sharing…', '确认分享': 'Share', '已分享到团队市场': 'Shared to the Team Market'
+      '团队': 'Team', '团队市场': 'Team Market', '分享': 'Share', '分享到团队市场': 'Share to Team Market', '发布后同事可以在工作台市场看到并安装这个工作台；再次分享会更新同名工作台的版本。': 'After sharing, colleagues can see and install this workbench in the Workbench Market. Sharing again updates the same workbench entry.', '工作台名称': 'Workbench name', '中文简介': 'Chinese description', '英文简介（可选）': 'English description (optional)', '分类': 'Category', '授权': 'License', '可见范围': 'Visibility', '全部同事': 'All colleagues', '指定群组': 'Specific groups', '仅自己可见': 'Only me', '正在读取群组…': 'Loading groups…', '还没有加入任何群组，请选择“全部同事”或“仅自己可见”。': 'You are not in any group yet. Choose “All colleagues” or “Only me”.', '正在分享…': 'Sharing…', '确认分享': 'Share', '已分享到团队市场': 'Shared to the Team Market', '公开': 'Public', '指定范围': 'Selected people and teams', '指定团队': 'Teams', '指定人': 'People', '搜索': 'Search', '搜索同事姓名或邮箱': 'Search colleagues by name or email'
     }
     const localeActive = () => hostLocale?.getSnapshot?.().active || 'zh'
     // The Desktop bundles ship zh/en copy only. Harness 0.2.2 added locales
@@ -1328,6 +1328,12 @@ Start by asking for the first piece of information still missing.`,
       }
       async readPublishAudience() {
         const response = await this.request(PUBLISH_AUDIENCE_API, { credentials: 'same-origin', cache: 'no-store' })
+        const data = await readWorkbenchJson(response)
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
+        return data
+      }
+      async readPublishUsers(query) {
+        const response = await this.request(`${PUBLISH_API}/users?query=${encodeURIComponent(query)}`, { credentials: 'same-origin', cache: 'no-store' })
         const data = await readWorkbenchJson(response)
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
         return data
@@ -2565,30 +2571,70 @@ Start by asking for the first piece of information still missing.`,
       const [license, setLicense] = React.useState('Internal')
       const [visibility, setVisibility] = React.useState('everyone')
       const [groupIds, setGroupIds] = React.useState([])
+      const [teamIds, setTeamIds] = React.useState([])
+      const [userIds, setUserIds] = React.useState([])
+      const [userQuery, setUserQuery] = React.useState('')
+      const [userResults, setUserResults] = React.useState([])
+      const supportsGrants = audience?.capabilities?.accessGrants === true
       const dismiss = () => { if (!busy) onClose() }
       useDialogFocus(true, dismiss, dialogRef)
       React.useEffect(() => {
         let alive = true
         service.readPublishAudience()
-          .then((data) => { if (alive) setAudience(data) })
+          .then((data) => {
+            if (!alive) return
+            setAudience(data)
+            if (data?.capabilities?.accessGrants === true) setVisibility(current => current === 'everyone' ? 'public' : current)
+          })
           .catch((failure) => { if (alive) setError(failure instanceof Error ? failure.message : String(failure)) })
           .finally(() => { if (alive) setLoading(false) })
         return () => { alive = false }
       }, [service])
       const groups = Array.isArray(audience?.groups) ? audience.groups : []
+      const teams = Array.isArray(audience?.teams) ? audience.teams : []
       const toggleGroup = (id) => setGroupIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+      const toggleTeam = (id) => setTeamIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+      const toggleUser = (id) => setUserIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+      const searchUsers = async () => {
+        if (!userQuery.trim()) { setUserResults([]); return }
+        try {
+          const data = await service.readPublishUsers(userQuery.trim())
+          setUserResults(Array.isArray(data.users) ? data.users : [])
+        } catch { setUserResults([]) }
+      }
+      const buildGrants = () => {
+        if (visibility === 'public') return [{ principal_type: 'user', principal_id: '*', permission: 'read' }]
+        if (visibility === 'private') return []
+        if (visibility === 'selected') {
+          const grants = []
+          for (const id of userIds) grants.push({ principal_type: 'user', principal_id: id, permission: 'read' })
+          for (const id of groupIds) grants.push({ principal_type: 'group', principal_id: id, permission: 'read' })
+          for (const id of teamIds) grants.push({ principal_type: 'team', principal_id: id, permission: 'read' })
+          if (grants.length === 0) throw new Error('请至少选择一位同事、一个团队或一个群组。')
+          return grants
+        }
+        return null
+      }
       const pluginName = service.pluginFor(entry)
+      const selectedEmpty = supportsGrants && visibility === 'selected' && userIds.length === 0 && groupIds.length === 0 && teamIds.length === 0
       const canSubmit = !busy && !loading && !!pluginName && title.trim() !== '' && descriptionZh.trim() !== ''
-        && (visibility !== 'groups' || groupIds.length > 0)
+        && !selectedEmpty
+        && (supportsGrants ? !(visibility === 'selected') || !selectedEmpty : (visibility !== 'groups' || groupIds.length > 0))
       const submit = async () => {
         if (!canSubmit) return
         setBusy(true)
         setError('')
         try {
-          await service.publishWorkbench({
-            pluginName, title: title.trim(), descriptionZh: descriptionZh.trim(), descriptionEn: descriptionEn.trim(),
-            category, license: license.trim() || 'Internal', visibility, groupIds: visibility === 'groups' ? groupIds : []
-          })
+          const payload = supportsGrants
+            ? await (async () => ({
+              pluginName, title: title.trim(), descriptionZh: descriptionZh.trim(), descriptionEn: descriptionEn.trim(),
+              category, license: license.trim() || 'Internal', accessGrants: buildGrants()
+            }))()
+            : {
+              pluginName, title: title.trim(), descriptionZh: descriptionZh.trim(), descriptionEn: descriptionEn.trim(),
+              category, license: license.trim() || 'Internal', visibility, groupIds: visibility === 'groups' ? groupIds : []
+            }
+          await service.publishWorkbench(payload)
           onShared()
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : String(failure))
@@ -2609,16 +2655,37 @@ Start by asking for the first piece of information still missing.`,
                 h('label', null, h('span', null, tr('分类')), h('select', { value: category, disabled: busy, onChange: (event) => setCategory(event.target.value), 'aria-label': tr('分类') },
                   ...categories.map(item => h('option', { key: item.id, value: item.id }, isEnglish() ? item.names?.en || item.name : item.name)))),
                 h('label', null, h('span', null, tr('授权')), h('input', { type: 'text', maxLength: 64, value: license, disabled: busy, onChange: (event) => setLicense(event.target.value), 'aria-label': tr('授权') }))),
-              h('label', null, h('span', null, tr('可见范围')), h('select', { value: visibility, disabled: busy, onChange: (event) => { setVisibility(event.target.value); if (event.target.value !== 'groups') setGroupIds([]) }, 'aria-label': tr('可见范围') },
-                h('option', { value: 'everyone' }, tr('全部同事')),
-                h('option', { value: 'groups' }, tr('指定群组')),
-                h('option', { value: 'private' }, tr('仅自己可见')))),
+              h('label', null, h('span', null, tr('可见范围')), h('select', { value: visibility, disabled: busy, onChange: (event) => { setVisibility(event.target.value); if (event.target.value !== 'groups') setGroupIds([]); if (event.target.value !== 'selected') { setTeamIds([]); setUserIds([]) } }, 'aria-label': tr('可见范围') },
+                ...(supportsGrants
+                  ? [h('option', { key: 'public', value: 'public' }, tr('公开')),
+                    h('option', { key: 'private', value: 'private' }, tr('仅自己可见')),
+                    h('option', { key: 'selected', value: 'selected' }, tr('指定范围'))]
+                  : [h('option', { key: 'everyone', value: 'everyone' }, tr('全部同事')),
+                    h('option', { key: 'groups', value: 'groups' }, tr('指定群组')),
+                    h('option', { key: 'private', value: 'private' }, tr('仅自己可见'))]))),
               visibility === 'groups' && h('div', { className: 'dshWbShareGroups', role: 'group', 'aria-label': tr('指定群组') },
                 loading && h('p', { className: 'dshWbMuted' }, tr('正在读取群组…')),
                 !loading && groups.length === 0 && h('p', { className: 'dshWbMuted' }, tr('还没有加入任何群组，请选择“全部同事”或“仅自己可见”。')),
                 ...groups.map(group => h('label', { key: group.id, className: 'dshWbShareGroup' },
                   h('input', { type: 'checkbox', checked: groupIds.includes(group.id), disabled: busy, onChange: () => toggleGroup(group.id) }),
                   h('span', null, group.name)))),
+              supportsGrants && visibility === 'selected' && h('div', { className: 'dshWbShareGroups', role: 'group', 'aria-label': tr('指定范围') },
+                loading && h('p', { className: 'dshWbMuted' }, tr('正在读取群组…')),
+                teams.length > 0 && h('p', { className: 'dshWbMuted' }, tr('指定团队')),
+                ...teams.map(team => h('label', { key: `team-${team.id}`, className: 'dshWbShareGroup' },
+                  h('input', { type: 'checkbox', checked: teamIds.includes(team.id), disabled: busy, onChange: () => toggleTeam(team.id) }),
+                  h('span', null, team.name))),
+                groups.length > 0 && h('p', { className: 'dshWbMuted' }, tr('指定群组')),
+                ...groups.map(group => h('label', { key: `group-${group.id}`, className: 'dshWbShareGroup' },
+                  h('input', { type: 'checkbox', checked: groupIds.includes(group.id), disabled: busy, onChange: () => toggleGroup(group.id) }),
+                  h('span', null, group.name))),
+                h('p', { className: 'dshWbMuted' }, tr('指定人')),
+                h('div', { className: 'dshWbShareRow' },
+                  h('input', { type: 'text', placeholder: tr('搜索同事姓名或邮箱'), value: userQuery, disabled: busy, onChange: (event) => setUserQuery(event.target.value), 'aria-label': tr('搜索同事姓名或邮箱') }),
+                  h('button', { type: 'button', className: 'dshWbBtn', disabled: busy, onClick: () => void searchUsers() }, tr('搜索'))),
+                ...userResults.map(item => h('label', { key: `user-${item.id}`, className: 'dshWbShareGroup' },
+                  h('input', { type: 'checkbox', checked: userIds.includes(item.id), disabled: busy, onChange: () => toggleUser(item.id) }),
+                  h('span', null, `${item.name} (${item.email})`)))),
               error && h('p', { className: 'dshWbShareError', role: 'alert' }, error)),
             h('div', { className: 'dshWbActions' },
               h('button', { type: 'button', className: 'dshWbBtn', disabled: busy, onClick: dismiss }, tr('取消')),

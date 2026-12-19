@@ -47,7 +47,8 @@ const DESKTOP_PRODUCT_PATCH_BASE_ENTRIES: readonly DesktopPatchEntry[] = [
   { id: 'ui-settings-account', disabled: true },
   { id: 'ui-account-notifications', disabled: true },
   { id: 'ui-brand-official', disabled: true },
-  { id: 'deepseek-account', config: { desktopPlatform: null } }
+  { id: 'deepseek-account', config: { desktopPlatform: null } },
+  { id: 'ui-plugin-market', disabled: true }
 ]
 
 const DESKTOP_CLIENT_UI_ROW: DesktopInsertRow = {
@@ -71,6 +72,15 @@ function desktopNormalRows(): DesktopInsertRow[] {
         // The Pengbao workbench market overlay adds the authenticated catalog
         // URL and loopback capability after account activation.
         root: jsExpr("dshHomePath('desktop-workbenches')")
+      }
+    },
+    {
+      id: 'dsh-desktop-team-plugins',
+      name: 'dsh-desktop-team-plugins',
+      config: {
+        // The team plugin market overlay adds the authenticated catalog URL
+        // and loopback capability after account activation.
+        root: jsExpr("dshHomePath('desktop-team-plugins')")
       }
     },
     {

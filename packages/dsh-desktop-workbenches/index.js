@@ -304,10 +304,21 @@ export function apply(ctx, config) {
       descriptionEn: text(payload.descriptionEn, ''),
       category: text(payload.category, 'other'),
       license: text(payload.license, 'Internal'),
-      visibility,
-      groupIds
+      ...(Array.isArray(payload.accessGrants) ? { accessGrants: payload.accessGrants } : { visibility, groupIds })
     }
   }
+  ctx.connection.fetch.register({
+    path: '/api/desktop-workbenches/publish/users',
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        const query = new URL(request.url).searchParams.get('query') ?? ''
+        if (query.trim() === '') return Response.json({ users: [] }, { headers: { 'cache-control': 'no-store' } })
+        return Response.json(await marketRequest(`users?query=${encodeURIComponent(query)}`), { headers: { 'cache-control': 'no-store' } })
+      } catch (error) { return installFailure(error, '无法搜索用户。') }
+    }
+  })
   ctx.connection.fetch.register({
     path: '/api/desktop-workbenches/publish/audience',
     methods: ['GET'],

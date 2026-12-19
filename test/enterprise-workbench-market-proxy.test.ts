@@ -108,6 +108,25 @@ describe('Pengbao workbench market proxy', () => {
     })).status).toBe(401)
   })
 
+  it('streams the decoded upstream body without copying a compressed content-length', async () => {
+    // fetch() transparently decodes gzip bodies while leaving the upstream
+    // content-length header at the compressed byte count. Forwarding that
+    // length truncates larger decoded responses such as the catalog.
+    const catalog = { schemaVersion: 2, kind: 'catalog', categories: [], workbenches: [], padding: '工'.repeat(4000) }
+    const body = JSON.stringify(catalog)
+    const fakeFetch = (async () => new Response(body, {
+      headers: { 'content-type': 'application/json', 'content-length': '37' }
+    })) as typeof fetch
+    const gateway = await gatewayWith(fakeFetch)
+    const lease = gateway.createWorkbenchMarketLease()
+    const response = await request(`${gateway.url}/desktop-workbenches/catalog`, {
+      headers: { Authorization: `Bearer ${lease.capabilityToken}` }
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers['content-length']).toBeUndefined()
+    expect(response.body).toBe(body)
+  })
+
   it('forwards client error statuses and fails closed on upstream errors, redirects and browser requests', async () => {
     const fakeFetch = vi.fn(async (input: any) => {
       if (String(input).endsWith('/audience')) return Response.json({ detail: '请重新登录' }, { status: 403 })

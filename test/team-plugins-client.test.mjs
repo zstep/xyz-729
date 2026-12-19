@@ -1,0 +1,82 @@
+import { describe, expect, it, vi } from 'vitest'
+
+let cachedClient
+async function loadClient() {
+  if (cachedClient) return cachedClient
+  let definition
+  globalThis.window = { __ModuleLoader__: { load: value => { definition = value } } }
+  await import('../packages/dsh-desktop-team-plugins/client.js')
+  const React = {
+    createElement: () => null,
+    useState: value => [value, () => {}],
+    useEffect: () => {},
+    useCallback: fn => fn,
+    useMemo: fn => fn(),
+    useRef: value => ({ current: value }),
+    useSyncExternalStore: () => null
+  }
+  const fakeRequire = name => {
+    if (name === 'react') return React
+    return {}
+  }
+  cachedClient = definition.factory(fakeRequire)
+  return cachedClient
+}
+
+describe('team plugins client', () => {
+  it('registers the 团队 plugins tab', async () => {
+    const client = await loadClient()
+    const register = vi.fn(() => () => {})
+    const inject = vi.fn((_name, callback) => callback())
+    client.apply({ effect: fn => fn(), slots: { inject, register } })
+    expect(inject).toHaveBeenCalledWith('plugins.tab', expect.any(Function))
+    expect(register).toHaveBeenCalledOnce()
+    const entry = register.mock.calls[0][0]
+    expect(entry).toMatchObject({ name: 'plugins.tab', id: 'team-plugins', order: 20 })
+    expect(entry.label()).toMatch(/团队|Team/)
+  })
+
+  it('builds Grants visibility public, private and selected', async () => {
+    const client = await loadClient()
+    expect(client.buildVisibilityGrants('public')).toEqual([
+      { principal_type: 'user', principal_id: '*', permission: 'read' }
+    ])
+    expect(client.buildVisibilityGrants('private')).toEqual([])
+    expect(client.buildVisibilityGrants('selected', { users: ['u1'], groups: ['g1', 'g1'], teams: ['t1'] })).toEqual([
+      { principal_type: 'user', principal_id: 'u1', permission: 'read' },
+      { principal_type: 'group', principal_id: 'g1', permission: 'read' },
+      { principal_type: 'team', principal_id: 't1', permission: 'read' }
+    ])
+    expect(() => client.buildVisibilityGrants('selected', {})).toThrow()
+    expect(client.buildVisibilityGrants('groups', { groups: ['g1'] })).toEqual([
+      { principal_type: 'group', principal_id: 'g1', permission: 'read' }
+    ])
+  })
+
+  it('hides selected scope for legacy backends', async () => {
+    const client = await loadClient()
+    expect(client.permissionOptions({ capabilities: { accessGrants: true } }).map(option => option.value)).toEqual(['public', 'private', 'selected'])
+    expect(client.permissionOptions({ groups: [] }).map(option => option.value)).toEqual(['everyone', 'groups', 'private'])
+  })
+
+  it('normalizes grants for saving', async () => {
+    const client = await loadClient()
+    expect(client.normalizeAccessGrantsForSave([
+      { principal_type: 'user', principal_id: 'u1', permission: 'read' },
+      { principal_type: 'user', principal_id: 'u1', permission: 'read' },
+      { principal_type: 'group', principal_id: 'g1', permission: 'write' },
+      { principal_type: 'team', principal_id: '*', permission: 'read' }
+    ])).toEqual([{ principal_type: 'user', principal_id: 'u1', permission: 'read' }])
+    expect(client.normalizeAccessGrantsForSave([
+      { principal_type: 'user', principal_id: 'u1', permission: 'read' },
+      { principal_type: 'user', principal_id: '*', permission: 'read' }
+    ])).toEqual([{ principal_type: 'user', principal_id: '*', permission: 'read' }])
+  })
+
+  it('summarizes visibility', async () => {
+    const client = await loadClient()
+    expect(client.visibilitySummary({ visibility: 'everyone' })).toMatch(/公开|Public/)
+    expect(client.visibilitySummary({ visibility: 'groups' })).toMatch(/群组|groups/)
+    expect(client.visibilitySummary({ visibility: 'private', mine: true })).toMatch(/仅自己|Only me/)
+  })
+})
