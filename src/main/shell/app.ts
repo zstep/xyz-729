@@ -1,5 +1,6 @@
 import { requireDesktopPlatform } from '../../shared/desktop-platform'
 import { attachDesktopProductWindow, readDesktopProductMobileExtension, disposeDesktopProduct, readDesktopProductEnvironment, startDesktopProduct } from './product-runtime'
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -19,7 +20,9 @@ import {
 } from '../enterprise/provider-overlay'
 import { preparePengbaoMcpOverlay, removePengbaoMcpOverlay } from '../enterprise/mcp-overlay'
 import { preparePengbaoWorkbenchMarketOverlay, removePengbaoWorkbenchMarketOverlay } from '../enterprise/workbench-market-overlay'
+import { preparePengbaoTeamPluginMarketOverlay, removePengbaoTeamPluginMarketOverlay } from '../enterprise/team-plugin-market-overlay'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
+import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
 import { createFileSessionStore } from '../enterprise/session-store'
 import { discoverModelServiceConsumers, type ModelServiceConsumer } from '../profile/model-service-discovery'
@@ -242,6 +245,7 @@ let privateImageLease: { revoke(): void } | undefined
 let privatePluginConfigurationLease: { revoke(): void } | undefined
 let privateMcpLease: { revoke(): void } | undefined
 let privateWorkbenchMarketLease: { revoke(): void } | undefined
+let privateTeamPluginMarketLease: { revoke(): void } | undefined
 
 function accountRequired(): void {
   if (activeAccount === undefined || accountCleanupBlocked) throw new Error('No verified Pengbao account is active')
@@ -293,12 +297,27 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
   if (accountCleanupBlocked || activeAccount !== undefined) throw new Error('Account switch requires a clean restart')
   if (accountClient === undefined) throw new Error('Account client is unavailable')
   activeAccount = pengbaoAccountPaths(app.getPath('userData'), signedIn.user.id)
+  const endpointStore = createManualEndpointStore(
+    join(dirname(activeAccount.home), 'gateway-endpoint.json'),
+    pengbaoSecretStore(safeStorage)
+  )
+  const storedEndpoint = await endpointStore.load()
+  const manualToken = storedEndpoint?.token ?? randomBytes(32).toString('base64url')
   accountGateway = await startPengbaoGateway({
     jwt: signedIn.token,
+    listenPort: storedEndpoint?.port,
+    manualToken,
     onFailure: failure => console.error('[pengbao-gateway]', JSON.stringify(failure)),
     onImageFailure: failure => console.error('[pengbao-image-gateway]', JSON.stringify(failure)),
     onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial))
   })
+  if (storedEndpoint === undefined || storedEndpoint.port !== accountGateway.port || storedEndpoint.token !== manualToken) {
+    try {
+      await endpointStore.save({ port: accountGateway.port, token: manualToken })
+    } catch (error) {
+      console.warn('[pengbao-gateway] manual endpoint persistence failed', error instanceof Error ? error.message : 'unknown')
+    }
+  }
   accountModels = await accountClient.models()
   assertServableModels(accountModels)
   await removePengbaoProviderOverlay(accountHome())
@@ -312,8 +331,15 @@ function revokeWorkbenchMarketLease(): void {
   lease?.revoke()
 }
 
+function revokeTeamPluginMarketLease(): void {
+  const lease = privateTeamPluginMarketLease
+  privateTeamPluginMarketLease = undefined
+  lease?.revoke()
+}
+
 function revokePrivateLeases(): void {
   revokeWorkbenchMarketLease()
+  revokeTeamPluginMarketLease()
   const configuration = privatePluginConfigurationLease
   privatePluginConfigurationLease = undefined
   configuration?.revoke()
@@ -347,6 +373,7 @@ async function deactivateAccount(): Promise<void> {
           await removePengbaoProviderOverlay(home)
           await removePengbaoMcpOverlay(home)
           await removePengbaoWorkbenchMarketOverlay(home)
+          await removePengbaoTeamPluginMarketOverlay(home)
         }
         await stopAccountBackend?.()
       })(),
@@ -1330,6 +1357,7 @@ async function main(): Promise<void> {
   let providerPatchPath: string | undefined
   let mcpPatchPath: string | undefined
   let workbenchMarketPatchPath: string | undefined
+  let teamPluginMarketPatchPath: string | undefined
   let additionalPatchFiles: string[] = []
   backend = new DesktopBackendController(onFailure => {
     const host = new DesktopHostProcess({
@@ -1481,6 +1509,9 @@ async function main(): Promise<void> {
       workbenchMarketPatchPath = undefined
       revokeWorkbenchMarketLease()
       await removePengbaoWorkbenchMarketOverlay(accountHome())
+      teamPluginMarketPatchPath = undefined
+      revokeTeamPluginMarketLease()
+      await removePengbaoTeamPluginMarketOverlay(accountHome())
     } else {
       revokeMcpLease()
       const mcpLease = gateway.createMcpLease()
@@ -1506,8 +1537,20 @@ async function main(): Promise<void> {
         revokeWorkbenchMarketLease()
         throw error
       }
+      revokeTeamPluginMarketLease()
+      const teamPluginMarketLease = gateway.createTeamPluginMarketLease()
+      privateTeamPluginMarketLease = teamPluginMarketLease
+      try {
+        teamPluginMarketPatchPath = await preparePengbaoTeamPluginMarketOverlay(accountHome(), {
+          baseUrl: teamPluginMarketLease.baseUrl,
+          capabilityToken: teamPluginMarketLease.capabilityToken
+        })
+      } catch (error) {
+        revokeTeamPluginMarketLease()
+        throw error
+      }
     }
-    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath]
+    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath, teamPluginMarketPatchPath]
       .filter((path): path is string => path !== undefined)
     try {
       const discovered = await ensurePluginMarketDefaults(
