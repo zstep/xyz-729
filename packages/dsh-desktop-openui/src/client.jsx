@@ -47,12 +47,6 @@ function useOpenUITheme(useTheme) {
   return dark ? 'dark' : 'light'
 }
 
-function rawArgs(block) {
-  if (!block) return ''
-  if ('kind' in block) return (block.call && block.call.argsRaw) || ''
-  return block.argsRaw || ''
-}
-
 const MOJIBAKE_MARKERS = 'ÃÂâæçèéåäã'
 
 function repairMojibake(value) {
@@ -69,20 +63,53 @@ function repairMojibake(value) {
   }
 }
 
-function parseArgs(block) {
-  const raw = rawArgs(block)
+function parseArgsRaw(raw) {
   if (!raw) return null
   try {
-    const value = JSON.parse(raw)
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw
     if (!value || typeof value !== 'object') return null
     const code = repairMojibake(typeof value.openui_lang_code === 'string' ? value.openui_lang_code : '')
     if (!code.trim()) return null
     const rawTitle = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : ''
-    const title = repairMojibake(rawTitle)
-    return { code, title }
+    return { code, title: repairMojibake(rawTitle) }
   } catch (_error) {
     return null
   }
+}
+
+function openuiCall(event) {
+  if (!event || event.type !== 'tool/call') return null
+  const data = event.data || {}
+  if (data.name !== 'render_openui') return null
+  const callId = data.callId
+  if (!callId) return null
+  const parsed = parseArgsRaw(data.arguments)
+  if (!parsed) return null
+  return { id: `call:${callId}`, ...parsed }
+}
+
+const openuiDefinition = {
+  kind: 'openui-card',
+  target: 'chat',
+  match(event) {
+    const value = openuiCall(event)
+    return value ? { id: value.id, role: 'start' } : null
+  },
+  start(_context, match) {
+    return openuiCall(match.event)
+  },
+  update(context) {
+    return context.state
+  },
+  buildViewNode(context) {
+    if (!context.start || !context.state) return null
+    const location = context.start.location
+    // Completed cards belong beside the answer, after the folded process.
+    const turn = location.kind === 'turn' || location.kind === 'step' ? location.turn : undefined
+    const closing = turn?.data.get('turn-tail')?.closing
+    const anchorSeq = closing ? closing.finalNode.seq + 0.025 : turn?.end ? turn.end.seq - 0.25 : context.start.event.seq
+    return { key: context.key, id: context.id, kind: 'openui-card', target: 'chat', anchorSeq, location, visibility: 'visible', data: context.state }
+  },
 }
 
 function promptFromAction(event) {
@@ -197,51 +224,27 @@ function OpenUIContent({ code, sendPrompt, t }) {
   )
 }
 
-function OpenUIToolView(props) {
-  const { phase, block, sendPrompt, useTheme } = props
+function OpenUICard(props) {
+  const { node, sendPrompt, useTheme } = props
   const t = typeof props.t === 'function' ? props.t : (key) => MESSAGES.en[key] || key
   const theme = useOpenUITheme(useTheme)
-  const parsed = useMemo(() => (phase === 'preparing' ? null : parseArgs(block)), [phase, block])
-
-  if (phase === 'preparing') {
-    return (
-      <Placeholder text={t('rendering')} />
-    )
-  }
-
-  if (phase === 'result' && block && block.isError) {
-    const message = Array.isArray(block.content)
-      ? block.content.filter(part => part && part.type === 'text').map(part => part.text).join('\n').trim()
-      : ''
-    return (
-      <div className="dsh-openui-card">
-        <div className="dsh-openui-error" role="alert">
-          <strong>{t('renderFailed')}</strong>
-          <span>{message || 'render_openui failed'}</span>
-        </div>
-      </div>
-    )
-  }
-
-  if (!parsed) {
-    return <Placeholder text={t('parseFailed')} />
-  }
-
+  const data = node && node.data ? node.data : null
+  if (!data || !data.code) return <Placeholder text={t('parseFailed')} />
   return (
     <div className="dsh-openui-card" data-openui-theme={theme} data-tool="render_openui">
-      {parsed.title ? (
+      {data.title ? (
         <div className="dsh-openui-header">
-          <span className="dsh-openui-title">{parsed.title}</span>
+          <span className="dsh-openui-title">{data.title}</span>
         </div>
       ) : null}
-      <OpenUIContent code={parsed.code} sendPrompt={sendPrompt} t={t} />
+      <OpenUIContent code={data.code} sendPrompt={sendPrompt} t={t} />
     </div>
   )
 }
 
 const STYLE_ID = 'dsh-openui-styles'
 
-export const inject = ['locale', 'slots', 'sessions', 'theme']
+export const inject = ['locale', 'slots', 'sessions', 'theme', 'uiConversation']
 
 export function apply(ctx) {
   ctx.effect(() => ctx.locale.register(LOCALE_NS, MESSAGES), 'desktop-openui: dictionaries')
@@ -322,12 +325,13 @@ ${__OPENUI_THEME_CSS__}
     }
   }
 
-  ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
-    name: 'tool.call.toolview',
-    key: 'render_openui',
+  ctx.uiConversation.events.register(openuiDefinition)
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node',
+    key: 'openui-card',
     locale: LOCALE_NS,
     inject: sessionId => ({
       sendPrompt: sendPrompt(sessionId),
     }),
-  }, OpenUIToolView))
+  }, OpenUICard))
 }

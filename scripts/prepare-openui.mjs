@@ -23,6 +23,25 @@ for (const [name, expected] of Object.entries(EXPECTED)) {
 const styles = await readFile(require.resolve('@openuidev/react-ui/index.css'), 'utf8')
 const themeCss = await readFile(join(pkgDir, 'src/theme.css'), 'utf8')
 
+const patchOpenUIValidation = {
+  name: 'patch-openui-validation',
+  setup(build) {
+    build.onLoad({ filter: /@openuidev[\\/].*[\\/]dist[\\/].*\.mjs$/ }, async (args) => {
+      let contents = await readFile(args.path, 'utf8')
+      if (!contents.includes('This field is required')) return
+      const needle = 'if (typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0) return true;'
+      if (!contents.includes(needle)) {
+        throw new Error('OpenUI validator patch target changed in ' + args.path)
+      }
+      contents = contents.replace(
+        needle,
+        'if (typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date) && Object.keys(value).length === 0) return true;',
+      )
+      return { contents, loader: 'js' }
+    })
+  },
+}
+
 const result = await build({
   entryPoints: [join(pkgDir, 'src/client.jsx')],
   bundle: true,
@@ -48,6 +67,7 @@ const result = await build({
     __OPENUI_STYLES__: JSON.stringify(styles),
     __OPENUI_THEME_CSS__: JSON.stringify(themeCss),
   },
+  plugins: [patchOpenUIValidation],
   logLevel: 'warning',
 })
 
@@ -65,7 +85,7 @@ ${output.text}
 })
 `
 
-if (!bundle.includes('render_openui') || !bundle.includes('tool.call.toolview')) {
+if (!bundle.includes('render_openui') || !bundle.includes('conversation.chat.node')) {
   throw new Error('OpenUI client bundle is missing expected exports')
 }
 

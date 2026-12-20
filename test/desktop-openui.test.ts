@@ -60,8 +60,10 @@ describe('desktop OpenUI integration', () => {
   it('ships a prebuilt client bundle that registers the tool view', async () => {
     const bundle = await readFile(path.join(projectRoot, 'packages/dsh-desktop-openui/client.js'), 'utf8')
     expect(bundle).toContain("id: 'dsh-desktop-openui'")
-    expect(bundle).toContain('tool.call.toolview')
+    expect(bundle).toContain('conversation.chat.node')
+    expect(bundle).toContain('openui-card')
     expect(bundle).toContain('render_openui')
+    expect(bundle).toContain('instanceof Date')
     expect(bundle).toContain('__ModuleLoader__')
   })
 })
