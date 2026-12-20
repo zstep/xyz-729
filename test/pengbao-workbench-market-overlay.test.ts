@@ -57,10 +57,10 @@ describe('Pengbao workbench market overlay', () => {
 
   it('applies when the packaged host patch rewrites the row name to a file URL', () => {
     const patches = parse(pengbaoWorkbenchMarketOverlayText(lease), { logLevel: 'silent' }) as any[]
-    const base = [{ id: 'dsh-desktop-workbenches', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/dsh-desktop-workbenches/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-workbenches')" } } }]
-    const { tree, warnings } = mount([[{ insert: base }], patches])
+    const packaged = { id: 'dsh-desktop-workbenches', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/dsh-desktop-workbenches/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-workbenches')" } } }
+    const { tree, warnings } = mount([[{ insert: [packaged] }], patches])
     expect(warnings).toEqual([])
-    expect(tree[0].name).toBe(base[0].name)
+    expect(tree[0].name).toBe(packaged.name)
     expect(tree[0].config).toMatchObject(patches[0].config)
   })
 

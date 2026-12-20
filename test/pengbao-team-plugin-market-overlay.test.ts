@@ -36,17 +36,17 @@ describe('Pengbao team plugin market overlay', () => {
 
   it('applies when the packaged host patch rewrites the row name to a file URL', () => {
     const patches = parse(pengbaoTeamPluginMarketOverlayText(lease), { logLevel: 'silent' }) as any[]
-    const base = [{ id: 'dsh-desktop-team-plugins', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/dsh-desktop-team-plugins/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-team-plugins')" } } }]
+    const packaged = { id: 'dsh-desktop-team-plugins', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/dsh-desktop-team-plugins/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-team-plugins')" } } }
     const warnings: string[] = []
     let tree: any[] = []
-    for (const layer of [[{ insert: base }], patches]) {
+    for (const layer of [[{ insert: [packaged] }], patches]) {
       tree = applyEntryPatches(tree, layer as any, (format, ...args) => {
         let index = 0
         warnings.push(format.replace(/%C/g, () => JSON.stringify(args[index++])))
       }).data
     }
     expect(warnings).toEqual([])
-    expect(tree[0].name).toBe(base[0].name)
+    expect(tree[0].name).toBe(packaged.name)
     expect(tree[0].config).toMatchObject(patches[0].config)
   })
 
