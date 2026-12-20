@@ -1,15 +1,15 @@
 import {
   installGeneration,
   type GenerationInstallResult
-} from 'dsh-desktop-market-installer/generations/installer'
-import { publishInstalledGeneration } from 'dsh-desktop-market-installer/generations/projection'
+} from 'pengbao-desktop-market-installer/generations/installer'
+import { publishInstalledGeneration } from 'pengbao-desktop-market-installer/generations/projection'
 import {
   listGenerations,
   readDesired,
   withRegistryLock,
   writeDesired
-} from 'dsh-desktop-market-installer/generations/registry'
-import { resolveMarketRegistry } from 'dsh-desktop-market-installer/market-registry'
+} from 'pengbao-desktop-market-installer/generations/registry'
+import { resolveMarketRegistry } from 'pengbao-desktop-market-installer/market-registry'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { packageCommandEnvironment } from './profile-plugin-command'

@@ -30,7 +30,7 @@
 - **桌面端工作台市场模式**（已存在）：
   - 主进程 `PengbaoGateway` 提供回环租约代理（`src/main/enterprise/workbench-market-proxy.ts`）：`createLease()` 发放每启动随机的 capability token；请求校验 loopback Host、无 Origin/跨站头、精确 `Authorization: Bearer <token>`；转发时注入账号 JWT，只转发 `content-type`/`accept`，剥离重定向；上游为 `${PENGBAO_PRODUCT.serverUrl}/api/desktop/workbenches`。
   - `app.ts` 在账号激活时创建租约、写入 `pengbao-workbench-market.patch.yml`（仅含回环 `catalogUrl`/`marketBaseUrl` 和 capability token），作为 additional patch 传给 Host；失效/退出/Safe Mode 时撤销租约并删除文件。
-  - `packages/dsh-desktop-workbenches` 是 Host 插件，`inject=['connection']`，注册 `/api/desktop-workbenches/*` 路由；客户端用 `marketToken` 请求回环网关。安装走 `profileBundlePackageBackend`/`desktopPnpm` 的 isolated generation（`installWorkbenchGeneration`、`removeWorkbenchGeneration`），并记录 `market-installs.json`；发布通过 `pack.mjs` 打包（ustar+gzip，8 MiB 上限，排除 `node_modules`/`.git`，拒绝符号链接）。
+  - `packages/pengbao-desktop-workbenches` 是 Host 插件，`inject=['connection']`，注册 `/api/desktop-workbenches/*` 路由；客户端用 `marketToken` 请求回环网关。安装走 `profileBundlePackageBackend`/`desktopPnpm` 的 isolated generation（`installWorkbenchGeneration`、`removeWorkbenchGeneration`），并记录 `market-installs.json`；发布通过 `pack.mjs` 打包（ustar+gzip，8 MiB 上限，排除 `node_modules`/`.git`，拒绝符号链接）。
 - **插件页标签**：`plugins.tab` 是 `@deepseek-ai/dsh-client-ui-plugin-manager` 声明的 root list slot。任何客户端插件可通过 `ctx.slots.register({ name: 'plugins.tab', id, order, label, inject }, Component)` 注册标签，渲染 props 包含 `install/update/openPackage/news` 及自定义 inject。实验性「发现」由 `ui-plugin-market` 行注册（id `discover`，locale `pluginMarket`）。
 - **替换「发现」**：在 `src/main/shell/product-patch.ts` 的 `DESKTOP_PRODUCT_PATCH_BASE_ENTRIES` 加入 `{ id: 'ui-plugin-market', disabled: true }` 即可对所有 profile（含已初始化 profile）隐藏发现标签，同时保留 `plugin-market` 服务（供 `plugin_market` 工具使用）。`plugin-market-defaults.ts` 的 bundle 种子逻辑可以保留，也可停止为未来的 profile 追加实验 bundle；现有 profile 的 bundle 已在 `dsh.profile.bundles` 中，禁用行覆盖即可生效。
 - **插件安装能力**：`desktopPnpm` 当前暴露 `installWorkbenchGeneration(request, invokingDir, signal)`（`request.pluginSpec` 支持 `file:/abs/package.tgz`，需 `expectedPluginName`、`expectedVersion`）和 `removeWorkbenchGeneration(pluginName, ...)`；底层为 `profileBundlePackageBackend.install`，一次只允许一个 pnpm 操作。已安装 plugins 位于 `profiles/<profile>/package.json` 的 `dsh.profile.bundles` 与 `dsh.desktop.generationProjection.plugins`，包目录在 `profiles/.generations/live/<id>/node_modules/<name>`（回退 `profiles/<profile>/node_modules/<name>`）。
@@ -107,28 +107,28 @@
 - `POST /entries/{slug}/access`：请求体 `{ accessGrants }`，仅发布者/管理员；校验同上传；返回更新后的条目。
 - `DELETE /entries/{slug}`：仅发布者/管理员；删除目录条目及对应 OSS 包对象（该 slug 当前与历史对象键；至少删除当前 `objectKey`，历史已清理）。
 
-## 桌面端设计（dsh-desktop）
+## 桌面端设计（pengbao-desktop）
 
 ### 主进程网关与覆盖
 
 - 将 `workbench-market-proxy.ts` 通用的回环代理能力参数化（增加 `routePrefix`/lease base 前缀配置，保持 `/desktop-workbenches` 现有行为与测试不变），为插件市场创建第二个代理实例：
   - 路由前缀 `/desktop-plugins`，上游 `${PENGBAO_PRODUCT.serverUrl}/api/desktop/plugins`，其余鉴权/头过滤/超时/剥离重定向行为完全相同。
   - 新增 `createTeamPluginMarketLease()`，租约结构为 `baseUrl: http://<gateway-authority>/desktop-plugins` + capability token。
-- `app.ts` 账号激活时同时创建两个租约；写入新的托管补丁 `pengbao-team-plugins.patch.yml`，内容仅含 `dsh-desktop-team-plugins` 行的 `root: !!js dshHomePath('desktop-team-plugins')`、`catalogUrl: ${lease.baseUrl}/catalog`、`marketBaseUrl: ${lease.baseUrl}/`、`marketToken: ${lease.capabilityToken}`。加入 `additionalPatchFiles` 列表，退出/切换账号/Safe Mode 时撤销租约并删除文件（与工作台 overlay 生命周期一致）。
+- `app.ts` 账号激活时同时创建两个租约；写入新的托管补丁 `pengbao-team-plugins.patch.yml`，内容仅含 `pengbao-desktop-team-plugins` 行的 `root: !!js dshHomePath('desktop-team-plugins')`、`catalogUrl: ${lease.baseUrl}/catalog`、`marketBaseUrl: ${lease.baseUrl}/`、`marketToken: ${lease.capabilityToken}`。加入 `additionalPatchFiles` 列表，退出/切换账号/Safe Mode 时撤销租约并删除文件（与工作台 overlay 生命周期一致）。
 
-### Host 插件 `packages/dsh-desktop-team-plugins`
+### Host 插件 `packages/pengbao-desktop-team-plugins`
 
-- 在 `product-patch.ts` 的 `desktopNormalRows()` 中挂载（与 `dsh-desktop-workbenches` 同级）；`inject = ['connection']`；Config `{ root, catalogUrl?, marketBaseUrl?, marketToken? }`。
+- 在 `product-patch.ts` 的 `desktopNormalRows()` 中挂载（与 `pengbao-desktop-workbenches` 同级）；`inject = ['connection']`；Config `{ root, catalogUrl?, marketBaseUrl?, marketToken? }`。
 - 注册本地 Host 路由 `/api/desktop-team-plugins/*`（客户端同源调用，Host 再带 capability token 请求回环网关）：
   - `GET /catalog`、`GET /audience`：经回环代理读取鹏宝目录和可授权主体（带 15 分钟缓存与失败回退缓存，复用工作台目录缓存策略/2 MiB/超时）。
   - `POST /upload`：接收客户端打包好的 base64 tgz + 元数据 + `accessGrants`，转发到回环 `/upload`。
   - `POST /market-install`：输入目录条目 `id`；Host 按条目校验 `distribution`（`pengbao` 类型、sha256、bytes、版本、包名），带 token 从回环 `/download/...` 下载到临时文件，校验后调用 `desktopPnpm.installWorkbenchGeneration({ pluginSpec: file:<tmp>, expectedPluginName, expectedVersion })`（或等价的通用 generation 安装方法，重构重命名使语义清晰但保留工作台调用），成功后记录 `desktop-team-plugins/market-installs.json`（catalogId ↔ 包名/版本），返回是否需要重启。
   - `POST /market-uninstall`：只卸载由团队市场安装且记录存在的包（调用 generation 移除接口），不删除用户会话数据。
-  - `GET /installed`（或合并进 catalog 响应）：列出已安装的可发布插件元数据（包名、版本、描述、许可、是否核心/内置、是否已发布及当前条目），供发布对话框选择。定位包目录按 `resolveInstalledWorkbenchPackage` 相同的 generation → profile link 顺序，但放宽为通用插件 manifest 检查（不再要求 workbench 的 `dsh.client.inject` 包含 `dsh-desktop-workbenches`）。
+  - `GET /installed`（或合并进 catalog 响应）：列出已安装的可发布插件元数据（包名、版本、描述、许可、是否核心/内置、是否已发布及当前条目），供发布对话框选择。定位包目录按 `resolveInstalledWorkbenchPackage` 相同的 generation → profile link 顺序，但放宽为通用插件 manifest 检查（不再要求 workbench 的 `dsh.client.inject` 包含 `pengbao-desktop-workbenches`）。
   - 打包逻辑复用/抽取 `pack.mjs` 的 `packWorkbenchDirectory` 为通用 `packPluginDirectory`；校验 8 MiB 上限、排除 `node_modules`/`.git`、拒绝链接，保持确定性 tar 输出。
 - 安装/更新后交互沿用工作台市场：返回 `restartRequired`，UI 提供重启提示（复用现有 plugin manager/restart 机制）。
 
-### 客户端 UI（`packages/dsh-desktop-team-plugins/client.js`）
+### 客户端 UI（`packages/pengbao-desktop-team-plugins/client.js`）
 
 - 注册 `plugins.tab`：`id: 'team-plugins'`，`label: () => '团队'`（中英文 locale，英文 Team），`order` 放在 已安装/插件市场 之后，替代被禁用的 `discover` 位置；并确保 `ui-plugin-market` 被 product patch 禁用，顶部标签变为 **已安装 / 插件市场 / 团队 / 连接器**。
 - 页面结构借鉴工作台市场并适配插件页：

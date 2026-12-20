@@ -5,7 +5,7 @@ import { parsePluginOperationRecord, type PluginOperationRecord } from '@deepsee
 import {
   HIDE_CONSOLE_BOOTSTRAP_ENV,
   hideConsoleImportArguments
-} from 'dsh-desktop-market-installer/windows-hide-console'
+} from 'pengbao-desktop-market-installer/windows-hide-console'
 import { desktopNodeEnvironment } from './node-environment'
 import { DesktopParentAuthentication } from './parent-authentication'
 
@@ -196,7 +196,7 @@ export function hostLaunchArguments(
 
 const PRIVATE_HANDOFF_ENV = 'DSH_DESKTOP_PRIVATE_MODEL_HANDOFF'
 const PRIVATE_HANDOFF_TIMEOUT_MS = 5_000
-const PRIVATE_HANDOFF_PREFIX = 'dsh-desktop:private-model-'
+const PRIVATE_HANDOFF_PREFIX = 'pengbao-desktop:private-model-'
 
 /** One Web backend running under the Electron executable in Node mode. */
 export class DesktopHostProcess {
@@ -487,7 +487,7 @@ export class DesktopHostProcess {
       const listener = (message: unknown): void => {
         if (finished || typeof message !== 'object' || message === null || !('kind' in message)) return
         const kind = message.kind
-        if (kind === 'dsh-desktop:private-model-ready') {
+        if (kind === 'pengbao-desktop:private-model-ready') {
           if (sent) return
           if (this.runId === undefined) {
             finish(new Error('Host requested private model handoff before Desktop authentication'))
@@ -501,19 +501,19 @@ export class DesktopHostProcess {
             return
           }
           try {
-            child.send({ kind: 'dsh-desktop:private-model-delivery', ...handoff }, error => {
+            child.send({ kind: 'pengbao-desktop:private-model-delivery', ...handoff }, error => {
               if (error !== null) finish(new Error('Could not send private model handoff'))
             })
           } catch {
             finish(new Error('Could not send private model handoff'))
           }
-        } else if (kind === 'dsh-desktop:private-model-received' && sent) {
+        } else if (kind === 'pengbao-desktop:private-model-received' && sent) {
           finish()
-        } else if (kind === 'dsh-desktop:private-model-rejected' && sent) {
+        } else if (kind === 'pengbao-desktop:private-model-rejected' && sent) {
           // A structured fatal event normally follows. Readiness is never
           // accepted after rejection; timeout still covers a silent child.
           this.privateHandoffListener = (next: unknown) => {
-            if (typeof next === 'object' && next !== null && 'kind' in next && next.kind === 'dsh-desktop:private-model-received') {
+            if (typeof next === 'object' && next !== null && 'kind' in next && next.kind === 'pengbao-desktop:private-model-received') {
               finish(new Error('Host acknowledged a rejected private model handoff'))
             }
           }

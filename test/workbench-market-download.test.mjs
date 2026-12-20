@@ -2,8 +2,8 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { selectMarketFetch } from '../packages/dsh-desktop-workbenches/market-fetch.mjs'
-import { MAX_PACKAGE_BYTES, resolveInstallTarget } from '../packages/dsh-desktop-workbenches/market-install.mjs'
+import { selectMarketFetch } from '../packages/pengbao-desktop-workbenches/market-fetch.mjs'
+import { MAX_PACKAGE_BYTES, resolveInstallTarget } from '../packages/pengbao-desktop-workbenches/market-install.mjs'
 
 const release = { distribution: { type: 'github-release', version: '1.0.0', url: 'https://github.com/o/r/releases/download/v1/w.tgz', sha256: 'a'.repeat(64) } }
 afterEach(() => {

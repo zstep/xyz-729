@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createCatalogReader } from '../packages/dsh-desktop-workbenches/catalog.mjs'
+import { createCatalogReader } from '../packages/pengbao-desktop-workbenches/catalog.mjs'
 
 const catalog = { schemaVersion: 2, kind: 'catalog', categories: [], workbenches: [] }
 const roots = []

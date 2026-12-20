@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { stagePnpmRunner } from '../packages/dsh-desktop-market-installer/index.js'
+import { stagePnpmRunner } from '../packages/pengbao-desktop-market-installer/index.js'
 import { PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 
 const execute = promisify(execFile)

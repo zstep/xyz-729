@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { placeProfilePackageLink, windowsJunctionTargets } from '../packages/dsh-desktop-market-installer/generations/projection.mjs'
+import { placeProfilePackageLink, windowsJunctionTargets } from '../packages/pengbao-desktop-market-installer/generations/projection.mjs'
 
 const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
 
@@ -9,8 +9,8 @@ function callsOf(fn) {
 
 describe('Windows profile package links', () => {
   it('treats a namespaced junction target as the generation directory', () => {
-    const link = 'C:\\Users\\dev\\AppData\\Roaming\\dsh-desktop\\harness\\profiles\\web\\node_modules\\dsh-context'
-    const target = 'C:\\Users\\dev\\AppData\\Roaming\\dsh-desktop\\harness\\profiles\\.generations\\live\\dsh-context@0.82.1\\node_modules\\dsh-context'
+    const link = 'C:\\Users\\dev\\AppData\\Roaming\\pengbao-desktop\\harness\\profiles\\web\\node_modules\\dsh-context'
+    const target = 'C:\\Users\\dev\\AppData\\Roaming\\pengbao-desktop\\harness\\profiles\\.generations\\live\\dsh-context@0.82.1\\node_modules\\dsh-context'
     expect(windowsJunctionTargets(link, `\\\\?\\${target}`, target)).toBe(true)
     expect(windowsJunctionTargets(link, `\\??\\${target}`, target.toLowerCase())).toBe(true)
     expect(windowsJunctionTargets(link, target, `${target}\\`)).toBe(true)

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Scalar, stringify } from 'yaml'
 
 const OVERLAY_NAME = 'pengbao-workbench-market.patch.yml'
-const ROW_ID = 'dsh-desktop-workbenches'
+const ROW_ID = 'pengbao-desktop-workbenches'
 const LOOPBACK_BASE = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/desktop-workbenches$/u
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{32,512}$/u
 

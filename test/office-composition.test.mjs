@@ -1,13 +1,13 @@
 import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('../packages/dsh-desktop-office/lib/templates.js', () => ({ createTemplateLibrary: vi.fn(async () => ({})) }))
-vi.mock('../packages/dsh-desktop-office/lib/business-skills.js', () => ({ registerBusinessSkills: vi.fn() }))
-vi.mock('../packages/dsh-desktop-office/lib/modes.js', () => ({ registerOfficeContext: vi.fn(), registerOfficeRoutes: vi.fn() }))
-vi.mock('../packages/dsh-desktop-office/lib/template-tool.js', () => ({ templateTool: vi.fn(() => ({ name: 'template' })) }))
-vi.mock('../packages/dsh-desktop-office/lib/docx-workflow.js', () => ({ createDocxWorkflow: vi.fn(() => ({})), docxWriteTool: vi.fn(() => ({ name: 'write' })), registerDocxDelivery: vi.fn() }))
-import { composeOffice } from '../packages/dsh-desktop-office/index.js'
-import { registerOfficeContext, registerOfficeRoutes } from '../packages/dsh-desktop-office/lib/modes.js'
+vi.mock('../packages/pengbao-desktop-office/lib/templates.js', () => ({ createTemplateLibrary: vi.fn(async () => ({})) }))
+vi.mock('../packages/pengbao-desktop-office/lib/business-skills.js', () => ({ registerBusinessSkills: vi.fn() }))
+vi.mock('../packages/pengbao-desktop-office/lib/modes.js', () => ({ registerOfficeContext: vi.fn(), registerOfficeRoutes: vi.fn() }))
+vi.mock('../packages/pengbao-desktop-office/lib/template-tool.js', () => ({ templateTool: vi.fn(() => ({ name: 'template' })) }))
+vi.mock('../packages/pengbao-desktop-office/lib/docx-workflow.js', () => ({ createDocxWorkflow: vi.fn(() => ({})), docxWriteTool: vi.fn(() => ({ name: 'write' })), registerDocxDelivery: vi.fn() }))
+import { composeOffice } from '../packages/pengbao-desktop-office/index.js'
+import { registerOfficeContext, registerOfficeRoutes } from '../packages/pengbao-desktop-office/lib/modes.js'
 
 function fixture() {
   const modes = { state: vi.fn() }

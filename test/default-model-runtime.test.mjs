@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { initializeDefaultModel } from '../packages/dsh-desktop-model-service/default-model-runtime.js'
+import { initializeDefaultModel } from '../packages/pengbao-desktop-model-service/default-model-runtime.js'
 
 function llmFixture() {
   const catalogs = new Map([

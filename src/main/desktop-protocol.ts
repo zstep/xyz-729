@@ -3,12 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 
 /**
- * `dsh-desktop://desktop/<name>` serves the desktop's own pages (the ones in
+ * `pengbao-desktop://desktop/<name>` serves the desktop's own pages (the ones in
  * `build/`) on a real origin, so the Harness page can frame them. `file:` is
  * not embeddable from an http page, and a native view over the window would
  * paint above every Harness modal.
  */
-export const DESKTOP_SCHEME = 'dsh-desktop'
+export const DESKTOP_SCHEME = 'pengbao-desktop'
 export const DESKTOP_HOST = 'desktop'
 export const SAFE_MODE_PAGE = 'safe-mode.html'
 

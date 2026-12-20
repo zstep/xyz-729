@@ -18,7 +18,7 @@
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-171513.svg" />
 </p>
 
-![DSH Desktop overview with portable presets, model providers, phone control, and editable PPT generation](docs/images/dsh-desktop-hero-v021.png)
+![DSH Desktop overview with portable presets, model providers, phone control, and editable PPT generation](docs/images/pengbao-desktop-hero-v021.png)
 
 Built on DeepSeek Harness, with enhanced model-provider integration, Word / Excel / PPT templates, startup recovery, and workbenches in a ready-to-use desktop app.
 

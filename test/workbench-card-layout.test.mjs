@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it } from 'vitest'
 
-const code = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const code = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 
 // Mount the public Market component and its real controller. Layout dimensions
 // are verified separately in Electron: jsdom only checks DOM/state/accessibility.

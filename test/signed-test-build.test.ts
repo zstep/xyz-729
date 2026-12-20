@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as work:
         for _, name in names:
             (directory / name).write_bytes(b'installer')
     for suffix, platform, arch in [('mac-arm64', 'darwin', 'arm64'), ('mac-x64', 'darwin', 'x64'), ('windows-x64', 'win32', 'x64')]:
-        (directory / f'dsh-desktop-{suffix}.runtime.json').write_text(json.dumps(dict(schemaVersion=1, stage='signed', release='1.0.0-test.1', platform=platform, arch=arch, files=[], packages=[])))
+        (directory / f'pengbao-desktop-{suffix}.runtime.json').write_text(json.dumps(dict(schemaVersion=1, stage='signed', release='1.0.0-test.1', platform=platform, arch=arch, files=[], packages=[])))
     (directory / 'latest.yml').write_text('not an installer')
     (directory / 'qualification-diagnostic.json').write_text('must not upload')
     for target, count in [('all', 3), ('macos', 2), ('windows', 1)]:
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as work:
             pass
         else:
             raise AssertionError('invalid path accepted')
-    (directory / 'dsh-desktop-mac-arm64.dmg').unlink()
+    (directory / 'pengbao-desktop-mac-arm64.dmg').unlink()
     try:
         build.installer_paths(directory, 'all')
     except ValueError:
@@ -66,8 +66,8 @@ with tempfile.TemporaryDirectory() as work:
     with patch.dict(sys.modules, {'modelscope': types.ModuleType('modelscope'), 'modelscope.hub': types.ModuleType('modelscope.hub'), 'modelscope.hub.api': sdk}), patch.dict(os.environ, env), patch.object(sys, 'argv', argv), patch.object(build, 'summarize_test_changes', return_value='**功能**\n- 改善办公文档的预览体验。\n**问题修复**\n- 改善应用启动后的显示异常。'), patch.object(build, 'build_test_changes', return_value='feat: New Office preview\nDescription of preview') as changes, patch.object(build, 'verify_download', side_effect=lambda *args: events.append(('verify', args[0]))) as verify, patch.object(build, 'send_feishu_notification', side_effect=lambda *args, **kw: events.append(('notify', kw))) as notify:
         build.main()
         assert [e[0] for e in events] == ['upload', 'verify', 'upload', 'verify', 'upload', 'verify', 'notify']
-        assert events[0][1] == 'test/1.0.0-test.1/42/dsh-desktop-windows-x64-setup.exe'
-        assert events[2][1] == 'test/1.0.0-test.1/42/dsh-desktop-windows-x64.runtime.json'
+        assert events[0][1] == 'test/1.0.0-test.1/42/pengbao-desktop-windows-x64-setup.exe'
+        assert events[2][1] == 'test/1.0.0-test.1/42/pengbao-desktop-windows-x64.runtime.json'
         assert events[4][1] == 'test/1.0.0-test.1/42/test-changes.md'
         assert events[6][1] == {'test_build': True}
         assert not any('diagnostic' in str(event) or '-mac-' in str(event) for event in events)
@@ -77,9 +77,9 @@ with tempfile.TemporaryDirectory() as work:
         assert 'Windows x64' in (directory / 'summary').read_text(encoding='utf-8')
         notify.reset_mock()
         for suffix in ['mac-arm64', 'mac-x64']:
-            (directory / f'dsh-desktop-{suffix}.runtime.json').unlink()
+            (directory / f'pengbao-desktop-{suffix}.runtime.json').unlink()
         assert len(build.runtime_paths(directory, 'windows', '1.0.0-test.1')) == 1
-        sidecar = directory / 'dsh-desktop-windows-x64.runtime.json'
+        sidecar = directory / 'pengbao-desktop-windows-x64.runtime.json'
         original = json.loads(sidecar.read_text())
         for mutation in [dict(stage='assembled'), dict(platform='darwin'), dict(arch='arm64'), dict(release='1.0.0-test.2'), dict(files=None)]:
             sidecar.write_text(json.dumps({**original, **mutation}))

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 
-const code = await readFile(new URL('../packages/dsh-desktop-market-installer/client.js', import.meta.url), 'utf8')
+const code = await readFile(new URL('../packages/pengbao-desktop-market-installer/client.js', import.meta.url), 'utf8')
 const ok = value => ({ ok: true, value })
 const bundle = (extra = {}) => ({ name: 'dshmarket', installed: true, availability: 'profile', enabled: true, removable: true, version: '1.66.47', ...extra })
 const changed = (extra = {}) => ok({ changed: true, application: 'restart-required', stage: 'enable', target: 'dshmarket', enabled: true, ...extra })

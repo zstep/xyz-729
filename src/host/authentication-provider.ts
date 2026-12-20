@@ -6,7 +6,7 @@ export function acceptsDesktopCookie(cookie: string | readonly string[] | null |
   let value: string | undefined
   for (const part of cookie.split(';')) {
     const equals = part.indexOf('=')
-    if (equals < 0 || part.slice(0, equals).trim() !== 'dsh-desktop-session') continue
+    if (equals < 0 || part.slice(0, equals).trim() !== 'pengbao-desktop-session') continue
     if (value !== undefined) return false
     value = part.slice(equals + 1).trim()
   }

@@ -18,7 +18,7 @@
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-171513.svg" />
 </p>
 
-![ポータブル Preset、モデルプロバイダー、スマートフォン連携、編集可能な PPTX 生成を備えた DSH Desktop](docs/images/dsh-desktop-hero-v021.png)
+![ポータブル Preset、モデルプロバイダー、スマートフォン連携、編集可能な PPTX 生成を備えた DSH Desktop](docs/images/pengbao-desktop-hero-v021.png)
 
 DeepSeek Harness を基盤に、主要モデル連携、Word / Excel / PPT テンプレート、起動障害の復旧、ワークベンチを強化したデスクトップアプリです。
 

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { demoteMarketGeneration, ensureMarketBaseline, marketUsableWithoutBaseline, readProfileMarket } from '../src/main/profile/market-baseline'
 import { runProfileStartupMaintenance, type ProfileStartupMaintenanceDeps } from '../src/main/profile/profile-startup-maintenance'
-import { readDesired, registryLayout, writeDesired, writeGenerationMeta } from 'dsh-desktop-market-installer/generations/registry'
+import { readDesired, registryLayout, writeDesired, writeGenerationMeta } from 'pengbao-desktop-market-installer/generations/registry'
 
 const homes: string[] = []
 afterEach(async () => { await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true }))) })

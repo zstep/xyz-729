@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readInstallEvidence } from '../packages/dsh-desktop-workbenches/install-evidence.mjs'
-import { apply } from '../packages/dsh-desktop-workbenches/index.js'
+import { readInstallEvidence } from '../packages/pengbao-desktop-workbenches/install-evidence.mjs'
+import { apply } from '../packages/pengbao-desktop-workbenches/index.js'
 import {
   createMarketInstallStore, MAX_PACKAGE_BYTES, MarketInstallError, readPackedManifest, resolveInstallTarget
-} from '../packages/dsh-desktop-workbenches/market-install.mjs'
+} from '../packages/pengbao-desktop-workbenches/market-install.mjs'
 
 const roots = []
 afterEach(async () => {
@@ -214,7 +214,7 @@ describe('workbench market install routes', () => {
     await writeFile(join(profile, 'package.json'), JSON.stringify({ dependencies: { 'project-helper': 'file:/development/project-helper' } }))
     await writeFile(join(directory, 'package.json'), JSON.stringify({
       name: 'project-helper', version: '1.2.0',
-      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['dsh-desktop-workbenches'] } },
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['pengbao-desktop-workbenches'] } },
       exports: { './client': './client.js' }
     }))
     await writeFile(join(directory, 'cordis.patch.yml'), '[]\n')

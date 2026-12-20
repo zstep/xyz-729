@@ -3,10 +3,10 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, syml
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { assertNoPendingGenerationUpdates, createGenerationPackageBackend } from '../packages/dsh-desktop-market-installer/generations/package-backend.mjs'
-import { projectGenerations } from '../packages/dsh-desktop-market-installer/generations/projection.mjs'
-import { listGenerations, readDesired, resolveEnabledGenerations } from '../packages/dsh-desktop-market-installer/generations/registry.mjs'
-import { readDisabledPlugins } from '../packages/dsh-desktop-market-installer/plugin-state.mjs'
+import { assertNoPendingGenerationUpdates, createGenerationPackageBackend } from '../packages/pengbao-desktop-market-installer/generations/package-backend.mjs'
+import { projectGenerations } from '../packages/pengbao-desktop-market-installer/generations/projection.mjs'
+import { listGenerations, readDesired, resolveEnabledGenerations } from '../packages/pengbao-desktop-market-installer/generations/registry.mjs'
+import { readDisabledPlugins } from '../packages/pengbao-desktop-market-installer/plugin-state.mjs'
 
 const homes = []
 

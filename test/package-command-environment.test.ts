@@ -9,7 +9,7 @@ import { packageCommandEnvironment } from '../src/main/profile/profile-plugin-co
 
 const electron = electronNodeExecutable(createRequire(import.meta.url)('electron') as string)
 const pnpmEntryPath = join(process.cwd(), 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')
-const runnerPath = join(process.cwd(), 'packages', 'dsh-desktop-market-installer', 'pnpm-runner.mjs')
+const runnerPath = join(process.cwd(), 'packages', 'pengbao-desktop-market-installer', 'pnpm-runner.mjs')
 // A launchd-like base PATH: no Node anywhere, as the packaged main process sees it.
 const BASE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 

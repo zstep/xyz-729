@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
-const source = readFileSync(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 const helper = source.slice(source.indexOf('    function mountNativeDragRegions('), source.indexOf('    function Frame(', source.indexOf('    function mountNativeDragRegions(')))
 function harness(platform = 'darwin') {
   const listeners = new Map(), observers = [], queue = new Map()

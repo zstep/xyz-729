@@ -2,11 +2,11 @@ import { desktopLocale, type DesktopLocale } from '../shared/desktop-locale'
 import { updateText } from '../shared/desktop-update-messages'
 import { isHarnessBootPage } from '../shared/harness-boot'
 
-export const BOOT_COVER_ID = 'dsh-desktop-boot-cover'
-export const BOOT_COVER_STYLE_ID = 'dsh-desktop-boot-cover-style'
+export const BOOT_COVER_ID = 'pengbao-desktop-boot-cover'
+export const BOOT_COVER_STYLE_ID = 'pengbao-desktop-boot-cover-style'
 export const BOOT_COVER_STALL_MS = 20_000
 /** Same files splash.html loads, served by the desktop protocol so the Harness origin can paint them. */
-export const BOOT_COVER_MARK_URL = 'dsh-desktop://desktop/pengbao-b2-mark.png'
+export const BOOT_COVER_MARK_URL = 'pengbao-desktop://desktop/pengbao-b2-mark.png'
 
 // Match the square Pengbao mark and background used by splash.html in both themes.
 const BACKGROUND = '#fbfbfb'

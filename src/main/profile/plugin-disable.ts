@@ -6,7 +6,7 @@ import {
   readMarketState,
   removePatchRowOverrides,
   setPluginDisabled
-} from 'dsh-desktop-market-installer/plugin-state'
+} from 'pengbao-desktop-market-installer/plugin-state'
 import { bundleEntryIds } from './patch-layer'
 import { COMPUTER_USE_SWITCH, writeComputerUseEnabled } from './computer-use-switch'
 import { profileCordisPatchPath, profilePackageJsonPath } from '../recovery/plugin-recovery'

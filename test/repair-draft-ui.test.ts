@@ -13,7 +13,7 @@ async function load(bridge: unknown) {
   document.head.replaceChildren()
   const dom = { window }
   let definition: { factory: (require: (name: string) => unknown) => { apply: (ctx: unknown) => void } } | undefined
-  vm.runInNewContext(await readFile(resolve('packages/dsh-desktop-client-ui/client.js'), 'utf8'), {
+  vm.runInNewContext(await readFile(resolve('packages/pengbao-desktop-client-ui/client.js'), 'utf8'), {
     window: { dshDesktop: bridge, __ModuleLoader__: { load: (value: typeof definition) => { definition = value } } },
     document: dom.window.document, console
   })
@@ -54,9 +54,9 @@ describe('repair draft admission', () => {
     const { dom } = await load({ openRepairAgent: vi.fn(), openMobilePairing: vi.fn() })
     try {
       const { document } = dom.window
-      document.body.innerHTML = '<div data-slot="settings.launcher.action"><button id="other">Long plugin action</button><div data-dsh-desktop-utilities data-wide="false"><button id="repair">Repair</button></div></div>'
+      document.body.innerHTML = '<div data-slot="settings.launcher.action"><button id="other">Long plugin action</button><div data-pengbao-desktop-utilities data-wide="false"><button id="repair">Repair</button></div></div>'
       const button = document.querySelector('#repair')!
-      const group = document.querySelector('[data-dsh-desktop-utilities]')!
+      const group = document.querySelector('[data-pengbao-desktop-utilities]')!
       const style = dom.window.getComputedStyle(button)
       expect(style.display).toBe('inline-flex')
       expect(style.width).toBe('32px')
@@ -102,7 +102,7 @@ describe('repair draft admission', () => {
       children: Array<{ type: string; props: Record<string, unknown>; children: Array<{ type: string; props: Record<string, unknown>; children: unknown[] }> }>
     }
     const actions = view.children[0]
-    expect(actions?.props['data-dsh-desktop-utility-actions']).toBe(true)
+    expect(actions?.props['data-pengbao-desktop-utility-actions']).toBe(true)
     const [tooltip, phone] = actions?.children ?? []
     const repair = tooltip?.children[0] as typeof phone
     expect(tooltip?.type).toBe('Tooltip')
@@ -143,7 +143,7 @@ describe('repair draft admission', () => {
     const failed = render()
     const actions = failed.children[0]
     const alert = failed.children[1]
-    expect(actions?.props['data-dsh-desktop-utility-actions']).toBe(true)
+    expect(actions?.props['data-pengbao-desktop-utility-actions']).toBe(true)
     expect(actions?.children?.some(child => child.props['data-dsh-utility-error'] === true)).toBe(false)
     expect(actions?.children?.[0]?.children?.[0]?.props['data-dsh-repair-entry']).toBe(true)
     expect(actions?.children?.[1]?.props['data-dsh-mobile-entry']).toBe(true)
@@ -151,11 +151,11 @@ describe('repair draft admission', () => {
     expect(alert?.props.role).toBe('alert')
     expect(alert?.children).toEqual([message])
     expect(actions?.children?.[1]?.props.title).toBe('phone')
-    const css = document.getElementById('dsh-desktop-preset-toolbar-style')?.textContent ?? ''
+    const css = document.getElementById('pengbao-desktop-preset-toolbar-style')?.textContent ?? ''
     expect(css).not.toContain('data-dsh-sidebar-settings')
     expect(css).not.toContain('display:contents')
-    document.body.innerHTML = '<div data-dsh-desktop-utilities data-wide="true" data-has-error="true"><div data-dsh-desktop-utility-actions></div><span id="error" data-dsh-utility-error>端口仍被占用</span></div>'
-    const utilities = document.querySelector('[data-dsh-desktop-utilities]')!
+    document.body.innerHTML = '<div data-pengbao-desktop-utilities data-wide="true" data-has-error="true"><div data-pengbao-desktop-utility-actions></div><span id="error" data-dsh-utility-error>端口仍被占用</span></div>'
+    const utilities = document.querySelector('[data-pengbao-desktop-utilities]')!
     expect(dom.window.getComputedStyle(utilities).flexDirection).toBe('column')
     expect(dom.window.getComputedStyle(utilities).display).not.toBe('contents')
     expect(dom.window.getComputedStyle(document.querySelector('#error')!).maxWidth).toBe('11rem')

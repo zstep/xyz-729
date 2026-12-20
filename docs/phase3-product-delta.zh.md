@@ -17,15 +17,15 @@
 npm test -- test/shell/<文件>.test.ts
 ```
 
-窗口不要用 `electron .`。正式包由 `npm run build` 产出，入口是 `out/main/index.js`，应用身份是 `io.dsh.desktop` / `DSH Desktop`，用户数据目录是 `dsh-desktop`。提测用正式打包命令，不用已经删除的独立壳配置。
+窗口不要用 `electron .`。正式包由 `npm run build` 产出，入口是 `out/main/index.js`，应用身份是 `io.dsh.desktop` / `DSH Desktop`，用户数据目录是 `pengbao-desktop`。提测用正式打包命令，不用已经删除的独立壳配置。
 
 ```bash
 npm run package:mac:arm64
 ```
 
-产物是 `dist/dsh-desktop-mac-arm64.dmg`。安装前退出正在使用的正式应用，并保留当前应用和 `~/Library/Application Support/dsh-desktop` 的副本。
+产物是 `dist/pengbao-desktop-mac-arm64.dmg`。安装前退出正在使用的正式应用，并保留当前应用和 `~/Library/Application Support/pengbao-desktop` 的副本。
 
-安全模式在同一条命令后加 `--safe-mode`。临时目录不要指向正式 `dsh-desktop`、开发 Profile `dsh-desktop-dev` 或 `~/.dsh`。
+安全模式在同一条命令后加 `--safe-mode`。临时目录不要指向正式 `pengbao-desktop`、开发 Profile `pengbao-desktop-dev` 或 `~/.dsh`。
 
 2026-11-06 已有的 `dist-shell/mac-arm64/DSH Desktop Shell.app` 早于后面的 `out-shell`。快捷键、侧边栏浏览器、文件拖放和崩溃记录要按当前代码重打目录包之后，才在那个包里。下面写过「窗口看过」的记录，多数来自当时的 `build:shell` 产物，不能算进那份旧目录包。
 
@@ -53,7 +53,7 @@ npm run package:mac:arm64
 | 数据目录 | 启动 Host 时设置 `DSH_HOME=userData/harness`，与本机 CLI 的 `~/.dsh` 分开 | 用临时 `--user-data-dir` 启动后，数据出现在该目录的 `harness/`。`~/.dsh` 的修改时间不变 | `npm test -- test/host/run-profile.test.ts` |
 | profile 名 | 从 `DSH_DESKTOP_PROFILE` 读取，缺省是 `desktop`。Safe Mode 使用 `desktop-safe-mode` | 普通启动进 `profiles/desktop`。加 `--safe-mode` 后进 `profiles/desktop-safe-mode` | 同上 |
 | `web` 复制到 `desktop` | 官方直接使用 `profiles/desktop`。本产品旧数据在 `profiles/web`。新壳启动前复制：manifest、用户 patch、市场开关和前端存储一起复制，profile 根上的 `lock` 不复制。generation 登记在 `profiles/.generations`，不搬动。进度记在 `profiles/.dsh-profile-rename.json`。中断后丢掉半成品再复制。已经完成的不重复。已有、且不是这次复制结果的 `profiles/desktop` 不覆盖。旧目录留下，旧版本仍能读 `web` | 用带 `profiles/web`、没有完成标记的临时家目录启动。完成后 `web` 仍在，`desktop` 出现 | `npm test -- test/profile/profile-rename.test.ts`。2026-11-06 用正式 Profile 副本启动过：正式目录没有变化，`web` 仍在，`desktop` 的依赖、bundle、模型 patch 和 generation 投影与 `web` 一致。真实窗口里没有中断过一次复制 |
-| 打包身份 | 正式产品名和 app ID 留到阶段 5。现在的目录包是 `io.dsh.desktop.shell` / `DSH Desktop Shell`，避免写进正式 `userData` | 安装或打开 `dist-shell` 里的目录包。正式版 `dsh-desktop` 的用户数据不应被改写 | 打包配置在 `electron-builder.shell.cjs`。没有单独的行为测试 |
+| 打包身份 | 正式产品名和 app ID 留到阶段 5。现在的目录包是 `io.dsh.desktop.shell` / `DSH Desktop Shell`，避免写进正式 `userData` | 安装或打开 `dist-shell` 里的目录包。正式版 `pengbao-desktop` 的用户数据不应被改写 | 打包配置在 `electron-builder.shell.cjs`。没有单独的行为测试 |
 
 ## 阶段 2：加载
 
@@ -71,16 +71,16 @@ npm run package:mac:arm64
 | --- | --- | --- | --- |
 | 产品更新 | 不移植官方检查、下载和更新窗。已安装的 macOS 或 Windows 包才自动检查；下载要等用户同意；可以跳过一个版本；更新卡片可以选择历史版本。未打包的启动只注册检查，不自动联网 | 菜单「检查更新…」（`Cmd+U`），或应用页「关于 DSH Desktop」里的「检查更新」。有提议时应用页出现更新卡片，按钮是「更新」和「忽略」。历史版本在关于对话框的「历史版本（回退）」 | `npm test -- test/update-skip.test.ts test/update-rollout.test.ts test/update-ui.test.ts test/desktop-update-ui.test.ts`。2026-11-06 未打包窗口看到更新卡片并保持隐藏，没有下载。同意后下载、跳过和回滚还没在已安装包上走过 |
 | 手机桥 | 官方没有配对桥。普通启动在 Host 就绪后监听；桥使用壳已经换到的 Host cookie，不把启动 token 交给手机页；Harness 留在回环；没有局域网地址时才打开互联网隧道。Safe Mode 不监听 | 侧边栏展开后，设置行旁的「连接手机」。已连接时同一位置是「管理手机连接」 | `npm test -- test/shell/mobile-pairing.test.ts test/lan-mobile-bridge.test.ts test/lan-mobile-pages.test.ts test/lan-mobile-tunnel.test.ts`。窗口还没点开配对页，避免打开互联网隧道 |
-| 工作台 | 官方没有。普通 profile 挂 `dsh-desktop-workbenches`，根目录是 `DSH_HOME/desktop-workbenches`。Safe Mode 不挂 | 展开左侧栏，左上角「工作台」。可在「设置 → 通用」关闭。市场在「工作台市场」 | `npm test -- test/host/run-profile.test.ts` 核对普通 profile 注入含工作台、Safe Mode 不含。工作台自身在 `test/workbench-*.mjs`。2026-11-06 窗口文字里有「工作台」，没有切换或安装一个工作台 |
-| 插件市场 | 官方插件管理走 `dsh-plugin-manager`。本产品的市场安装器是 `dsh-desktop-market-installer`，安装目标跟随 `DSH_DESKTOP_PROFILE`，新壳是 `desktop`。Safe Mode 不挂安装器；Safe Mode 页仍可升级 `desktop` profile 的插件，并打开、恢复或删除卸载备份 | 应用内「插件市场」。Safe Mode 页上是「一键升级 N 个有更新的插件」和「插件恢复备份」 | `npm test -- test/market-installer.test.js test/shell/safe-mode-manager.test.ts test/shell/plugin-maintenance.test.ts`。安装仍走测试替身，没有安装或回滚一个真实市场插件 |
+| 工作台 | 官方没有。普通 profile 挂 `pengbao-desktop-workbenches`，根目录是 `DSH_HOME/desktop-workbenches`。Safe Mode 不挂 | 展开左侧栏，左上角「工作台」。可在「设置 → 通用」关闭。市场在「工作台市场」 | `npm test -- test/host/run-profile.test.ts` 核对普通 profile 注入含工作台、Safe Mode 不含。工作台自身在 `test/workbench-*.mjs`。2026-11-06 窗口文字里有「工作台」，没有切换或安装一个工作台 |
+| 插件市场 | 官方插件管理走 `dsh-plugin-manager`。本产品的市场安装器是 `pengbao-desktop-market-installer`，安装目标跟随 `DSH_DESKTOP_PROFILE`，新壳是 `desktop`。Safe Mode 不挂安装器；Safe Mode 页仍可升级 `desktop` profile 的插件，并打开、恢复或删除卸载备份 | 应用内「插件市场」。Safe Mode 页上是「一键升级 N 个有更新的插件」和「插件恢复备份」 | `npm test -- test/market-installer.test.js test/shell/safe-mode-manager.test.ts test/shell/plugin-maintenance.test.ts`。安装仍走测试替身，没有安装或回滚一个真实市场插件 |
 | 网页版导入 | 官方与本机 CLI 共用 `~/.dsh`。本产品只在桌面家目录还没有用户数据时询问，复制后两边独立；网页版目录只读。跳过写下决定，关闭窗口不写决定。Safe Mode 不询问。已有桌面数据不询问 | 空的临时 `userData` 且本机 `~/.dsh` 像一份网页版家目录时，启动先到「发现网页版数据」。主按钮「导入并继续」，次按钮「从空白开始」 | `npm test -- test/shell/web-import-offer.test.ts`。2026-11-06 空临时目录选了「从空白开始」，只在临时目录写下 skipped，网页版标记文件没有变化 |
-| 企业入口 | 官方没有这个站点入口 | macOS 应用菜单第三项「了解企业版」，打开 `https://dshdesktop.com/zh/enterprise/`。设置页底部同一文案，由 `dsh-desktop-client-ui` 挂出 | `npm test -- test/shell/enterprise-menu.test.ts test/enterprise-entry.test.ts`。2026-11-06 设置页底部看到该链接。系统菜单没有点开 |
+| 企业入口 | 官方没有这个站点入口 | macOS 应用菜单第三项「了解企业版」，打开 `https://dshdesktop.com/zh/enterprise/`。设置页底部同一文案，由 `pengbao-desktop-client-ui` 挂出 | `npm test -- test/shell/enterprise-menu.test.ts test/enterprise-entry.test.ts`。2026-11-06 设置页底部看到该链接。系统菜单没有点开 |
 | Office 与 PPT | 先接官方 Host 的 Office 组合。PPT 由产品层补：`dsh-ppt-composer`，工程目录仍是 `DSH_HOME/kimi-ppt`。Office 资源目录是 primary runtime 的上一级，CLI 在打包资源旁；开发目录 `.build/office-runtime` 仍使用 `build/office-cli.mjs`。Safe Mode 不挂这两项 | 空白会话输入区出现 PPT。普通会话的 Word、Excel 走 Office；开启 PPT 模式后使用选中的模板，不自动改回普通 Office 引擎 | `npm test -- test/shell/office-launch.test.ts test/host/run-profile.test.ts test/ppt-integration.test.ts test/office-runtime.test.mjs`。2026-11-06 窗口文字里有「PPT」，没有打开一份 Office 或 PPT 文档 |
 | 启动修复页 | 不用官方 `DesktopFatalRecovery`。普通 profile 启动失败且错误点名已安装的第三方插件时，打开现有 `plugin-recovery.html`，文案用原来的 `buildPluginRecoveryViewModel`。没有真实升级候选时这一轮停用。不把插件操作流水写进页面，也不编造升级或回退版本。修复代理不在这一页 | 页面标题「启动遇到问题，DSH 暂时无法正常启动」。主按钮「一键修复」。「查看修复方案」只写这一轮对已点名插件的动作。没有回退版本时回退按钮可见但不可用，原因是原来的「当前没有可回退的应用版本」。报错原文在「i」里 | `npm test -- test/shell/startup-recovery.test.ts test/shell/plugin-operations.test.ts test/plugin-recovery-view.test.ts`。没有在真实窗口里制造一次第三方插件启动失败 |
 | Safe Mode 管理页 | 官方 Safe Mode 不载入这套产品页。新壳用现有 `safe-mode.html` 盖住整个窗口，包括侧边栏，管理普通 `desktop` profile 的第三方插件 | 菜单「以安全模式重启…」，或启动失败对话框里的同一次重启。页上可以「停用所选插件」、重新启用、「一键升级」、打开或恢复或删除卸载备份，再「重启并验证」退出。已经在 Safe Mode 时菜单不再显示这一项。Safe Mode 自己的启动失败仍是短对话框 | `npm test -- test/shell/safe-mode-manager.test.ts test/safe-mode.test.ts`。窗口还没点停用、升级或恢复备份 |
 | 修复代理 | 官方没有这套维修会话。草稿放进输入框，不会自动发送 | 侧边栏「进入维修模式」。Safe Mode 页也可以打开。启动修复页若点到维修，会提示等重启后从侧边栏或 Safe Mode 页进入 | `npm test -- test/shell/repair-session.test.ts test/repair-agent.test.ts test/repair-drafts.test.ts test/repair-navigation.test.ts`。窗口还没打开维修会话 |
 | 鲸鱼启动页 | 不使用官方欢迎窗。Host 就绪前显示现有 `build/splash.html` | 启动先看到标题「DSH Desktop」的鲸鱼页，随后进入 `dsh-app://app/`。网页版导入询问会暂时盖住它，决定之后回到鲸鱼页 | `npm test -- test/shell/splash-page.test.ts`。2026-11-06 窗口导航先是 `splash.html`，随后才是应用页。没有截图 |
-| 产品补丁 | 官方 `desktop` profile 会带上产品分析、账号页和官方品牌。新壳在启动 Host 前写 `desktop-product.patch.yml`，关掉 `desktop-product-telemetry`、`product-analytics`、`ui-settings-account`、`ui-brand-official`，把 `deepseek-account` 的 `desktopPlatform` 留空，并挂上 `dsh-desktop-client-ui`。用量页和充值页不接收账号会话 | 普通启动后侧边栏是产品品牌，设置里没有官方账号页。Safe Mode 仍保留这份账号和品牌覆盖，但不挂工作台、市场、Office 和 PPT | `npm test -- test/host/run-profile.test.ts`。2026-11-06 窗口没有登录页 |
+| 产品补丁 | 官方 `desktop` profile 会带上产品分析、账号页和官方品牌。新壳在启动 Host 前写 `desktop-product.patch.yml`，关掉 `desktop-product-telemetry`、`product-analytics`、`ui-settings-account`、`ui-brand-official`，把 `deepseek-account` 的 `desktopPlatform` 留空，并挂上 `pengbao-desktop-client-ui`。用量页和充值页不接收账号会话 | 普通启动后侧边栏是产品品牌，设置里没有官方账号页。Safe Mode 仍保留这份账号和品牌覆盖，但不挂工作台、市场、Office 和 PPT | `npm test -- test/host/run-profile.test.ts`。2026-11-06 窗口没有登录页 |
 | 窗口装饰与文件夹面板 | 官方标题栏会把侧边栏收起按钮挤到下一行。macOS 使用 `hiddenInset`，红绿灯画在侧边栏那一行。添加工作区用应用自己的文件夹面板，标题跟随桌面语言，不用只有英文界面的 `osascript` | macOS 上关闭按钮与侧边栏收起按钮同一行。添加工作区时面板标题是「选择工作区目录」 | `npm test -- test/shell/window-chrome.test.ts`。窗口还没单独核对红绿灯位置 |
 | 已记住的会话 | 官方界面靠 `desktop-storage.json` 打开已记住的会话。新壳在页面脚本之前把当前 profile 的这份存储交给 `localStorage`，避免在已有工作区新建空会话 | 用带会话的 profile 副本启动后，标题应是已有会话，而不是新建空会话 | `npm test -- test/shell/desktop-storage-bridge.test.ts`。2026-11-06 用未启动过的正式 Profile 副本启动，标题是「你好 — DeepSeek Harness」，44 个会话文件新增 0、改动 0 |
 
@@ -117,7 +117,7 @@ npm run package:mac:arm64
 
 ## 不再移植的旧壳补丁
 
-Windows 的 PowerShell profile 捕获和子进程隐藏是旧壳为修 bug 写的。官方框架已经修好，正式壳不处理，也不拆成 `windows-powershell-environment.ts` 或 `windows-child-process.ts`。这些入口已经随旧壳删除。市场安装器自己的 Windows 隐藏控制台仍留在 `packages/dsh-desktop-market-installer`。
+Windows 的 PowerShell profile 捕获和子进程隐藏是旧壳为修 bug 写的。官方框架已经修好，正式壳不处理，也不拆成 `windows-powershell-environment.ts` 或 `windows-child-process.ts`。这些入口已经随旧壳删除。市场安装器自己的 Windows 隐藏控制台仍留在 `packages/pengbao-desktop-market-installer`。
 
 ## 阶段 3 明确不接
 

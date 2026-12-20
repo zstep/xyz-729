@@ -15,7 +15,7 @@ interface Manifest {
 const profileConfigTags = [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }]
 
 async function readProfilePatch(): Promise<{ name?: string; insert?: { name?: string }[] }[]> {
-  return parseYaml(await readFile(path.join(projectRoot, 'build/dsh-desktop.patch.yml'), 'utf8'), {
+  return parseYaml(await readFile(path.join(projectRoot, 'build/pengbao-desktop.patch.yml'), 'utf8'), {
     customTags: profileConfigTags
   }) as { name?: string; insert?: { name?: string }[] }[]
 }
@@ -45,8 +45,8 @@ describe('desktop plugin closure', () => {
       expect(installation.anchor).toBe(path.join(projectRoot, 'package.json'))
       expect(manifest.build?.extraMetadata?.dshDesktopHostPlugins).toEqual(manifest.dshDesktopHostPlugins)
     } else {
-      expect(manifest.dependencies['dsh-desktop-enterprise']).toBeUndefined()
-      expect(upstream).not.toContain('dsh-desktop-enterprise')
+      expect(manifest.dependencies['pengbao-desktop-enterprise']).toBeUndefined()
+      expect(upstream).not.toContain('pengbao-desktop-enterprise')
     }
     assertClosure(mounted, manifest, installation?.names ?? [], upstream)
     expect(readInstallationPlugins(projectRoot, true)).toBeUndefined()
@@ -59,9 +59,9 @@ describe('desktop plugin closure', () => {
     }
     const mounted = (await readProfilePatch()).flatMap(row => row.insert ?? []).map(row => row.name)
     expect(mounted.filter(name => name === 'dsh-image-generation')).toHaveLength(1)
-    expect(mounted).not.toContain('dsh-desktop-imagegen')
-    const safe = await readFile(path.join(projectRoot, 'build/dsh-desktop-safe.patch.yml'), 'utf8')
-    for (const name of ['dsh-image-generation', 'dsh-desktop-imagegen']) {
+    expect(mounted).not.toContain('pengbao-desktop-imagegen')
+    const safe = await readFile(path.join(projectRoot, 'build/pengbao-desktop-safe.patch.yml'), 'utf8')
+    for (const name of ['dsh-image-generation', 'pengbao-desktop-imagegen']) {
       expect(safe).not.toContain(name)
       expect(manifest.dependencies[name]).toBe(`file:packages/${name}`)
       expect(readInstallationPlugins(projectRoot, false)?.names).toContain(name)
@@ -119,15 +119,15 @@ describe('desktop plugin closure', () => {
       dependencies: Record<string, string>; scripts: Record<string, string>; build: { files: unknown[] }
     }
     expect(manifest.dependencies['@dickpy/dsh-imagegen']).toBeUndefined()
-    expect(manifest.dependencies['dsh-desktop-imagegen']).toMatch(/^file:packages\//u)
+    expect(manifest.dependencies['pengbao-desktop-imagegen']).toMatch(/^file:packages\//u)
     // Pengbao keeps the managed image studio build step, but never mounts it by default.
     expect(manifest.scripts['imagegen:prepare']).toContain('scripts/prepare-imagegen.mjs')
     expect(manifest.build.files).not.toContain('!node_modules/@dickpy/dsh-imagegen{,/**}')
-    expect(manifest.build.files).not.toContain('!node_modules/dsh-desktop-imagegen{,/**}')
+    expect(manifest.build.files).not.toContain('!node_modules/pengbao-desktop-imagegen{,/**}')
     const mounted = (await readProfilePatch()).flatMap(row => row.insert ?? []).map(row => row.name)
-    expect(mounted).not.toContain('dsh-desktop-imagegen')
+    expect(mounted).not.toContain('pengbao-desktop-imagegen')
     expect(mounted).not.toContain('@dickpy/dsh-imagegen')
-    expect(await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')).not.toContain('"dsh-desktop-imagegen"')
+    expect(await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')).not.toContain('"pengbao-desktop-imagegen"')
     await expect(readFile(path.join(projectRoot, 'patches/@dickpy+dsh-imagegen+1.11.0.patch'))).resolves.toBeTruthy()
   })
 })

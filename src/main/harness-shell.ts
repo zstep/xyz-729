@@ -3,7 +3,7 @@ import { extname, isAbsolute, relative, resolve } from 'node:path'
 
 import { isHarnessShellUrl, type HarnessBootPayload } from '../shared/harness-boot'
 export { HARNESS_SHELL_URL, isHarnessShellUrl } from '../shared/harness-boot'
-const SHELL_ORIGIN = 'dsh-desktop://harness'
+const SHELL_ORIGIN = 'pengbao-desktop://harness'
 const TIMEOUT_MS = 30_000
 // Painting returns its JSON only after generation/editing and image storage finish.
 const IMAGE_PAINT_TIMEOUT_MS = 240_000

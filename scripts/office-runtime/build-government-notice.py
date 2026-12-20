@@ -19,7 +19,7 @@ from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont
 from lxml import etree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / 'packages/dsh-desktop-office/sources/curated/government-notice'
+OUTPUT = ROOT / 'packages/pengbao-desktop-office/sources/curated/government-notice'
 CACHE = Path('/tmp/dsh-notice-font/SourceHanSerifSC-VF.ttf')
 LICENSE = Path('/tmp/dsh-notice-font/LICENSE.txt')
 SOURCE_URL = 'https://github.com/adobe-fonts/source-han-serif/raw/release/Variable/TTF/SourceHanSerifSC-VF.ttf'

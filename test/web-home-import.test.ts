@@ -111,7 +111,7 @@ describe('web home import', () => {
 
   it('does not offer import when the desktop already has settings or a decision', async () => {
     const webHome = await createWebHome()
-    const dest = join(await createRoot('dsh-desktop-home-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-home-'), 'harness')
     expect(await shouldOfferWebHomeImport(dest, webHome)).toBe(true)
 
     await mkdir(dest, { recursive: true })
@@ -119,7 +119,7 @@ describe('web home import', () => {
     expect(await desktopHomeIsUnused(dest)).toBe(false)
     expect(await shouldOfferWebHomeImport(dest, webHome)).toBe(false)
 
-    const skipped = join(await createRoot('dsh-desktop-skip-'), 'harness')
+    const skipped = join(await createRoot('pengbao-desktop-skip-'), 'harness')
     await writeSkipDecision(skipped, webHome)
     expect(await shouldOfferWebHomeImport(skipped, webHome)).toBe(false)
     expect((await readImportDecision(skipped))?.decision).toBe('skipped')
@@ -128,12 +128,12 @@ describe('web home import', () => {
   it('treats a desktop home with credentials, plugins or generations as used', async () => {
     const webHome = await createWebHome()
 
-    const credentials = join(await createRoot('dsh-desktop-credentials-'), 'harness')
+    const credentials = join(await createRoot('pengbao-desktop-credentials-'), 'harness')
     await mkdir(credentials, { recursive: true })
     await writeFile(join(credentials, '.credentials.yaml'), 'version: 1\n')
     expect(await shouldOfferWebHomeImport(credentials, webHome)).toBe(false)
 
-    const plugins = join(await createRoot('dsh-desktop-plugins-'), 'harness')
+    const plugins = join(await createRoot('pengbao-desktop-plugins-'), 'harness')
     await mkdir(join(plugins, 'profiles', 'web'), { recursive: true })
     await writeFile(
       join(plugins, 'profiles', 'web', 'package.json'),
@@ -141,11 +141,11 @@ describe('web home import', () => {
     )
     expect(await shouldOfferWebHomeImport(plugins, webHome)).toBe(false)
 
-    const generations = join(await createRoot('dsh-desktop-generations-'), 'harness')
+    const generations = join(await createRoot('pengbao-desktop-generations-'), 'harness')
     await mkdir(join(generations, 'profiles', '.generations', 'live', 'demo+1.0.0'), { recursive: true })
     expect(await shouldOfferWebHomeImport(generations, webHome)).toBe(false)
 
-    const coreOnly = join(await createRoot('dsh-desktop-core-'), 'harness')
+    const coreOnly = join(await createRoot('pengbao-desktop-core-'), 'harness')
     await mkdir(join(coreOnly, 'profiles', 'web'), { recursive: true })
     await writeFile(
       join(coreOnly, 'profiles', 'web', 'package.json'),
@@ -156,7 +156,7 @@ describe('web home import', () => {
 
   it.each(['settings-only', 'sessions-only', 'empty-profile'])('imports %s without requiring profile files', async (layout) => {
     const source = await createRoot('dsh-web-minimal-')
-    const dest = join(await createRoot('dsh-desktop-minimal-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-minimal-'), 'harness')
     if (layout === 'sessions-only') {
       await mkdir(join(source, 'sessions', 'one'), { recursive: true })
       await writeFile(join(source, 'sessions', 'one', 'session.json'), '{"id":"one"}\n')
@@ -181,7 +181,7 @@ describe('web home import', () => {
     const source = await createWebHome()
     const config = 'packages:\n  - .\n\nnodeLinker: isolated\n# user configuration\n'
     await writeFile(join(source, 'profiles', 'web', 'pnpm-workspace.yaml'), config)
-    const dest = join(await createRoot('dsh-desktop-workspace-config-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-workspace-config-'), 'harness')
 
     await importWebHome({ source, dest })
 
@@ -191,7 +191,7 @@ describe('web home import', () => {
 
   it('replaces an unused desktop home without leaving the old tree behind', async () => {
     const webHome = await createWebHome()
-    const parent = await createRoot('dsh-desktop-replace-')
+    const parent = await createRoot('pengbao-desktop-replace-')
     const dest = join(parent, 'harness')
     await mkdir(join(dest, 'logs'), { recursive: true })
     await writeFile(join(dest, 'logs', 'old.log'), 'old\n')
@@ -219,7 +219,7 @@ describe('web home import', () => {
       },
       extraNodeModules: { leftover: '0.0.1' }
     })
-    const dest = join(await createRoot('dsh-desktop-import-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-import-'), 'harness')
     const preview = await previewWebHome(webHome)
     expect(preview.sessionCount).toBe(2)
     expect(preview.workspaceCount).toBe(2)
@@ -266,7 +266,7 @@ describe('web home import', () => {
 
   it('keeps an existing desktop credentials file when import is refused', async () => {
     const webHome = await createWebHome()
-    const dest = join(await createRoot('dsh-desktop-keep-credentials-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-keep-credentials-'), 'harness')
     await mkdir(dest, { recursive: true })
     await writeFile(join(dest, '.credentials.yaml'), 'version: 1\nrefs:\n  KEPT: desktop\n')
     const desktopCredentials = await credentialFileDigest(dest)
@@ -281,7 +281,7 @@ describe('web home import', () => {
 
   it('does not treat a missing or truncated credentials file as a copy', async () => {
     const webHome = await createWebHome()
-    const dest = join(await createRoot('dsh-desktop-credential-bytes-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-credential-bytes-'), 'harness')
     await importWebHome({ source: webHome, dest })
     const sourceCredentials = await credentialFileDigest(webHome)
     expect(credentialsCopyMatches(sourceCredentials, await credentialFileDigest(dest))).toBe(true)
@@ -294,7 +294,7 @@ describe('web home import', () => {
 
     const withoutCredentials = await createWebHome()
     await rm(join(withoutCredentials, '.credentials.yaml'))
-    const emptyDest = join(await createRoot('dsh-desktop-no-credentials-'), 'harness')
+    const emptyDest = join(await createRoot('pengbao-desktop-no-credentials-'), 'harness')
     await importWebHome({ source: withoutCredentials, dest: emptyDest })
     expect((await credentialFileDigest(withoutCredentials)).sha256).toBeUndefined()
     expect((await credentialFileDigest(emptyDest)).sha256).toBeUndefined()
@@ -307,7 +307,7 @@ describe('web home import', () => {
 
   it('keeps an existing workspace registry when import is refused', async () => {
     const webHome = await createWebHome()
-    const dest = join(await createRoot('dsh-desktop-keep-workspaces-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-keep-workspaces-'), 'harness')
     await mkdir(join(dest, 'storages'), { recursive: true })
     await writeFile(join(dest, 'storages', 'workspace.json'), '{"items":[{"workspaceId":"kept"}]}\n')
     const desktopWorkspaces = await workspaceRegistryDigest(dest)
@@ -323,7 +323,7 @@ describe('web home import', () => {
 
   it('does not treat a missing or truncated workspace registry as a copy', async () => {
     const webHome = await createWebHome()
-    const dest = join(await createRoot('dsh-desktop-workspace-bytes-'), 'harness')
+    const dest = join(await createRoot('pengbao-desktop-workspace-bytes-'), 'harness')
     await importWebHome({ source: webHome, dest })
     const sourceWorkspaces = await workspaceRegistryDigest(webHome)
     expect(sourceWorkspaces.count).toBe(2)
@@ -337,7 +337,7 @@ describe('web home import', () => {
 
     const withoutWorkspaces = await createWebHome()
     await rm(join(withoutWorkspaces, 'storages', 'workspace.json'))
-    const emptyDest = join(await createRoot('dsh-desktop-no-workspaces-'), 'harness')
+    const emptyDest = join(await createRoot('pengbao-desktop-no-workspaces-'), 'harness')
     await importWebHome({ source: withoutWorkspaces, dest: emptyDest })
     expect((await workspaceRegistryDigest(withoutWorkspaces)).sha256).toBeUndefined()
     expect((await workspaceRegistryDigest(emptyDest)).sha256).toBeUndefined()
@@ -350,7 +350,7 @@ describe('web home import', () => {
 
   it('does not leave a half-written harness directory when import fails', async () => {
     const webHome = await createWebHome()
-    const parent = await createRoot('dsh-desktop-fail-')
+    const parent = await createRoot('pengbao-desktop-fail-')
     const blocker = join(parent, 'not-a-directory')
     await writeFile(blocker, 'blocked\n')
     const dest = join(blocker, 'harness')

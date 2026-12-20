@@ -12,15 +12,15 @@ const resolve = (metadata: unknown, packaged = true, env: NodeJS.ProcessEnv = {}
 
 describe('explicit Desktop product identity', () => {
   it('preserves production and unpackaged DSH paths without metadata', () => {
-    expect(resolve({})).toEqual({ name: 'DSH Desktop', userData: join(appData, 'dsh-desktop') })
-    expect(resolve({}, false)).toEqual({ name: 'DSH Desktop Dev', userData: join(appData, 'dsh-desktop-dev') })
+    expect(resolve({})).toEqual({ name: 'DSH Desktop', userData: join(appData, 'pengbao-desktop') })
+    expect(resolve({}, false)).toEqual({ name: 'DSH Desktop Dev', userData: join(appData, 'pengbao-desktop-dev') })
     expect(resolve({ dshDesktopChannel: 'development' })).toEqual(resolve({}, false))
   })
 
   it('does not infer identity from enterprise packages, names or build branding', () => {
     expect(resolve({
       name: 'bisheng', productName: 'BISHENG', build: { productName: 'BISHENG', appId: 'io.bisheng' },
-      dependencies: { 'dsh-desktop-enterprise': '0.1.0' }
+      dependencies: { 'pengbao-desktop-enterprise': '0.1.0' }
     })).toEqual(resolve({}))
   })
 

@@ -23,7 +23,7 @@ describe('corrupt JSONL session log patch', () => {
     ['garbage bytes', Buffer.from('not a zstd frame at all')],
     ['a header frame holding more than one line', zstdCompressSync(Buffer.from('{"version":1}\n{"type":"x"}\n'))]
   ])('keeps listing the other sessions when one log is %s', async (_label, bytes) => {
-    const root = await mkdtemp(path.join(tmpdir(), 'dsh-desktop-session-corrupt-'))
+    const root = await mkdtemp(path.join(tmpdir(), 'pengbao-desktop-session-corrupt-'))
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     const fiber = await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })

@@ -16,13 +16,13 @@ export function developmentEnvironment(development: boolean, defaultHarnessPort:
   harnessPort: number
   mobilePort: number
 } {
-  if (!development) return { profile: 'dsh-desktop', harnessPort: defaultHarnessPort, mobilePort: 43127 }
+  if (!development) return { profile: 'pengbao-desktop', harnessPort: defaultHarnessPort, mobilePort: 43127 }
   const userData = env.DSH_DEV_USER_DATA
   if (userData !== undefined && (!isAbsolute(userData) || resolve(userData) === resolve('/'))) {
     throw new Error('DSH_DEV_USER_DATA must be an absolute non-root directory.')
   }
-  const profile = env.DSH_DEV_PROFILE || 'dsh-desktop-dev'
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(profile) || profile === 'dsh-desktop') {
+  const profile = env.DSH_DEV_PROFILE || 'pengbao-desktop-dev'
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(profile) || profile === 'pengbao-desktop') {
     throw new Error('DSH_DEV_PROFILE must be a separate development directory name.')
   }
   const port = (value: string | undefined, fallback: number, name: string): number => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { installGeneration } from '../packages/dsh-desktop-market-installer/generations/installer.mjs'
+import { installGeneration } from '../packages/pengbao-desktop-market-installer/generations/installer.mjs'
 
 it('keeps local snapshot script consent exact across real pnpm retries', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-local-build-')))

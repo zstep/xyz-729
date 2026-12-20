@@ -127,7 +127,7 @@ Expected: 新增用例 FAIL（AttributeError/404/断言失败）
 
 - [ ] **Step 3: 重构 `desktop_workbenches.py` 使用共享工具**
 
-- 用 `slugify` 和 `inspect_tgz`/共享校验替换 `_slugify`/`_inspect_package` 的通用部分（保留工作台 manifest 语义校验：`dsh.bundle.patch`、`dsh.client.platform=='web'`、inject 含 `dsh-desktop-workbenches`、`exports['./client']`、入口文件存在；通用包解析抛 `PackageError` 时转 `HTTPException(detail, status_code)`）。
+- 用 `slugify` 和 `inspect_tgz`/共享校验替换 `_slugify`/`_inspect_package` 的通用部分（保留工作台 manifest 语义校验：`dsh.bundle.patch`、`dsh.client.platform=='web'`、inject 含 `pengbao-desktop-workbenches`、`exports['./client']`、入口文件存在；通用包解析抛 `PackageError` 时转 `HTTPException(detail, status_code)`）。
 - `_resolve_grants(body)`：`body.accessGrants is not None` → `normalize_team_grants`；否则按旧逻辑校验 `visibility/groupIds` 并 `grants_from_legacy`。之后统一校验主体：
   - `all_groups = Groups.get_all_groups()`、`all_teams = Teams.get_all_teams()`、`Users.get_user_by_id(uid)`；
   - 未知主体 → 400（`'指定的群组不存在'` / `'指定的团队不存在'` / `'指定的用户不存在'`）；
@@ -170,7 +170,7 @@ git commit -m "feat(desktop): support access grants and management for team work
 
 - [ ] **Step 1: 写失败测试 `backend/tests/unit/test_desktop_plugins.py`**
 
-复用工作台测试的 FakeS3/FakeGroups/FakeTeams/FakeUsers/`make_tgz` 模式（`make_tgz` 默认 manifest 需适配插件：`dsh: {bundle:{patch:'./cordis.patch.yml'}, client:{platform:'web', inject:['dsh-desktop-workbenches']}}` 可保留 client 字段；另加 host-only manifest fixture）。测试：
+复用工作台测试的 FakeS3/FakeGroups/FakeTeams/FakeUsers/`make_tgz` 模式（`make_tgz` 默认 manifest 需适配插件：`dsh: {bundle:{patch:'./cordis.patch.yml'}, client:{platform:'web', inject:['pengbao-desktop-workbenches']}}` 可保留 client 字段；另加 host-only manifest fixture）。测试：
 - `test_plugin_upload_and_catalog_roundtrip`: 上传合法 tgz（base64）→ 200 `plugin.name/version/packageName/distribution.sha256`；`GET /catalog` 含该条目且 `visibility == 'everyone'`；`GET /download/...` 返回原始 bytes。
 - `test_plugin_manifest_requires_bundle_patch_and_client_entry`: 无 `dsh.bundle.patch` → 400；声明了 `dsh.bundle.patch` 但文件缺失 → 400；声明 `dsh.client` 但 `platform != 'web'` 或缺少 `./client` 文件 → 400；host-only（有 bundle patch，无 `dsh.client`）→ 200。
 - `test_plugin_visibility_grants_and_download_acl`: 同 Task 2 的 user/group/team/private 可见性，同时验证 `/catalog` 和 `/download` 都按 grants 拒绝不可见用户。

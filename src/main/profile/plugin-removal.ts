@@ -26,10 +26,10 @@ import {
   withRegistryLock,
   writeDesired,
   writeGenerationMeta
-} from 'dsh-desktop-market-installer/generations/registry'
-import { projectGenerations } from 'dsh-desktop-market-installer/generations/projection'
-import { verifyGenerationPeers } from 'dsh-desktop-market-installer/generations/installer'
-import { forgetPlugin, setPluginDisabled } from 'dsh-desktop-market-installer/plugin-state'
+} from 'pengbao-desktop-market-installer/generations/registry'
+import { projectGenerations } from 'pengbao-desktop-market-installer/generations/projection'
+import { verifyGenerationPeers } from 'pengbao-desktop-market-installer/generations/installer'
+import { forgetPlugin, setPluginDisabled } from 'pengbao-desktop-market-installer/plugin-state'
 import {
   isThirdPartyPackageName,
   pluginDeclaredEntryIds,

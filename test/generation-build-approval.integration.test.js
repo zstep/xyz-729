@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
-import { installGeneration } from '../packages/dsh-desktop-market-installer/generations/installer.mjs'
+import { installGeneration } from '../packages/pengbao-desktop-market-installer/generations/installer.mjs'
 
 it('real pnpm blocks undecided scripts, skips refused scripts, and executes approved scripts', async () => {
   // Windows TEMP may contain an 8.3 alias (RUNNER~1). pnpm resolves its

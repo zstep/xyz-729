@@ -6,7 +6,7 @@ import { disableProfilePlugin, isProfilePluginDisabledByPatch } from './plugin-d
 
 const STATE_FILE = 'desktop-host-plugins.json'
 export const BUILTIN_IMAGE_GENERATION = 'dsh-image-generation'
-export const BUILTIN_IMAGEGEN = 'dsh-desktop-imagegen'
+export const BUILTIN_IMAGEGEN = 'pengbao-desktop-imagegen'
 export const MARKET_IMAGEGEN = '@dickpy/dsh-imagegen'
 
 /** The wrapper and market bundle occupy the same logical imagegen Loader ID. */

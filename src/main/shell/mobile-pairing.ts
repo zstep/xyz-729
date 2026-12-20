@@ -2,7 +2,7 @@ import { desktopDailyText } from '../../shared/desktop-daily-messages'
 import type { DesktopLocale } from '../../shared/desktop-locale'
 
 /** Renderer argument that marks a Safe Mode window. The bridge stays off there. */
-export const SAFE_MODE_RENDERER_FLAG = '--dsh-desktop-safe-mode'
+export const SAFE_MODE_RENDERER_FLAG = '--pengbao-desktop-safe-mode'
 
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 

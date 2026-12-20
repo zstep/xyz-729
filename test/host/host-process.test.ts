@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { electronNodeExecutable } from '../../src/main/shell/backend/electron-node-executable'
 import { DesktopHostFatalError, DesktopHostProcess, hostLaunchArguments, hostStartupDeadline, redactHostOutput } from '../../src/main/shell/backend/host-process'
 import { packageManagerEnvironment } from '../../src/host/index'
-import { HIDE_CONSOLE_BOOTSTRAP_ENV } from 'dsh-desktop-market-installer/windows-hide-console'
+import { HIDE_CONSOLE_BOOTSTRAP_ENV } from 'pengbao-desktop-market-installer/windows-hide-console'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as string
@@ -87,7 +87,7 @@ describe('desktop host process', () => {
       expect(host.start()).toBe(start)
       await expect(start).resolves.toEqual({ url: 'http://127.0.0.1:9/', injections: ['boot'] })
       expect(preparations).toBe(1)
-      await expect(host.readyCookie()).resolves.toMatch(/^dsh-desktop-session=[\w-]{43}$/u)
+      await expect(host.readyCookie()).resolves.toMatch(/^pengbao-desktop-session=[\w-]{43}$/u)
     } finally { await host.stop() }
   })
 

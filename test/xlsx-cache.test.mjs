@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 
 it('copies verified numeric caches and rejects stale inputs, changed formulas, calculation errors and output overwrite', () => {
-  const helper = resolve('packages/dsh-desktop-office/lib/xlsx-cache.py')
+  const helper = resolve('packages/pengbao-desktop-office/lib/xlsx-cache.py')
   const program = `import io, pathlib, runpy, tempfile, zipfile, subprocess, sys
 w=runpy.run_path(${JSON.stringify(helper)})
 def package(quantity='12',formula='B2*C2',cache='',kind='n'):

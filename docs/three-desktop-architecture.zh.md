@@ -2,14 +2,14 @@
 
 文档日期：2026-11-05。本文比较官方 Desktop、当前仓库和 anywhere-labs/dsh-desktop，并给出迁移方案：以官方 `apps/desktop` 和 `apps/desktop-host` 的源码为底座，把当前产品的数据归属、恢复、市场、手机桥和更新迁上去。优劣、可行性、目标架构、迁移步骤、影响范围和风险都写在这里。
 
-2026-11-09 的代码切换已经完成：正式包入口是 `src/main/shell/app.ts`，Host 入口是 `src/host/index.ts`，用户数据目录仍是 `dsh-desktop`。旧的主进程入口和独立壳配置已删除。下面各阶段里写「仍留在旧壳」的句子是当时的记录；当前规则以根目录 `AGENTS.md` 和 `src/main/shell/AGENTS.md` 为准。从当前正式版升级、升级中断和退回旧版，仍要在正式安装包上验证。
+2026-11-09 的代码切换已经完成：正式包入口是 `src/main/shell/app.ts`，Host 入口是 `src/host/index.ts`，用户数据目录仍是 `pengbao-desktop`。旧的主进程入口和独立壳配置已删除。下面各阶段里写「仍留在旧壳」的句子是当时的记录；当前规则以根目录 `AGENTS.md` 和 `src/main/shell/AGENTS.md` 为准。从当前正式版升级、升级中断和退回旧版，仍要在正式安装包上验证。
 
 ## 1. 对照边界
 
 | 侧 | 锚点 | 说明 |
 | --- | --- | --- |
 | 官方 Desktop | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) tag [`dsh-v0.2.2-rc.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.1)，提交 `66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db`（2026-11-04） | `apps/desktop`、`apps/desktop-host` 的版本都是 `0.2.2-rc.1`。这个 tag 在发布分支上，不跟 `master` |
-| 当前仓库 | 发布标签 `v0.13.2`（`78310787`，2026-11-03）。`main` 在其上还有 `8504fd59`。依赖 `@deepseek-ai/dsh@0.2.2-rc.1`（从 `main` 上的 `0.2.2-alpha.2` 升级，配套 Cordis `4.1.0`、Schemastery `3.19.0`） | 独立 npm 仓库，用 `patch-package` 修改已发布包。`package.json` 的 `version` 仍是 `0.12.1`；打 `v*` 标签时由 `.github/workflows/release.yml` 覆盖。已安装应用的版本是 `0.13.2`。数据根是 Electron `userData` 下的 `dsh-desktop/harness` |
+| 当前仓库 | 发布标签 `v0.13.2`（`78310787`，2026-11-03）。`main` 在其上还有 `8504fd59`。依赖 `@deepseek-ai/dsh@0.2.2-rc.1`（从 `main` 上的 `0.2.2-alpha.2` 升级，配套 Cordis `4.1.0`、Schemastery `3.19.0`） | 独立 npm 仓库，用 `patch-package` 修改已发布包。`package.json` 的 `version` 仍是 `0.12.1`；打 `v*` 标签时由 `.github/workflows/release.yml` 覆盖。已安装应用的版本是 `0.13.2`。数据根是 Electron `userData` 下的 `pengbao-desktop/harness` |
 | anywhere-labs | [anywhere-labs/dsh-desktop](https://github.com/anywhere-labs/dsh-desktop) `master` `a8b98656fd8bcaa888bcc63489b2ecda68a61084`（2026-11-04） | 外层 Yarn workspace。`deepseek-harness/` 是固定子模块，桌面功能不改子模块里的文件。一个仓库里有两种架构：Stable / Beta 的“桌面即插件”（`dsh-plugin-desktop`、`dsh-plugin-desktop-beta`），以及 Next（`dsh-desktop-next`）的官方派生薄壳。Beta 与 Next 都固定上游 `66491b05`（`0.2.2-rc.1`），Stable 固定 `1f81c047`（`0.2.1-rc.3`） |
 
 anywhere-labs 的发布记录（2026-11-05 查询 GitHub Releases）：标为 Latest 的正式版是 `DSH NEXT v2.0.22-next`（2026-11-04），覆盖 Windows、macOS 和 Linux；Beta 只发预发布版；Stable 最后一次发布是 `v2.0.18`（2026-10-17）。所以它当前的主发布线是 Next，“桌面即插件”的 Stable / Beta 线不再是主发布线。仓库 `dsh-desktop-next/PLAN.md` 仍把 Next 写成“可运行的开发包”，与发布记录不一致；本文以发布记录和 Next 的 `README.zh.md` 为准。
@@ -59,7 +59,7 @@ Desktop 自带 Python、Node.js 和 pnpm。macOS 和 Linux 在第一个 Host 启
 
 ```mermaid
 flowchart TD
-  MAIN["Electron Main"] --> SHELL["dsh-desktop://harness/ 安装包内的 Web 壳"]
+  MAIN["Electron Main"] --> SHELL["pengbao-desktop://harness/ 安装包内的 Web 壳"]
   MAIN --> RUNTIME["macOS UtilityProcess / Windows ELECTRON_RUN_AS_NODE"]
   RUNTIME --> WEB["127.0.0.1 随机端口上的 Harness"]
   SHELL --> IPC["窄 IPC：认证后的启动注入"]
@@ -121,10 +121,10 @@ Next 参考上游 `apps/desktop` 和 `apps/desktop-host`，传输与官方一致
 | --- | --- | --- | --- | --- | --- |
 | 上游怎么固定 | 壳和 dsh 同仓库、同版本构建 | npm 包加 37 个补丁 | 子模块固定上游提交，桌面代码不改子模块 | npm 精确版本依赖；按官方两层移植成自己的代码；对已发布包仍有补丁，例如 `dsh-official-bundles` | npm 精确版本依赖；按官方两层移植成本仓库代码，用来源基线记录对应的上游提交和文件 |
 | 桌面能力放哪 | Electron 私有代码，插件管理走 Web 认证 API | Electron Main、窄 preload 和宿主插件 | 桌面壳是 Cordis 插件，对第三方开放可选 Host service | 官方薄壳加 slot，市场和远控是普通插件 | 移植后的壳层和 Host 入口是本仓库代码；产品功能挂在它们上面 |
-| 页面传输 | `dsh-app://app/` 先开，再注入启动数据 | `dsh-desktop://harness/` 先开，再注入 | 窗口直接加载回环同源页面 | 同官方 | 用官方实现，删掉我们的传输代码 |
+| 页面传输 | `dsh-app://app/` 先开，再注入启动数据 | `pengbao-desktop://harness/` 先开，再注入 | 窗口直接加载回环同源页面 | 同官方 | 用官方实现，删掉我们的传输代码 |
 | 核心包 | 只在当前安装 | 上游 runtime resolution 加 `@deepseek-ai/*` 回退。旧 profile 可能声明核心包 | 跟随固定的上游 | 跟随固定的上游 | 用官方实现，不再注册宿主回退 |
 | 外部插件 | 共享插件管理器加内置 pnpm | 市场插件用 generation，其余用 pnpm。开关在 `state.json` | `desktopPnpm.installPlugin()` 先快照再调用 `dsh plugin` | 官方插件管理器，带插件操作记录 | 官方插件管理器管 pnpm 插件；市场插件仍用 generation，启动前投影 |
-| 数据目录 | 默认 `~/.dsh`，和 CLI 共用 | `dsh-desktop/harness`，和 CLI 分开 | 共享官方 home | 默认 `~/.dsh`，与 Stable 共用；可在应用里另选目录和备份 | 保持 `dsh-desktop/harness`，启动 Host 时设置 `DSH_HOME` |
+| 数据目录 | 默认 `~/.dsh`，和 CLI 共用 | `pengbao-desktop/harness`，和 CLI 分开 | 共享官方 home | 默认 `~/.dsh`，与 Stable 共用；可在应用里另选目录和备份 | 保持 `pengbao-desktop/harness`，启动 Host 时设置 `DSH_HOME` |
 | 可执行 profile | 独占 `profiles/desktop` | `profiles/web`，和 CLI 同名 | 多 profile，切换重启一代 | 多 profile，默认 `desktop`，切换重启应用 | 用官方的 `profiles/desktop`，首次启动从 `profiles/web` 迁移 |
 | 致命恢复 | 一次原生对话框，整批禁用第三方并备份 patch | 恢复页、市场检查、修复代理、Safe Mode、进程和渲染恢复，能定位到具体插件 | 壳自有恢复窗口，四个工作流 Tab | 不依赖 Host 的恢复助手；修复前备份，可撤销 | 用我们的恢复替换官方对话框；官方的崩溃报告和插件操作记录作为恢复证据 |
 | Safe Mode | 不是独立 profile | 同一 home 下的核心 profile，共享会话、设置和凭据 | 未单列 | 临时 home，不载入凭据，退出即删除 | 保持我们的做法，需要 Host 入口接受 profile 名 |
@@ -145,9 +145,9 @@ Next 参考上游 `apps/desktop` 和 `apps/desktop-host`，传输与官方一致
 
 | 问题 | 核对结果 | 来源 |
 | --- | --- | --- |
-| 移植后能否只靠 npm 构建 | 两层的 `@deepseek-ai/*` 依赖在 npm 上都有 `0.2.2-rc.1`。已核对的子路径包括 `@deepseek-ai/dsh/profile-boot`、`@deepseek-ai/dsh-plugin-manager/diagnostic`、`dsh-client-ui-settings-general/types`、`dsh-client-product-analytics/types`、`dsh-client-shortcuts/protocol`、`dsh-client-ui-sidebar-browser/types`。`dsh-desktop` 和 `dsh-desktop-host` 本身未发布，两层 `package.json` 里的依赖仍是 `workspace:*` | `dsh-v0.2.2-rc.1` 的两层 `package.json`、`npm view` |
+| 移植后能否只靠 npm 构建 | 两层的 `@deepseek-ai/*` 依赖在 npm 上都有 `0.2.2-rc.1`。已核对的子路径包括 `@deepseek-ai/dsh/profile-boot`、`@deepseek-ai/dsh-plugin-manager/diagnostic`、`dsh-client-ui-settings-general/types`、`dsh-client-product-analytics/types`、`dsh-client-shortcuts/protocol`、`dsh-client-ui-sidebar-browser/types`。`pengbao-desktop` 和 `pengbao-desktop-host` 本身未发布，两层 `package.json` 里的依赖仍是 `workspace:*` | `dsh-v0.2.2-rc.1` 的两层 `package.json`、`npm view` |
 | 版本 | 官方基线 tag `dsh-v0.2.2-rc.1`（`66491b05`）的两层版本都是 `0.2.2-rc.1`。本项目从 `main`（`8504fd59`，`v0.13.2`，`0.2.2-alpha.2`）切出升级分支，直接依赖已升到 `0.2.2-rc.1` | 同上 |
-| 数据目录 | Host 用 `@deepseek-ai/dsh-home-paths` 的 `resolveDshHome` 定目录，优先级是显式配置、`$DSH_HOME`、`~/.dsh`。启动 Host 时设置 `DSH_HOME` 即可保持 `dsh-desktop/harness` | `dsh-home-paths@0.2.2-rc.1` 的 `lib/index.js` |
+| 数据目录 | Host 用 `@deepseek-ai/dsh-home-paths` 的 `resolveDshHome` 定目录，优先级是显式配置、`$DSH_HOME`、`~/.dsh`。启动 Host 时设置 `DSH_HOME` 即可保持 `pengbao-desktop/harness` | `dsh-home-paths@0.2.2-rc.1` 的 `lib/index.js` |
 | profile 名 | Host 入口调用 `runProfile({ profile: 'desktop', ... })`，名字写死。Safe Mode 需要一处改动把 profile 名作为参数传入 | `apps/desktop-host/src/index.ts` |
 | 致命恢复 | 官方对话框是 `apps/desktop/src/fatal-recovery.ts` 的 `DesktopFatalRecovery` 类，由 `main.ts` 调用，可以在调用处换成我们的恢复 | `apps/desktop/src/main.ts` |
 | Host 进程 | `host-process.ts` 用 Electron 可执行文件 `spawn` Host，`node-environment.ts` 设置 `ELECTRON_RUN_AS_NODE=1`。当前仓库在 macOS 用 UtilityProcess，是为了系统隐私权限（TCC）的归属。移植后是否仍需要，要实测后再决定 | `apps/desktop/src/host-process.ts`、`apps/desktop/src/node-environment.ts`、`build/harness-node-entry.mjs` 的注释 |
@@ -157,7 +157,7 @@ Next 参考上游 `apps/desktop` 和 `apps/desktop-host`，传输与官方一致
 
 - 构建脚本不从官方 monorepo 搬。官方 `apps/desktop` 用 `tsc -b && tsdown`，打包走 `tsx scripts/package-target.ts`，依赖 pnpm workspace 和 `.desktop-build`。新壳用本仓库的 `electron.vite.shell.config.ts` 和 `electron-builder.shell.cjs`。`npm run build:shell` 已在 macOS 编译通过。`npm run package:shell:dir` 打出了未安装的 macOS arm64 目录包。2026-11-06 用临时 `userData` 启动过这个目录包，主窗口进入工作区；没有安装。
 - 官方两层的 vitest 规格不原样搬。它们 mock 官方模块图。行为测试按本仓库风格重写，放在 `test/shell/` 和 `test/host/`。
-- `dsh-client-product-analytics` 是已发布包，不是 desktop 源文件，所以不写入 `skipped`。类型里的事件包括应用启动、登录页、引导、升级和发送；配置开关是 `enabled`，没有用户设置页。新壳代码不接入。`@deepseek-ai/dsh-web-app` 的组合在 profile 名为 `desktop` 时会启用它，OTLP 端点有官方默认地址。壳在启动 Host 前写入 `desktop-product.patch.yml`，把 `desktop-product-telemetry`、`product-analytics`、`ui-settings-account` 和 `ui-brand-official` 设为 `disabled: true`，把 `deepseek-account` 的 `desktopPlatform` 留空，并挂上 `dsh-desktop-client-ui`。普通 profile 再挂 `dsh-desktop-workbenches`，根目录是 `dshHomePath('desktop-workbenches')`；Safe Mode 使用同一份账号和品牌覆盖，但不挂工作台。补丁通过 `DSH_DESKTOP_PATCH_FILE` 交给 `runProfile`。用量页和充值页不接收账号会话。普通 profile 再挂 `dsh-desktop-market-installer`，安装目标跟随 `DSH_DESKTOP_PROFILE`。普通 profile 再挂 `dsh-desktop-office` 和 `dsh-ppt-composer`。Office 资源目录是 primary runtime 的上一级。PPT 工程目录仍是 `dshHomePath('kimi-ppt')`。Safe Mode 不挂这两项。真实启动测试使用 profile 名 `desktop` 且不设置 `DSH_CLIENT_VERSION`；补丁没生效时，这一行会因为缺少 `serviceVersion` 启动失败。
+- `dsh-client-product-analytics` 是已发布包，不是 desktop 源文件，所以不写入 `skipped`。类型里的事件包括应用启动、登录页、引导、升级和发送；配置开关是 `enabled`，没有用户设置页。新壳代码不接入。`@deepseek-ai/dsh-web-app` 的组合在 profile 名为 `desktop` 时会启用它，OTLP 端点有官方默认地址。壳在启动 Host 前写入 `desktop-product.patch.yml`，把 `desktop-product-telemetry`、`product-analytics`、`ui-settings-account` 和 `ui-brand-official` 设为 `disabled: true`，把 `deepseek-account` 的 `desktopPlatform` 留空，并挂上 `pengbao-desktop-client-ui`。普通 profile 再挂 `pengbao-desktop-workbenches`，根目录是 `dshHomePath('desktop-workbenches')`；Safe Mode 使用同一份账号和品牌覆盖，但不挂工作台。补丁通过 `DSH_DESKTOP_PATCH_FILE` 交给 `runProfile`。用量页和充值页不接收账号会话。普通 profile 再挂 `pengbao-desktop-market-installer`，安装目标跟随 `DSH_DESKTOP_PROFILE`。普通 profile 再挂 `pengbao-desktop-office` 和 `dsh-ppt-composer`。Office 资源目录是 primary runtime 的上一级。PPT 工程目录仍是 `dshHomePath('kimi-ppt')`。Safe Mode 不挂这两项。真实启动测试使用 profile 名 `desktop` 且不设置 `DSH_CLIENT_VERSION`；补丁没生效时，这一行会因为缺少 `serviceVersion` 启动失败。
 - 欢迎窗口、账号登录和 `dsh` 命令注册不移植。对应上游文件已写入基线 `skipped`：`welcome-api.ts`、`welcome-backend.ts`、`welcome-window.ts`、`preload-welcome.ts`、`account-backend.ts`、`preload-platform-account.ts`、`command-installation.ts`、`command-management.ts`、`command-manager-entry.ts`、`apps/desktop-host/src/cli.ts`。启动页继续用现有实现。
 
 ## 5. 目标架构
@@ -180,7 +180,7 @@ flowchart TD
   ADAPTER --> PKG
   PRODUCT --> SHELL
   PRODUCT --> HOSTE
-  HOSTE --> DATA["userData/dsh-desktop/harness"]
+  HOSTE --> DATA["userData/pengbao-desktop/harness"]
 ```
 
 官方已经发布到 npm 的包直接引用，不复制。官方没有发布的只有 `apps/desktop` 和 `apps/desktop-host` 两层 Electron 胶水代码，这部分按官方的模块边界移植成本仓库代码，遵守本仓库的代码规范。我们和官方行为不同的地方（数据目录、profile 名、致命恢复、更新、产品身份）直接写在移植后的代码里，并在来源基线里登记为“有意差异”。随 dsh 版本变化的上游 API 调用集中在一个适配模块里，升级时优先只改这一处。
@@ -244,7 +244,7 @@ src/
 build/
 ├── harness-node-entry.mjs  host-module-fallback.mjs     Harness 子进程入口与宿主回退
 ├── office-*.mjs  packaged-pnpm-invocation.mjs  windows-*.mjs
-├── dsh-desktop*.patch.yml   普通、市场、Safe Mode 三套 profile 组合
+├── pengbao-desktop*.patch.yml   普通、市场、Safe Mode 三套 profile 组合
 ├── plugin-recovery.html  safe-mode.html  splash.html  web-import.html  application-rollback.html
 └── 图标、DMG、NSIS 安装脚本、entitlements
 packages/                    宿主插件和运行时：client-ui、market-installer、office、onboarding、
@@ -296,7 +296,7 @@ build/                       只留打包资源
 ├── harness-node-entry.mjs  host-module-fallback.mjs     删除，由 src/host/ 取代
 ├── office-*.mjs  packaged-pnpm-invocation.mjs  windows-*.mjs
 │                            仍需要的移到 src/host/ 或对应 package，改为 TypeScript，其余删除
-├── dsh-desktop*.patch.yml   保留，改为面向 profiles/desktop 与 desktop-safe-mode
+├── pengbao-desktop*.patch.yml   保留，改为面向 profiles/desktop 与 desktop-safe-mode
 ├── plugin-recovery.html  safe-mode.html  web-import.html  application-rollback.html   保留
 ├── splash.html              继续用现有启动页，不改用官方 welcome.html
 └── 图标、DMG、NSIS、entitlements   保留，打包配置参照官方移植后套用产品身份
@@ -433,7 +433,7 @@ flowchart TD
   RUN --> PROFILE["harness/profiles/desktop"]
   PROFILE --> GEN["市场 generation"]
   PROFILE --> PNPM["pnpm 插件"]
-  RUN --> DATA["userData/dsh-desktop/harness"]
+  RUN --> DATA["userData/pengbao-desktop/harness"]
   DOC --> PROXY["认证代理（壳层）"]
   PROXY --> HOSTP
   MAIN --> RECOVERY["产品层恢复"]
@@ -447,7 +447,7 @@ flowchart TD
 ### 5.6 数据目录
 
 ```text
-Electron userData/                       正式版 dsh-desktop，开发版 dsh-desktop-dev
+Electron userData/                       正式版 pengbao-desktop，开发版 pengbao-desktop-dev
 ├── harness/                             DSH_HOME，继续留在这里
 │   ├── sessions/  storages/  settings.yaml  .credentials.yaml
 │   └── profiles/
@@ -471,7 +471,7 @@ Electron userData/                       正式版 dsh-desktop，开发版 dsh-d
 | 启动传输、认证代理、Cookie、WebSocket | 壳层（按官方移植），删除旧实现 | `harness-shell.ts`、`desktop-protocol.ts`、`window-navigation.ts`、`harness-boot-*`、`runtime/harness-runtime.ts` 的大部分 |
 | 核心包解析 | Host 入口（按官方移植），删除宿主回退 | `build/host-module-fallback.mjs`、`build/harness-node-entry.mjs` 的对应部分 |
 | 插件管理页、pnpm 插件 | npm 上的 `dsh-plugin-manager`，壳层按官方方式接入 | 我们的 pnpm 调用逐项改为官方路径；锁恢复 runner 是否保留，阶段 2 决定 |
-| 市场 generation | 产品层，Host 启动前投影 | `src/main/profile/generation-*`、`packages/dsh-desktop-market-installer/` |
+| 市场 generation | 产品层，Host 启动前投影 | `src/main/profile/generation-*`、`packages/pengbao-desktop-market-installer/` |
 | 致命恢复、Safe Mode、修复代理 | 产品层，壳层把致命失败交给它 | `plugin-recovery-*`、`repair-*`、`safe-mode*`、`process-recovery.ts`、`main-window-recovery.ts`、`startup-config-recovery.ts` |
 | 崩溃报告、插件操作记录 | 壳层（按官方移植），供产品层恢复页读取 | 操作记录在 `src/host/operation-diagnostics.ts` 和 `src/main/shell/operation-journal.ts`，恢复页读取最近记录。崩溃记录写在应用日志目录的 `crash-*.log`，写完后把最近的操作记录附进同一份文件。 |
 | 更新、跳过、回滚 | 产品层，不移植官方更新实现 | `src/main/update/` |
@@ -500,7 +500,7 @@ Electron userData/                       正式版 dsh-desktop，开发版 dsh-d
 | 没有目录间依赖方向 | 只规定 `src/shared` 不依赖 main/preload | `shell/`、`recovery/`、`profile/`、`host/` 之间如果互相 import，很快又会回到平铺状态 |
 | 检查覆盖不全 | `typecheck` 只覆盖 `src/main`、`src/preload`、`src/shared`、TS 测试；没有 lint 和格式检查，`code-standards.md` 的工具计划都还是待实施 | 新增的 `src/host/` 和从 `build/` 迁入的运行时代码需要进入检查 |
 | 测试没有组织规则 | `test/` 约 300 个文件平铺 | 按能力分组后需要约定位置和命名 |
-| 规范文档过期 | `code-standards.md` 的现状快照写的是 `index.ts` 2,931 行，还提到已不存在的 `packages/dsh-desktop-enterprise` 和 `src/main/enterprise/`；`docs/` 里十几份历史升级记录和现行规范混在一起 | 读者分不清哪些是现行规则 |
+| 规范文档过期 | `code-standards.md` 的现状快照写的是 `index.ts` 2,931 行，还提到已不存在的 `packages/pengbao-desktop-enterprise` 和 `src/main/enterprise/`；`docs/` 里十几份历史升级记录和现行规范混在一起 | 读者分不清哪些是现行规则 |
 
 ### 6.2 要新增或改写的规范
 
@@ -534,8 +534,8 @@ Electron userData/                       正式版 dsh-desktop，开发版 dsh-d
 - 仓库外的官方 Desktop 已在 macOS arm64 上按官方方式构建并启动，观察记在 [upstream-reference/66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db.md](upstream-reference/66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db.md)。官方源码没有进入本仓库。Windows 上的同一对照还没做。
 - 来源基线在仓库根的 `upstream-baseline.json`，只含元数据。`scripts/upstream-diff.mjs` 把两个提交的 `apps/desktop/src` 与 `apps/desktop-host/src` 拉到被忽略的 `.upstream-cache/`，按模块列出改动；未登记的新文件让脚本失败。`scripts/check-upstream-baseline.mjs` 核对 `dshVersion` 与锁文件里的 `@deepseek-ai/dsh`，并确认已登记路径存在。测试在 `test/upstream/baseline.test.ts`。
 - 上游 MIT 声明在 `THIRD_PARTY_NOTICES.md`。`package.json` 的 `extraResources` 会把它放进安装包，开发包配置继承同一份列表。macOS arm64 目录包的 `Contents/Resources/THIRD_PARTY_NOTICES.md` 已核对存在。
-- 正式包构建入口已切到 `electron.vite.config.ts`。`npm run build` 把新壳打进 `out/main/index.js`，应用身份沿用 `io.dsh.desktop` / `DSH Desktop`，用户数据目录固定为 `dsh-desktop`。`electron.vite.shell.config.ts` 和 `electron-builder.shell.cjs` 仍保留独立测试身份 `io.dsh.desktop.shell`。electron-vite 仍提示 `renderer config is missing`。
-- 最小壳已写入 `src/main/shell/`、`src/host/index.ts` 和 `src/preload/app.ts`。数据目录是 `userData/harness`。强制更新、官方更新和飞书测试鉴权没有进入。`npm run package:shell:dir` 在 macOS arm64 产出 `dist-shell/mac-arm64/DSH Desktop Shell.app`，app ID 是 `io.dsh.desktop.shell`。2026-11-06 用临时 `--user-data-dir` 启动了当前代码的目录包：Host 使用 `Resources/office-runtime/primary-runtime`，页面是 `dsh-app://app/`，模块加载器和启动注入都在，界面停在工作区输入框，并提示选择模型。正式 `dsh-desktop`、`dsh-desktop-dev` 和 `~/.dsh` 的修改时间没有变化。这个包没有安装。Windows 没验。旧数据副本对照没做。
+- 正式包构建入口已切到 `electron.vite.config.ts`。`npm run build` 把新壳打进 `out/main/index.js`，应用身份沿用 `io.dsh.desktop` / `DSH Desktop`，用户数据目录固定为 `pengbao-desktop`。`electron.vite.shell.config.ts` 和 `electron-builder.shell.cjs` 仍保留独立测试身份 `io.dsh.desktop.shell`。electron-vite 仍提示 `renderer config is missing`。
+- 最小壳已写入 `src/main/shell/`、`src/host/index.ts` 和 `src/preload/app.ts`。数据目录是 `userData/harness`。强制更新、官方更新和飞书测试鉴权没有进入。`npm run package:shell:dir` 在 macOS arm64 产出 `dist-shell/mac-arm64/DSH Desktop Shell.app`，app ID 是 `io.dsh.desktop.shell`。2026-11-06 用临时 `--user-data-dir` 启动了当前代码的目录包：Host 使用 `Resources/office-runtime/primary-runtime`，页面是 `dsh-app://app/`，模块加载器和启动注入都在，界面停在工作区输入框，并提示选择模型。正式 `pengbao-desktop`、`pengbao-desktop-dev` 和 `~/.dsh` 的修改时间没有变化。这个包没有安装。Windows 没验。旧数据副本对照没做。
 - 第 4 节末尾的四项已经回答：不搬官方 monorepo 构建脚本；官方测试按行为重写；产品分析不接入；欢迎窗口、账号登录和 `dsh` 命令不移植，源文件已写入 `skipped`。
 - 已建 `src/main/shell/`、`src/host/`、`test/shell/` 和 `test/host/`。旧壳代码暂不移动。
 - 规范已写入根目录 `AGENTS.md` 的「移植代码」，以及 `src/main/shell/AGENTS.md`、`src/host/AGENTS.md`。`upstream-api.ts` 还没有，规则要求新增版本敏感调用时再创建。`tsconfig.node.json` 已加入 `src/host/`。
@@ -544,7 +544,7 @@ Electron userData/                       正式版 dsh-desktop，开发版 dsh-d
 
 ### 阶段 1：产品身份和数据目录
 
-- 正式包身份是 `io.dsh.desktop` / `DSH Desktop`。用户数据目录固定为 `dsh-desktop`，开发包和未打包启动使用 `dsh-desktop-dev`。运行时的数据目录是 `userData/harness`。旧壳源码还没有删除。
+- 正式包身份是 `io.dsh.desktop` / `DSH Desktop`。用户数据目录固定为 `pengbao-desktop`，开发包和未打包启动使用 `pengbao-desktop-dev`。运行时的数据目录是 `userData/harness`。旧壳源码还没有删除。
 - 启动 Host 时设置 `DSH_HOME` 为 `userData/harness`；Host 入口接受 profile 名。两处都登记为有意差异。产品分析关闭补丁也已登记。
 - 强制更新、Nightly 和飞书测试鉴权不移植，已在基线 `skipped`。产品分析不接入；它不是 desktop 源文件，不写入 `skipped`。壳用补丁关闭 `dsh-web-app` 在 `desktop` profile 上的默认启用。
 - 已建 `src/main/profile/`。`desktop-storage.ts` 和 `profile-store.ts` 从 `state/` 迁入。generation、插件开关和恢复仍留在 `state/`。
@@ -552,7 +552,7 @@ Electron userData/                       正式版 dsh-desktop，开发版 dsh-d
 
 2026-11-06 把正式 Profile 复制到临时 `userData` 后启动了当前目录包。正式目录在启动前后内容一致。`profiles/web` 仍在，复制标记为完成；`profiles/desktop` 的依赖、bundle、模型 patch、`desktop-storage.json` 和 generation 投影插件与 `web` 一致，`.generations/desired.json` 未改，投影链接了 3 个 generation。原有会话文件没有改动。那次启动在已有工作区里新增了一个空会话，`inheritedEventCount` 为 0。凭据文件没有单独对照。窗口进入工作区，没有登录页。
 
-同一份副本交给仍在发布的旧壳时，旧壳打开已有会话「你好」，会话文件没有新增或改动。新壳当时没有把 `desktop-storage.json` 交给页面，官方界面找不到已记住的会话，就在当前工作区新建空会话。新壳现已在页面脚本之前挂上这份存储。随后用 `build:shell` 的产物和另一份未启动过的副本再启动一次：页面是 `dsh-app://app/`，标题是「你好 — DeepSeek Harness」，44 个会话文件新增 0、改动 0，没有致命报告。这次没有重打目录包。随后普通 profile 补丁挂上 `dsh-desktop-workbenches`，Safe Mode 补丁不含它。再用 `build:shell` 的产物和一份新的正式 Profile 副本启动：页面仍是 `dsh-app://app/`，标题仍是「你好 — DeepSeek Harness」，启动模块里有 `dsh-desktop-workbenches`，界面有「工作台」，44 个会话文件新增 0、改动 0，没有致命报告。副本的 `DSH_HOME/desktop-workbenches` 被创建。这次启动时市场安装器、Office 和 PPT 还没挂上。随后普通 profile 已挂上这三项。目录包没有重打。
+同一份副本交给仍在发布的旧壳时，旧壳打开已有会话「你好」，会话文件没有新增或改动。新壳当时没有把 `desktop-storage.json` 交给页面，官方界面找不到已记住的会话，就在当前工作区新建空会话。新壳现已在页面脚本之前挂上这份存储。随后用 `build:shell` 的产物和另一份未启动过的副本再启动一次：页面是 `dsh-app://app/`，标题是「你好 — DeepSeek Harness」，44 个会话文件新增 0、改动 0，没有致命报告。这次没有重打目录包。随后普通 profile 补丁挂上 `pengbao-desktop-workbenches`，Safe Mode 补丁不含它。再用 `build:shell` 的产物和一份新的正式 Profile 副本启动：页面仍是 `dsh-app://app/`，标题仍是「你好 — DeepSeek Harness」，启动模块里有 `pengbao-desktop-workbenches`，界面有「工作台」，44 个会话文件新增 0、改动 0，没有致命报告。副本的 `DSH_HOME/desktop-workbenches` 被创建。这次启动时市场安装器、Office 和 PPT 还没挂上。随后普通 profile 已挂上这三项。目录包没有重打。
 
 完成标准：拿一份旧版数据的副本启动，会话、模型配置、插件开关和 generation 与旧版一致。
 
@@ -578,7 +578,7 @@ Electron userData/                       正式版 dsh-desktop，开发版 dsh-d
 - macOS 和 Windows 关闭窗口后留在后台。Windows 可从托盘重新显示或退出；macOS 再点 Dock 图标显示窗口，Dock 右键退出或 Cmd+Q 才结束进程。进程恢复和主窗口渲染重试由 `src/main/shell/stability-session.ts` 接到正式壳。图形降级写在 `userData/gpu-fallback.json`。
 - 桌面通知留到其余壳层功能之后重写。阶段 3 不把旧壳的通知桥接到新壳。现有 `src/main/desktop-notification.ts` 和 preload 桥还没有接到正式壳。
 - 插件操作记录已接到新壳：Host 把管理事件发给壳，壳写入 `userData/plugin-operations`，恢复页的修复方案列出最近的记录。快捷键已接到新壳：`@deepseek-ai/dsh-client-shortcuts` 成为直接依赖，偏好写在 `userData/keybindings.json`，应用页使用原生快捷键桥。侧边栏浏览器已接到新壳：应用页可以创建隔离 webview，沿用现有客人策略。文件拖放已接到新壳：页面拖出 Host 授权过的会话文件，或壳写下的临时副本。崩溃记录已接到新壳：致命失败时在应用日志目录写 `crash-*.log`，再按 64 KiB 和 500 毫秒上限把 `userData/plugin-operations` 附进同一份文件。这份 `crash-*.log` 仍留在本机，恢复页不改。正式包在用户同意后另 POST 与 0.13.2 相同的故障 JSON，`lines` 来自 `harness.log`。
-- 启动页使用现有 `build/splash.html` 鲸鱼页，Host 就绪后再进入应用页，不使用官方欢迎窗。2026-11-06 用临时 `userData` 启动 `build:shell` 产物，导航记录先是标题为「DSH Desktop」的 `splash.html`，随后才是应用页。这次没有截图。目录包没有重打。手机桥已接到新壳：普通启动在 Host 就绪后监听配对，侧边栏宽时可以打开「连接手机」。桥使用壳已经换到的 Host cookie，不把启动 token 交给手机页，Harness 仍在回环。没有局域网地址时才打开互联网隧道。Safe Mode 不启动手机桥。普通 profile 已挂上 `dsh-desktop-office` 和 `dsh-ppt-composer`。Office 读取 primary runtime 上一级资源目录和旁边的 `office-cli.mjs`；开发目录 `.build/office-runtime` 仍使用 `build/office-cli.mjs`。PPT 工程目录仍是 `kimi-ppt`。Safe Mode 不挂这两项。产品更新已接到新壳：已安装的 macOS 或 Windows 包才会自动检查，下载要等用户同意，可以跳过一个版本，更新卡片可以选择历史版本。未打包的启动只注册检查，不自动联网。安装前会停掉 Host，并隔离指向当前应用包的 LaunchAgent。普通 profile 已挂上 `dsh-desktop-workbenches` 和 `dsh-desktop-market-installer`；Safe Mode 的补丁不含工作台和市场。安装器在没有 `DSH_DESKTOP_PROFILE` 时仍使用 `web`。企业入口沿用现有地址 `https://dshdesktop.com/zh/enterprise/`：设置页底部由 `dsh-desktop-client-ui` 挂出。macOS 菜单前三项依次是「关于 DSH Desktop」、「检查更新…」和「了解企业版」。普通启动时下一项是「以安全模式重启…」，用 `--safe-mode` 重新进入 `desktop-safe-mode`。Safe Mode 启动后，现有 safe-mode.html 铺满整个窗口，包括侧边栏，管理普通 desktop profile 的第三方插件：可以停用或重新启用，再用一次不带 --safe-mode 的重启退出。普通 profile 启动失败且错误点名已安装的第三方插件时，现有 plugin-recovery.html 只停用这些插件并重启。Safe Mode 的启动失败仍用短对话框。修复代理已接到当前 Host：侧边栏和 Safe Mode 页可以打开维修会话，草稿放进输入框，不会自动发送。Safe Mode 页可以升级 `desktop` profile 的插件，也可以打开、恢复或删除卸载备份。插件操作记录写在 `userData/plugin-operations`，恢复页列出最近的记录。快捷键写在 `userData/keybindings.json`，应用页走原生桥。侧边栏浏览器使用隔离 webview。文件拖放只接受 Host 授权过的会话文件。崩溃记录写在应用日志目录，并附上最近的插件操作。恢复页不改。应用页打开现有关于对话框，其它页面使用系统对话框。2026-11-06 用临时 `userData` 启动 `build:shell` 产物，应用页挂出了更新卡片并保持隐藏；这次没有点开系统菜单，也没有下载或回滚。目录包没有重打。2026-11-06 用临时 `userData` 启动 `build:shell` 产物，打开设置后底部链接文案是「了解企业版」，地址是上述企业页。应用菜单由单元测试覆盖，这次没有点开系统菜单。目录包没有重打。网页版导入在复制 profile 之前询问：桌面家目录已有数据时不询问，跳过只写下决定，关闭窗口不写决定，网页版目录只读。Safe Mode 不询问。2026-11-06 用空的临时 `userData` 启动 `build:shell` 产物，页面标题是「发现网页版数据」；选择「从空白开始」后只在临时目录写下 skipped，网页版家目录的标记文件没有变化，也没有把设置复制过去。目录包没有重打。
+- 启动页使用现有 `build/splash.html` 鲸鱼页，Host 就绪后再进入应用页，不使用官方欢迎窗。2026-11-06 用临时 `userData` 启动 `build:shell` 产物，导航记录先是标题为「DSH Desktop」的 `splash.html`，随后才是应用页。这次没有截图。目录包没有重打。手机桥已接到新壳：普通启动在 Host 就绪后监听配对，侧边栏宽时可以打开「连接手机」。桥使用壳已经换到的 Host cookie，不把启动 token 交给手机页，Harness 仍在回环。没有局域网地址时才打开互联网隧道。Safe Mode 不启动手机桥。普通 profile 已挂上 `pengbao-desktop-office` 和 `dsh-ppt-composer`。Office 读取 primary runtime 上一级资源目录和旁边的 `office-cli.mjs`；开发目录 `.build/office-runtime` 仍使用 `build/office-cli.mjs`。PPT 工程目录仍是 `kimi-ppt`。Safe Mode 不挂这两项。产品更新已接到新壳：已安装的 macOS 或 Windows 包才会自动检查，下载要等用户同意，可以跳过一个版本，更新卡片可以选择历史版本。未打包的启动只注册检查，不自动联网。安装前会停掉 Host，并隔离指向当前应用包的 LaunchAgent。普通 profile 已挂上 `pengbao-desktop-workbenches` 和 `pengbao-desktop-market-installer`；Safe Mode 的补丁不含工作台和市场。安装器在没有 `DSH_DESKTOP_PROFILE` 时仍使用 `web`。企业入口沿用现有地址 `https://dshdesktop.com/zh/enterprise/`：设置页底部由 `pengbao-desktop-client-ui` 挂出。macOS 菜单前三项依次是「关于 DSH Desktop」、「检查更新…」和「了解企业版」。普通启动时下一项是「以安全模式重启…」，用 `--safe-mode` 重新进入 `desktop-safe-mode`。Safe Mode 启动后，现有 safe-mode.html 铺满整个窗口，包括侧边栏，管理普通 desktop profile 的第三方插件：可以停用或重新启用，再用一次不带 --safe-mode 的重启退出。普通 profile 启动失败且错误点名已安装的第三方插件时，现有 plugin-recovery.html 只停用这些插件并重启。Safe Mode 的启动失败仍用短对话框。修复代理已接到当前 Host：侧边栏和 Safe Mode 页可以打开维修会话，草稿放进输入框，不会自动发送。Safe Mode 页可以升级 `desktop` profile 的插件，也可以打开、恢复或删除卸载备份。插件操作记录写在 `userData/plugin-operations`，恢复页列出最近的记录。快捷键写在 `userData/keybindings.json`，应用页走原生桥。侧边栏浏览器使用隔离 webview。文件拖放只接受 Host 授权过的会话文件。崩溃记录写在应用日志目录，并附上最近的插件操作。恢复页不改。应用页打开现有关于对话框，其它页面使用系统对话框。2026-11-06 用临时 `userData` 启动 `build:shell` 产物，应用页挂出了更新卡片并保持隐藏；这次没有点开系统菜单，也没有下载或回滚。目录包没有重打。2026-11-06 用临时 `userData` 启动 `build:shell` 产物，打开设置后底部链接文案是「了解企业版」，地址是上述企业页。应用菜单由单元测试覆盖，这次没有点开系统菜单。目录包没有重打。网页版导入在复制 profile 之前询问：桌面家目录已有数据时不询问，跳过只写下决定，关闭窗口不写决定，网页版目录只读。Safe Mode 不询问。2026-11-06 用空的临时 `userData` 启动 `build:shell` 产物，页面标题是「发现网页版数据」；选择「从空白开始」后只在临时目录写下 skipped，网页版家目录的标记文件没有变化，也没有把设置复制过去。目录包没有重打。
 - 规范已写入 `src/main/recovery/AGENTS.md`。`test/recovery/fatal-entry.test.ts` 检查致命入口不导入 Electron，壳不导入官方恢复对话框、更新目录和旧入口。
 
 完成标准：功能对照清单逐项通过，见第 8 节。2026-11-06 把当前分支能复核的结果记在第 8 节。壳层功能已经接到新壳，清单没有逐项通过，所以阶段 3 不关闭，阶段 4 不开始。依赖方向检查已按现行壳规则接到 `scripts/verify/import-direction.mjs`，不要求把产品入口从壳里拆出去。两套 `startup-config-recovery.ts` 仍分开。
@@ -649,7 +649,7 @@ Windows 的结果只在 Windows 上算数。开发仓库里 import 成功，不�
 
 ### 9.1 保持不变
 
-- 产品数据根 `dsh-desktop/harness`，开发版 `dsh-desktop-dev`
+- 产品数据根 `pengbao-desktop/harness`，开发版 `pengbao-desktop-dev`
 - 应用 ID、产品名、更新通道和 `v*` 标签
 - 致命恢复的产品步骤：恢复页、市场检查、修复代理、Safe Mode、进程恢复和渲染重试
 - 市场 generation、配对手机桥、工作台、网页版导入

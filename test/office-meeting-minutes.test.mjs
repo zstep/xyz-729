@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 
 const python = resolve('.build/office-runtime/primary-runtime/dependencies/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
-const validator = resolve('packages/dsh-desktop-office/business-skills/meeting-recap/scripts/validate_minutes.py')
+const validator = resolve('packages/pengbao-desktop-office/business-skills/meeting-recap/scripts/validate_minutes.py')
 async function validate(actions) {
   const content = '# 试点评审会议纪要\n\n## 议题记录\n已定事项：按两个小组试点，扩组建议留待复盘。\n\n## 行动项\n' + actions
   const { stdout } = await promisify(execFile)(python, ['-I', '-B', '-c',
@@ -52,7 +52,7 @@ from pathlib import Path
 from PIL import Image
 root = Path('.build/office-runtime/templates')
 image = Image.open(root / 'government-notice/pages/1.webp').convert('RGB')
-source = Path('packages/dsh-desktop-office/sources/curated/government-notice/example.docx')
+source = Path('packages/pengbao-desktop-office/sources/curated/government-notice/example.docx')
 with zipfile.ZipFile(root / 'government-notice/example.docx') as archive:
     media = [name for name in archive.namelist() if name.startswith('word/media/')]
 red_page = sum(1 for pixel in image.getdata() if pixel[0] > 160 and pixel[1] < 100 and pixel[2] < 100)
@@ -70,7 +70,7 @@ import json
 from pathlib import Path
 from docx import Document
 from docx.oxml.ns import qn
-source = Path('packages/dsh-desktop-office/sources/curated/meeting-minutes/example.docx')
+source = Path('packages/pengbao-desktop-office/sources/curated/meeting-minutes/example.docx')
 sample = Path('.build/office-runtime/templates/meeting-minutes/example.docx')
 document = Document(sample)
 table = document.tables[0]

@@ -48,7 +48,7 @@ async function ensureOfficeWasm(resources, manifest) {
     throw new Error('Invalid Office WASM asset hashes')
   }
   const revision = createHash('sha256').update(hashes.join('')).digest('hex').slice(0, 16)
-  const root = join(base, 'dsh-desktop', 'office-wasm', manifest.version + '-' + revision)
+  const root = join(base, 'pengbao-desktop', 'office-wasm', manifest.version + '-' + revision)
   await mkdir(join(root, 'assets'), { recursive: true, mode: 0o700 })
   for (const [index, name] of assets.entries()) {
     await restore(join(resources, 'office-wasm', name + '.zst'), join(root, 'assets', name), hashes[index])

@@ -36,7 +36,7 @@ export async function generateAppIcons({
 
   const icoSizes = [16, 24, 32, 48, 64, 128, 256]
   const icoImages = []
-  const icoDirectory = await mkdtemp(path.join(os.tmpdir(), 'dsh-desktop-icons-'))
+  const icoDirectory = await mkdtemp(path.join(os.tmpdir(), 'pengbao-desktop-icons-'))
   try {
     for (const size of icoSizes) {
       if (platform === 'darwin') {

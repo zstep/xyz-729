@@ -56,11 +56,11 @@ it('writes the product generic feed into app-update.yml', () => {
     }))
     mkdirSync(resources)
     writeAppUpdateConfig({
-      packager: { config: { publish: null }, projectDir: root, appInfo: { updaterCacheDirName: 'dsh-desktop-updater' } }
+      packager: { config: { publish: null }, projectDir: root, appInfo: { updaterCacheDirName: 'pengbao-desktop-updater' } }
     }, resources)
     const yaml = readFileSync(join(resources, 'app-update.yml'), 'utf8')
     expect(yaml).toContain(`url: ${feed}`)
-    expect(yaml).toContain('updaterCacheDirName: dsh-desktop-updater')
+    expect(yaml).toContain('updaterCacheDirName: pengbao-desktop-updater')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

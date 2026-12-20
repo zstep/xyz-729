@@ -4,9 +4,9 @@ import { developmentEnvironment, skipBlockingWindowsDevHmr } from '../src/main/d
 describe('development worktree isolation', () => {
   it('keeps defaults and ignores development overrides in production', () => {
     expect(developmentEnvironment(false, 43129, { DSH_DEV_PROFILE: '../unsafe', DSH_DEV_HARNESS_PORT: 'invalid' }))
-      .toEqual({ userData: undefined, profile: 'dsh-desktop', harnessPort: 43129, mobilePort: 43127 })
+      .toEqual({ userData: undefined, profile: 'pengbao-desktop', harnessPort: 43129, mobilePort: 43127 })
     expect(developmentEnvironment(true, 43129, {}))
-      .toEqual({ userData: undefined, profile: 'dsh-desktop-dev', harnessPort: 43130, mobilePort: 43128 })
+      .toEqual({ userData: undefined, profile: 'pengbao-desktop-dev', harnessPort: 43130, mobilePort: 43128 })
   })
 
   it('accepts an explicit absolute userData directory for isolated packaged runs', () => {
@@ -21,11 +21,11 @@ describe('development worktree isolation', () => {
 
   it('uses distinct profile and loopback ports for a second worktree', () => {
     expect(developmentEnvironment(true, 43129, {
-      DSH_DEV_PROFILE: 'dsh-desktop-dev-workbench', DSH_DEV_HARNESS_PORT: '43132', DSH_DEV_MOBILE_PORT: '43133'
-    })).toEqual({ profile: 'dsh-desktop-dev-workbench', harnessPort: 43132, mobilePort: 43133 })
+      DSH_DEV_PROFILE: 'pengbao-desktop-dev-workbench', DSH_DEV_HARNESS_PORT: '43132', DSH_DEV_MOBILE_PORT: '43133'
+    })).toEqual({ profile: 'pengbao-desktop-dev-workbench', harnessPort: 43132, mobilePort: 43133 })
   })
 
-  it.each(['../profile', '/tmp/profile', 'a/b', 'a\\b', 'dsh-desktop', '..'])('rejects unsafe profile %s', profile => {
+  it.each(['../profile', '/tmp/profile', 'a/b', 'a\\b', 'pengbao-desktop', '..'])('rejects unsafe profile %s', profile => {
     expect(() => developmentEnvironment(true, 43129, { DSH_DEV_PROFILE: profile })).toThrow('DSH_DEV_PROFILE')
   })
 

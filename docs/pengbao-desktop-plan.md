@@ -2,9 +2,9 @@
 
 ## Context
 
-将本仓库 `dsh-desktop` 改造成鹏宝 AI 桌面端。用户已确认：**本地智能助手、邮箱／密码登录、Windows + macOS**；生产地址为 <https://pengbao.ecombus.net>。
+将本仓库 `pengbao-desktop` 改造成鹏宝 AI 桌面端。用户已确认：**本地智能助手、邮箱／密码登录、Windows + macOS**；生产地址为 <https://pengbao.ecombus.net>。
 
-目标是复用 Harness 的本地文件、终端、项目操作及会话能力，由鹏宝提供账号认证和模型服务。不是网页套壳，也不重写 Agent runtime。主要工作在 dsh-desktop；open-webui 现有接口作为协议依据，默认不修改后端。
+目标是复用 Harness 的本地文件、终端、项目操作及会话能力，由鹏宝提供账号认证和模型服务。不是网页套壳，也不重写 Agent runtime。主要工作在 pengbao-desktop；open-webui 现有接口作为协议依据，默认不修改后端。
 
 实施已获授权，仅在 `prod` 分支推进，保持 `main` 不变。认证、独立账号窗口、模型代理和 Harness 工作区接缝已加入；当前固定 Harness `0.2.1-rc.3`。兄弟 deepseek-harness 源码版本不同，不能代替锁定发布包的验收。
 
@@ -34,7 +34,7 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 远程更新服务尚未配置；诊断捕获保留本地报告，但生产 DesktopService 已显式禁用上传与旧厂商更新策略请求，历史报告不会自动发送或清空。旧厂商地址仍保存在兼容服务实现和旧测试中，仅供未来迁移前参考；远程诊断服务尚未配置，不能宣称已有鹏宝故障上报。
 - macOS x64 开发包已生成：`dist-dev/pengbao-ai-dev-mac-x64.dmg` 与 `.zip`；electron-builder 已验证 Harness/bootstrap/native modules、依赖清单和 Office 转换资源，包内包含 `pengbao-account.html`、`harness-node-entry.mjs`、pi-ai 接缝和 Office runtime。当前未签名，因为机器没有有效 Developer ID 证书。定向鹏宝测试 9 文件 67 项通过、真实 utilityProcess 8 项通过；`npm run typecheck`、`npm run build`、`npm ci`（含补丁重放）和 `git diff --check` 通过。完整 `npm test` 仍有 7 个环境或既有回归失败，包括 Windows Python API、Office Kit 超时、远程 market、PPT UI/校验及签名测试；不能把完整回归报告为通过。
 - 生产账号 `zstep@qq.com` 已通过真实服务验收：登录返回普通 session（无 MFA／待审核），会话角色为 `user`，`/api/v1/models` 返回 9 个模型。`gpt-6.1-sol` 流式请求返回 200、SSE 正常结束并包含 usage；线上真实工具两轮也通过，第一轮生成 `read_local_file` 调用，第二轮以同一 `tool_call_id` 回传模拟结果并收到最终文本。打包版主进程已用独立 `PengbaoAI-dev` 数据目录启动；因 CUA 当前无法读取该 Electron 窗口，未把这次启动记为 UI 手工交互验收。Windows 安装包、Developer ID 签名、公证和正式发布仍未验收。
-- 已修复打包版启动时主窗口显示“窗口暂时无法显示”的问题：账号工作区使用隔离的 Electron session，而 `dsh-desktop://` 协议此前只注册在默认 session，导致 Harness shell 在账号 session 中反复 `ERR_FAILED`。现在同一受限协议处理器会注册到账号 session；新包实际启动日志已确认 Harness `ready`、主页面加载完成并稳定进入 `running`，未再出现 renderer load failure。Windows 安装包、Developer ID 签名、公证和正式发布仍未验收。
+- 已修复打包版启动时主窗口显示“窗口暂时无法显示”的问题：账号工作区使用隔离的 Electron session，而 `pengbao-desktop://` 协议此前只注册在默认 session，导致 Harness shell 在账号 session 中反复 `ERR_FAILED`。现在同一受限协议处理器会注册到账号 session；新包实际启动日志已确认 Harness `ready`、主页面加载完成并稳定进入 `running`，未再出现 renderer load failure。Windows 安装包、Developer ID 签名、公证和正式发布仍未验收。
 
 ### 2026-10-29 打包版模型错误排查
 
@@ -100,14 +100,14 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - 获得直接排查授权后，仅通过现有本地 Harness 登录态发起一次真实单图编辑，没有读取供应商 Key 或自动重试。同模型 `gpt-image-2.5-sunburst`、`size: 2048x1360`、`quality: auto` 请求在 90.207 秒后返回 HTTP 200，图片和图库记录已保存并查看。参考图取自图库最新一张浮岛图，并非截图中的山湖狗图，因此不是截图原图的精确重放；服务实际返回 1537×1023，也不能称为精确尺寸验收。
 - 源码与先失败后通过的回归确认：桌面 `HarnessShell` 原先对所有代理请求统一只等 30 秒响应头，超时取消并返回纯文本 502；绘画接口需完成编辑和存储后才返回 JSON。这是已复现的本地传输缺陷，与截图中的泛化报错相符，但没有保留截图历史请求的原始响应，不能称为该次历史请求抓包结论。
 - 仅精确 `POST /plugins/copylee-image-gen/paint` 的响应头等待期限改为 240 秒；普通接口、认证和 boot 仍为 30 秒。超时返回安全的 JSON 504，并提醒图片可能已生成或计费、不要自动重试。继续保留 renderer 取消、shell reset／账号生命周期中断和拒绝迟到结果；上游错误状态原样保留，不重放请求、不修改插件或供应商配置。
-- 定向回归 `harness-shell`／`desktop-protocol` 共 2 文件 39 项通过，随后扩展 shell／boot payload／boot bridge／cover 集成回归共 6 文件 69 项通过，覆盖 90 秒延迟成功、精确路由期限、400／401／429／502 透传、取消和 reset；类型检查及 `git diff --check` 通过。隔离临时 userData、启用 sandbox／contextIsolation 的真实 Electron 窗口通过 `dsh-desktop://harness` 发起延迟 fixture 请求，31.028 秒后收到 HTTP 200，后端只调用一次，已查看成功截图；不等同于完整桌面入口或插件 UI 验收。首次驱动受继承的 `ELECTRON_RUN_AS_NODE` 影响未启动 GUI，移除该测试进程环境变量后通过，未放宽安全设置。未重跑完整测试套件，先前全量失败记录仍适用。当前运行的旧包不会因源码修改自动获得修复。
+- 定向回归 `harness-shell`／`desktop-protocol` 共 2 文件 39 项通过，随后扩展 shell／boot payload／boot bridge／cover 集成回归共 6 文件 69 项通过，覆盖 90 秒延迟成功、精确路由期限、400／401／429／502 透传、取消和 reset；类型检查及 `git diff --check` 通过。隔离临时 userData、启用 sandbox／contextIsolation 的真实 Electron 窗口通过 `pengbao-desktop://harness` 发起延迟 fixture 请求，31.028 秒后收到 HTTP 200，后端只调用一次，已查看成功截图；不等同于完整桌面入口或插件 UI 验收。首次驱动受继承的 `ELECTRON_RUN_AS_NODE` 影响未启动 GUI，移除该测试进程环境变量后通过，未放宽安全设置。未重跑完整测试套件，先前全量失败记录仍适用。当前运行的旧包不会因源码修改自动获得修复。
 
 - 已完成独立 macOS x64 开发包 `dist-dev/copylee-edit-timeout-20261030/`，原生目标验证、构建、包内 Harness/bootstrap/原生模块/终端与 692 份依赖清单、Office 编写及 DOCX/PPTX/XLSX 转 PDF 门禁均通过；已核验实际 `app.asar` 包含绘画路由及超时说明。DMG 为 368,847,061 字节，SHA-256 `c2da9aeec6655237c2455be830c2213a942de4e3464ebc185d1849686543a284`；ZIP 为 369,688,881 字节，SHA-256 `e1ed6f2ea98866ae6b88056878b7870e10c1c50bc895b563cd06076f22acb8d8`。未签名、未公证、未上传或发布，未安装替换用户正在运行的旧应用；未完成新包安装升级、完整插件 UI 编辑或 Windows 验收。
 
 ### 2026-10-31 对话图片显示兼容修复（独立开发包已构建）
 
 - 已精确定位历史“灯塔与小狐狸”会话：当时调用的是后来已移除的 `dsh-media-gen`，不是当前宿主内置工具。工具成功保存 1254×1254 PNG；工作区副本与 attachment 对象均为 2,684,274 字节且 SHA-256 相同。只读认证 `/api/file` 返回 200、PNG 与相同摘要，没有重新生成或修改历史消息。
-- 历史答案的 Markdown 使用工作区相对图片路径，解析器支持该语法；缺陷是 Chat `fileMediaUrl` 只允许 HTTP(S) 与旧 `dsh-app://app/`，拒绝当前 `dsh-desktop://harness/`，使组件只显示 alt。已在版本管理补丁中加入精确宿主前缀，primitives 的 vocabulary fallback 同步仅允许该宿主的 `/api/file?`；不开放任意 scheme、伪造 host、内嵌凭据或 `file://`。
+- 历史答案的 Markdown 使用工作区相对图片路径，解析器支持该语法；缺陷是 Chat `fileMediaUrl` 只允许 HTTP(S) 与旧 `dsh-app://app/`，拒绝当前 `pengbao-desktop://harness/`，使组件只显示 alt。已在版本管理补丁中加入精确宿主前缀，primitives 的 vocabulary fallback 同步仅允许该宿主的 `/api/file?`；不开放任意 scheme、伪造 host、内嵌凭据或 `file://`。
 - 独立核对锁定 rc.3 的真实工具结果生产链路后，修复自有内置插件的两个契约错误：native `tool/result` 的 content/isError 直接位于 `data.message`，而非首个内容块；生成图片组件改用当前 `renderFactorySlot('conversation.images.content', ...)`。客户端 projector 与服务端预览授权同步解析扁平结果，并支持实际 `tool/ptc-dispatch`，保留旧 `tool/code-dispatch` 的兼容识别。保持同会话成功工具调用、规范路径、文件类型、大小、摘要、symlink 防护、取消、重试和 Blob URL 撤销。
 - 补充回归先复现 8 项失败，修复后使用隔离依赖副本执行图片、设置、文件预览、shell/protocol 与真实 Harness fixture 共 7 文件 146 项全部通过，类型检查和 `git diff --check` 通过。两份持久化补丁已在隔离副本中先逆向还原原补丁，再检查并重放新补丁；没有通过测试脚本修改实际依赖。首次测试驱动的函数提取及工作目录错误、一次补丁 hunk 行数错误和类型声明问题均已纠正；未运行完整测试套件。
 - 隔离 Electron（sandbox/contextIsolation 开启、nodeIntegration 关闭）实际使用 shipped Markdown/Lightbox、当前图库组件及修复后的内置插件，验证流式结束后两张测试图加载、打开预览并关闭，已查看截图。最初测试页缺少主题变量，遮罩透明；补齐仅测试页主题环境后图片居中、背景遮罩和关闭正常，未据此修改产品 Lightbox。测试页使用测试 ModuleLoader/eval 且产生 CSP 警告，不等于生产主入口、安全策略或真实账号端到端验收。
@@ -124,7 +124,7 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 
 ### 2026-11-02 默认集成 `@dickpy/dsh-imagegen@1.11.0`（独立开发包已构建并核验）
 
-- 普通 Profile 默认插入并启用本地 `dsh-desktop-imagegen` 包，逻辑 Loader ID 为 `imagegen`；现有 Profile 已安装同逻辑插件时由 Profile 保持所有权，Safe Mode 不注入。`dsh-image-generation` Office 工具继续保留，不与第三方插件重复注册。包装包只依赖精确版本 `@dickpy/dsh-imagegen@1.11.0`，并通过 `patches/@dickpy+dsh-imagegen+1.11.0.patch` 增加实例级 host adapter；`scripts/prepare-imagegen.mjs` 从锁定发布包生成 ignored 的客户端入口，不能手工维护第二份 bundle。
+- 普通 Profile 默认插入并启用本地 `pengbao-desktop-imagegen` 包，逻辑 Loader ID 为 `imagegen`；现有 Profile 已安装同逻辑插件时由 Profile 保持所有权，Safe Mode 不注入。`dsh-image-generation` Office 工具继续保留，不与第三方插件重复注册。包装包只依赖精确版本 `@dickpy/dsh-imagegen@1.11.0`，并通过 `patches/@dickpy+dsh-imagegen+1.11.0.patch` 增加实例级 host adapter；`scripts/prepare-imagegen.mjs` 从锁定发布包生成 ignored 的客户端入口，不能手工维护第二份 bundle。
 - 默认图片服务显示为“鹏宝／服务端默认图片模型”，只读取普通用户配置和权限状态，由后台选择实际图片模型；不读取管理员 `/images/config`、不下载供应商 Key、不把模型名或 JWT 写入插件配置。受管生成仅支持单张文生图和可选 `WIDTHxHEIGHT`，明确拒绝图生图、参考图、多图、非默认 quality/detail；不支持的请求在出站前失败。生成结果仍走插件原有队列、取消、预览和历史链路。
 - 提示词增强沿用插件现有 Enhance/Polish 按钮；每次点击动态读取当前桌面默认聊天 provider/model，使用受限 LLM stream，只收集可见文本 delta 并拒绝 reasoning、空结果、异常 finish 和超长结果。单纯点击 Generate 不自动先调用增强。设置页提供图片服务和提示词服务的“继承桌面默认／自定义／关闭”选择；自定义 channels、endpoint、model、secret 或显式关闭均优先，合成的 managed channel 仅用于运行时投影，不回写持久化配置。宿主模式同时屏蔽第三方自动更新检查和安装，独立运行的上游插件仍保留原行为。
 - 图片能力通过每个 Harness runtime 的可撤销 lease 传递，仅暴露 status/generate 绑定操作；启动失败、握手失败、退出、停止、超时和账号 gateway 停止都会撤销。JWT 仍只由 main 持有，插件、renderer、YAML、argv/env 和日志均不接收凭据。固定 HTTPS、无重定向、响应大小／媒体类型和并发／超时限制沿用现有图片 gateway；超时不自动重试，并提示请求可能仍在服务端完成或计费。
@@ -171,7 +171,7 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 
 ### 2026-11-05 鹏宝模型底座与兼容插件连接（源码完成，未打包发布）
 
-- 新增内置 `dsh-desktop-model-service@0.1.0`；入口为“设置 → 内置插件 → 模型连接”。集中展示聊天／图片目录、共享默认模型和连接状态；图片工作台与声明式消费者读取同一图片偏好，聊天沿用 `agent-default-model`。默认值支持预览、显式应用、刷新后保留及条件撤销，不另存第二份凭据或默认模型配置。
+- 新增内置 `pengbao-desktop-model-service@0.1.0`；入口为“设置 → 内置插件 → 模型连接”。集中展示聊天／图片目录、共享默认模型和连接状态；图片工作台与声明式消费者读取同一图片偏好，聊天沿用 `agent-default-model`。默认值支持预览、显式应用、刷新后保留及条件撤销，不另存第二份凭据或默认模型配置。
 - 新插件通过 `dsh.modelService` v1 声明 `chat.completions`／`image.generate` 后调用 `ctx.modelService.forConsumer(id)`；已审核适配器严格绑定安装来源和版本。发现仅静态读取 manifest 与惰性 YAML，使用 Harness 实际 patch 顺序；不执行插件探测、不猜 `apiKey` 等字段语义、不复制密钥。无声明的未知插件显示需适配，已审核的基础设施 bundle 不误列为消费者。
 - 一键连接全部仅修改同一底座 namespace 中无冲突的 facade 绑定，支持跳过／重新纳入、revision 冲突保护和 10 分钟进程内预览／撤销凭据。内置适配器保留现有连接；真正自定义图片渠道、非空密钥和 custom/off 设置仍优先，不自动清除。设置脱敏 sidecar 新增非空布尔标记，避免把空默认密钥误报为自定义配置；不返回密钥内容。浏览器写操作以实际 listener origin 校验，不信任内部 carrier URL 或 Host/Forwarded。
 - JWT 继续仅由 main 持有；能力令牌经私有 IPC 交接、不进入 argv／普通环境／YAML。registry 在工作区服务启动时冻结，新安装或启用插件需重启工作区服务；刷新仅更新状态和模型目录，不宣称热扫描生效。同进程插件能力绑定不是恶意代码沙箱。无授权的离线工作区保持配置可打开，但受管生成不可用，不能反向补发授权。
@@ -186,9 +186,9 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 - `main` 已快进到 `624eaddd`（上游 V0.15.0 之后）并推送到 fork。`prod` 基于 `822baefc` 试合并 `main`，在独立工作树解决全部 58 个冲突；合并提交尚未推送，待完整回归。
 - 移植要点：保留 `src/host` 私有模型凭据接缝并在 `0.2.3-alpha.3` 适配器补丁中重放（一次注册、仅本机网关、推理路由同时校验 profile 与模型级 baseURL，模型发现不再借道令牌）；`prepareHost` 改为根 `runProfile` 钩子，在插件行挂载前安装配置运行时；配置持久化守卫改挂 Cordis 4.2 的 `internal/commit(fiber, raw)`。
 - 插件契约：图片与模型连接页从已移除的 `settings.plugins.tab` 迁到 `settings.section`；预览 loader 改名 `loadGeneratedImage` 并向官方 `conversation.images.content` 传入真实 `loadImage`；`dsh-image-generation` 客户端改用 `primitives/client`；模型消费者与连接检查精确版本升到 `0.2.3-alpha.3`。
-- 组合与分发：`dsh-image-generation` 恢复到普通 Profile；`dsh-desktop-model-service`、`dsh-image-generation`、`dsh-desktop-imagegen` 通过根 `dshDesktopHostPlugins` 与 `build.extraMetadata` 声明为安装插件，产品补丁避免重复插入；Safe Mode 只保留安装锚点可解析的客户端界面，不挂模型服务或图片。市场安装器继续不进入默认组合。
+- 组合与分发：`dsh-image-generation` 恢复到普通 Profile；`pengbao-desktop-model-service`、`dsh-image-generation`、`pengbao-desktop-imagegen` 通过根 `dshDesktopHostPlugins` 与 `build.extraMetadata` 声明为安装插件，产品补丁避免重复插入；Safe Mode 只保留安装锚点可解析的客户端界面，不挂模型服务或图片。市场安装器继续不进入默认组合。
 - 品牌与更新：桌面语言菜单改为 `{app}` 模板并用鹏宝名称；更新保持鹏宝网站更新路径，远端遥测关闭；启动日志保留阶段耗时。
-- 已知遗留：Studio 内“管理模型”按钮派发的 `dsh-desktop-model-service:open` 事件在 alpha 设置壳中暂无监听，用户需从设置页手动进入；旧 `dsh-settings-plugins:select` 导航及其测试随旧设置页移除。需后续用官方设置壳入口补齐并做真实界面验收。
+- 已知遗留：Studio 内“管理模型”按钮派发的 `pengbao-desktop-model-service:open` 事件在 alpha 设置壳中暂无监听，用户需从设置页手动进入；旧 `dsh-settings-plugins:select` 导航及其测试随旧设置页移除。需后续用官方设置壳入口补齐并做真实界面验收。
 - 两个合并后补强补丁改为按文件整段生成，并用 patch-package 在原始 alpha.3 包上完成字节级重放校验（首次 GitHub 构建暴露的重复文件段问题已修复）。
 - 合并后补强：插件管理器 alpha 补丁重新挂入 immutable replacement（不先删除即可替换 generation）；app-boot 补丁恢复安装自有默认行的可编辑语义（Studio/模型连接设置可被 Profile 覆盖）；启动封面中文名改用“鹏宝 AI”；真实 Host 身份测试改用父进程凭据；产品边界用例按鹏宝网站更新与可选 CUA 包适配。
 - 验证：隔离工作树完整 `npm ci`（postinstall 补丁全量重放）通过；锁定的 Windows Electron 44.7.0 下类型检查、Host 进程鉴权、设置/图片/菜单/锁文件/打包闭包定向回归通过，普通与 Safe Mode 真实 Host 启动通过；PPT 与 Office 资源按锁定输入重建。完整测试套件与安装包门禁尚需本轮合并提交后执行。
@@ -225,7 +225,7 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 
 ### 1. 固定协议与产品配置
 
-- 仅在 dsh-desktop 的 prod 分支实施，保持 main 不变；保留当前依赖、补丁及宿主架构，不顺带升级 Harness。
+- 仅在 pengbao-desktop 的 prod 分支实施，保持 main 不变；保留当前依赖、补丁及宿主架构，不顺带升级 Harness。
 - 新增集中产品配置：鹏宝显示名、独立应用身份／数据根、服务 base URL、可选更新／诊断地址。生产只允许配置的 HTTPS 服务；拒绝 URL 内嵌凭据、非预期重定向，不禁用 TLS 验证。
 - 生产服务已固定为 <https://pengbao.ecombus.net>；不从机器凭据猜测地址。测试通过依赖注入使用 loopback/mock。
 - 获批执行后运行 npm ci，确认 postinstall 补丁重放成功；核验锁定 rc.3 包的 provider 配置、凭据引用和模型能力结构。不要将较新兄弟仓库的 API 当成现成能力。
@@ -279,14 +279,14 @@ Harness UI → 本地 Harness Agent → pi-ai → main 中受限模型代理
 
 ## 关键文件
 
-以下除后端参照外均相对于 dsh-desktop：
+以下除后端参照外均相对于 pengbao-desktop：
 
 | 区域 | 修改／新增路径 |
 |---|---|
 | 新增账号与代理 | src/main/enterprise/{config,client,session-store,account-controller,gateway}.ts；src/shared/ 的账号契约 |
 | 登录窗口／窄IPC | 独立本地账号页面与最小 preload；src/preload/index.ts；src/main/index.ts 组装入口；构建入口按现有规范纳入 |
 | 运行时／隔离 | src/main/runtime/harness-runtime.ts；src/main/harness-shell.ts；src/main/state/desktop-storage.ts；src/main/state/safe-mode-profile.ts；手机桥接生命周期 |
-| 账号插件／品牌 | 新增 packages/dsh-desktop-account/；packages/dsh-desktop-client-ui/client.js；scripts/install-brand-assets.mjs；build/dsh-desktop.patch.yml、dsh-desktop-safe.patch.yml |
+| 账号插件／品牌 | 新增 packages/pengbao-desktop-account/；packages/pengbao-desktop-client-ui/client.js；scripts/install-brand-assets.mjs；build/pengbao-desktop.patch.yml、pengbao-desktop-safe.patch.yml |
 | 产品与发布 | package.json 及必要锁文件；src/main/update/{version-catalog,update-manager}.ts；src/main/desktop-service/service.ts；开发／发布文档 |
 | 必要兼容补丁 | patches/@deepseek-ai+dsh-llm-pi-ai+0.2.1-rc.3.patch 等，仅在真实锁版本行为缺口被验证后修改 |
 

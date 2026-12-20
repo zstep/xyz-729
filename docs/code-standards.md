@@ -35,7 +35,7 @@ DSH Desktop 的主要工程问题来自 Electron 特权边界、Harness 子进�
 - 根 `tsconfig.json` 已启用 strict 和 `noUncheckedIndexedAccess`。`tsconfig.node.json` 未包含插件 JS、脚本及 HTML 内嵌代码。
 - `package.json` 有 test/typecheck/build，无 lint/format 检查脚本。当前 release workflow 有原生平台测试、类型检查和打包流程；没有独立的 lint 门禁。
 - 桌面 UI 同时存在 Harness loader 插件、preload DOM 注入和独立 HTML。不能用一套 SPA 检查配置假设所有文件拥有相同 globals、模块格式和主题环境。
-- `packages/dsh-desktop-enterprise` 与 `src/main/enterprise/` 已是完整企业登录面，但主题用 `--ds-*`、文案用 `navigator.language` 内联 `copy`。规范将其标为待迁移存量，不在本次整改代码。
+- `packages/pengbao-desktop-enterprise` 与 `src/main/enterprise/` 已是完整企业登录面，但主题用 `--ds-*`、文案用 `navigator.language` 内联 `copy`。规范将其标为待迁移存量，不在本次整改代码。
 - `docs/development.md` 的固定 Harness 版本描述与当前依赖不一致；因此规范引用配置作为事实源，不在每份 AGENTS 中复制版本号。
 
 ## 规则分层

@@ -141,7 +141,7 @@ async function fixture(failure: 'import' | 'apply' | 'pending', optional = true,
   if (!api) throw new Error('client module bootstrap did not register')
   const mount = vi.fn(() => () => {})
   const registrations: Registration[] = [
-    { id: 'dsh-desktop-workbenches', factory: () => ({ apply() {} }) },
+    { id: 'pengbao-desktop-workbenches', factory: () => ({ apply() {} }) },
     {
       id: 'broken-plugin',
       factory: () => {
@@ -161,7 +161,7 @@ async function fixture(failure: 'import' | 'apply' | 'pending', optional = true,
   })
   const entries = registrations.map(({ id }) => ({
     id, url: `/??${id}/client.js&rev=1`, rev: '1',
-    inject: id === 'broken-plugin' && optional ? ['dsh-desktop-workbenches'] : []
+    inject: id === 'broken-plugin' && optional ? ['pengbao-desktop-workbenches'] : []
   }))
   const target = { mode: 'queue', pendingQueue: registrations, load: undefined as ((row: Registration) => void) | undefined }
   const modules = api.createClientModuleSystem(target, { id: '@deepseek-ai/dsh-client-modules', exports: api }, {

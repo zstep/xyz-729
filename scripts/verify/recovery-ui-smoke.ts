@@ -256,7 +256,7 @@ async function main(): Promise<void> {
   const send = parent.webContents.send.bind(parent.webContents)
   parent.webContents.send = (channel: string, ...args: unknown[]) => { sent.push([channel, ...args]); send(channel, ...args) }
   const frame = new SafeModeFrame(parent, () => { closed++ })
-  const frameUrl = 'dsh-desktop://desktop/safe-mode.html?state=%7B%7D&seq=1'
+  const frameUrl = 'pengbao-desktop://desktop/safe-mode.html?state=%7B%7D&seq=1'
   frame.show(frameUrl)
   frame.applyUpdate({ seq: '1', model: { seq: '1' } })
   assert.deepEqual(sent, [[SAFE_MODE_FRAME_CHANNEL, frameUrl], [SAFE_MODE_FRAME_UPDATE_CHANNEL, { seq: '1', model: { seq: '1' } }]])

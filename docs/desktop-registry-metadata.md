@@ -6,7 +6,7 @@ pnpm 10.34.5 的 `view` / `info` / `show` / `v` 原本转交系统 npm 执行。
 
 ## 实现边界
 
-- `packages/dsh-desktop-market-installer/registry-view.mjs` 是桌面查询行为的权威源码，直接请求 registry 元数据，保留精确版本、dist-tag、semver 范围及插件身份校验。它不安装包、不启动 npm，也不依赖新增的运行时包。
+- `packages/pengbao-desktop-market-installer/registry-view.mjs` 是桌面查询行为的权威源码，直接请求 registry 元数据，保留精确版本、dist-tag、semver 范围及插件身份校验。它不安装包、不启动 npm，也不依赖新增的运行时包。
 - `patches/pnpm+10.34.5.patch` 只提供版本固定的适配接缝：runner 设置 `DSH_DESKTOP_REGISTRY_VIEW` 时，四个元数据命令调用上述模块，并传入 pnpm 自己的配置读取、HTTP、认证和 semver 能力。未设置该变量时保持 pnpm 原行为。
 - runner 使用自身目录的模块路径覆盖该变量，不采用 Profile 或调用者提供的模块路径。暂存 runner 时同步复制查询模块。安装、删除及其他 pnpm 命令保持原路径。
 - 元数据查询不再暂时移除和恢复 generation projection：只读预览不改写 Profile manifest，避免无用的磁盘写入及与安装操作竞争。

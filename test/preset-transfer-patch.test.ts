@@ -5,7 +5,7 @@ import { Config } from '@deepseek-ai/dsh-persona'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it, vi } from 'vitest'
-import { apply as applyPresetTransfer } from 'dsh-desktop-preset-transfer'
+import { apply as applyPresetTransfer } from 'pengbao-desktop-preset-transfer'
 import { patchPath, projectRoot } from './patch-path'
 
 const composition = [
@@ -129,7 +129,7 @@ function presetPackage(
 /** The plugin source these assertions pin, in place of the deleted patch. */
 async function presetTransferSource(): Promise<string> {
   return readFile(
-    path.join(projectRoot, 'packages', 'dsh-desktop-preset-transfer', 'index.js'),
+    path.join(projectRoot, 'packages', 'pengbao-desktop-preset-transfer', 'index.js'),
     'utf8'
   )
 }

@@ -58,7 +58,7 @@ Markdown 原文（供 Agent 读取）：https://dshdesktop.com/workbench/docs/ma
 工作台市场的额外要求：
 
 - v1 只支持**仓库根目录放一个工作台**，暂不支持 monorepo 子目录。
-- `package.json` 是安装契约：完整 SemVer 版本、指回本仓库的 `repository`、`dsh.bundle.patch`、包含 `dsh-desktop-workbenches` 的 `dsh.client.inject`，以及真实存在的 `exports["./client"]`。新包的 `register()` 不声明 `id`；市场以 GitHub 仓库的 `owner/repository` 作为唯一身份。
+- `package.json` 是安装契约：完整 SemVer 版本、指回本仓库的 `repository`、`dsh.bundle.patch`、包含 `pengbao-desktop-workbenches` 的 `dsh.client.inject`，以及真实存在的 `exports["./client"]`。新包的 `register()` 不声明 `id`；市场以 GitHub 仓库的 `owner/repository` 作为唯一身份。
 - 《工作台开发规范》第 4–7 节的界面边界、目录选择、会话归属和模式切换规则必须全部通过；市场验收不另设一套运行规则。
 
 ## 4. 包与安装来源

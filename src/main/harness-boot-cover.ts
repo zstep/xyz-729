@@ -3,7 +3,7 @@ import { isHarnessBootPage } from '../shared/harness-boot'
 export const HARNESS_BOOT_COVER_CSS = `
   html { background: #fbfbfb !important; }
   body, body * { visibility: hidden !important; }
-  #dsh-desktop-boot-cover, #dsh-desktop-boot-cover * { visibility: visible !important; }
+  #pengbao-desktop-boot-cover, #pengbao-desktop-boot-cover * { visibility: visible !important; }
 `
 
 export const isHarnessBootCoverUrl = isHarnessBootPage

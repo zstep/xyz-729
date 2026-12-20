@@ -2,8 +2,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createStateStore, emptyState, MAX_STATE_BYTES } from '../packages/dsh-desktop-workbenches/state.mjs'
-import { apply, authorizedStateMigrations, catalogReadOptions } from '../packages/dsh-desktop-workbenches/index.js'
+import { createStateStore, emptyState, MAX_STATE_BYTES } from '../packages/pengbao-desktop-workbenches/state.mjs'
+import { apply, authorizedStateMigrations, catalogReadOptions } from '../packages/pengbao-desktop-workbenches/index.js'
 
 const roots = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })

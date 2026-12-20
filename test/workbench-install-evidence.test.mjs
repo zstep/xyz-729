@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm, cp, readdir, readFile, realpath } from '
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readInstallEvidence } from '../packages/dsh-desktop-workbenches/install-evidence.mjs'
+import { readInstallEvidence } from '../packages/pengbao-desktop-workbenches/install-evidence.mjs'
 const roots = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 async function fixture(spec = 'file:/development/local') {

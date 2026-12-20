@@ -44,8 +44,8 @@ async function mount(initial: Promise<UpdateStatus>) {
   const module = await import('../src/preload/desktop-update-ui')
   module.mountDesktopUpdateUi()
   await Promise.resolve()
-  const host = required(document.getElementById('dsh-desktop-update-root'))
-  const about = required(document.getElementById('dsh-desktop-about-root'))
+  const host = required(document.getElementById('pengbao-desktop-update-root'))
+  const about = required(document.getElementById('pengbao-desktop-about-root'))
   const shadow = required(roots.get(host))
   const aboutShadow = required(roots.get(about))
   return {
@@ -151,7 +151,7 @@ describe('desktop update presentation at the IPC boundary', () => {
     for (const locale of ['ja', 'en', 'fr'] as const) {
       ipc.handlers.get('desktop:ui-locale')?.({}, locale)
       expect(ui.shadow.querySelector('.description')?.textContent).toBe(updateText(locale, 'actionFailed'))
-      expect(ui.shadow.textContent).not.toContain('dsh-desktop:update-action-failed')
+      expect(ui.shadow.textContent).not.toContain('pengbao-desktop:update-action-failed')
     }
   })
 
@@ -386,7 +386,7 @@ describe('desktop update presentation at the IPC boundary', () => {
 
   it('follows the desktop theme and recopies theme tokens when it changes', async () => {
     const ui = await mount(Promise.resolve(status('idle', { manual: false })))
-    const about = required(document.getElementById('dsh-desktop-about-root'))
+    const about = required(document.getElementById('pengbao-desktop-about-root'))
     const stylesheet = required(ui.shadow.querySelector('style')).textContent ?? ''
     const darkRules = stylesheet.slice(stylesheet.indexOf(':host([data-dsh-theme="dark"])'))
     expect(ui.host.dataset.dshTheme).toBe('light')

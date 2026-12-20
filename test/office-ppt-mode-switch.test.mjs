@@ -8,7 +8,7 @@ import { afterEach, expect, it } from 'vitest'
 import { desktopUi } from './helpers/template-library-controls.mjs'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
-const officeSource = await readFile(resolve('packages/dsh-desktop-office/client.js'), 'utf8')
+const officeSource = await readFile(resolve('packages/pengbao-desktop-office/client.js'), 'utf8')
 const manager = await readFile(resolve('packages/ppt-runtime/client/personal-template-manager.js'), 'utf8')
 const pptSource = (await readFile(resolve('packages/ppt-runtime/adapter/lib/client.js'), 'utf8')).replace('/* PERSONAL_TEMPLATE_MANAGER */', manager)
 let root, container, disposers = []
@@ -52,7 +52,7 @@ async function fixture(bound = true) {
     window.__ModuleLoader__ = { load({ factory }) { plugin = factory(name => {
       if (name === 'react') return React
       if (name === 'react/jsx-runtime') return jsx
-      if (name === 'dsh-desktop-client-ui') return desktopUi
+      if (name === 'pengbao-desktop-client-ui') return desktopUi
       return {}
     }) } }
     new Function(source)(); plugin.apply(ctx)

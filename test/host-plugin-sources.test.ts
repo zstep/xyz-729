@@ -19,7 +19,7 @@ describe('Desktop host plugin sources', () => {
     directories.push(root)
     const app = join(root, 'app')
     const home = join(root, 'home')
-    const patchPath = join(app, 'build', 'dsh-desktop.patch.yml')
+    const patchPath = join(app, 'build', 'pengbao-desktop.patch.yml')
     await mkdir(join(app, 'build'), { recursive: true })
     await mkdir(home)
     await writeFile(join(app, 'package.json'), '{"name":"test-desktop"}\n')
@@ -93,7 +93,7 @@ describe('Desktop host plugin sources', () => {
     directories.push(root)
     const app = join(root, 'app')
     const home = join(root, 'home')
-    const patchPath = join(app, 'build', 'dsh-desktop.patch.yml')
+    const patchPath = join(app, 'build', 'pengbao-desktop.patch.yml')
     await mkdir(join(app, 'build'), { recursive: true })
     await writeFile(join(app, 'package.json'), '{"name":"test-desktop"}\n')
     const other = join(app, 'node_modules', 'host-other')
@@ -128,11 +128,11 @@ describe('Desktop host plugin sources', () => {
     directories.push(root)
     const patchPath = join(root, 'profiles', 'desktop', 'cordis.patch.yml')
     await mkdir(join(root, 'profiles', 'desktop'), { recursive: true })
-    const stale = 'file:///Applications/Old%20Pengbao.app/Contents/Resources/app.asar/node_modules/dsh-desktop-imagegen/index.js'
+    const stale = 'file:///Applications/Old%20Pengbao.app/Contents/Resources/app.asar/node_modules/pengbao-desktop-imagegen/index.js'
     await writeFile(patchPath, `- id: imagegen\n  name: ${stale}\n  config:\n    desktopImageModelId: \"\"\n- id: other\n  name: keep-me\n`)
     await repairDesktopImagegenSource(root, 'desktop', join(process.cwd(), 'package.json'))
     const output = await readFile(patchPath, 'utf8')
-    const current = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('dsh-desktop-imagegen')).href
+    const current = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('pengbao-desktop-imagegen')).href
     expect(output).toContain(current)
     expect(output).not.toContain(stale)
     expect(output).toContain('name: keep-me')
@@ -144,7 +144,7 @@ describe('Desktop host plugin sources', () => {
     const patchPath = join(root, 'profiles', 'desktop', 'cordis.patch.yml')
     await mkdir(join(root, 'profiles', 'desktop'), { recursive: true })
     await writeFile(patchPath, '# Your patch layer for this dsh profile:\n# a top-level YAML array of patch entries.\n[]\n')
-    const current = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('dsh-desktop-imagegen')).href
+    const current = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('pengbao-desktop-imagegen')).href
     await repairDesktopImagegenSource(root, 'desktop', join(process.cwd(), 'package.json'))
     const output = await readFile(patchPath, 'utf8')
     expect(output).toContain('# Your patch layer for this dsh profile:')
@@ -159,7 +159,7 @@ describe('Desktop host plugin sources', () => {
     const patchPath = join(root, 'profiles', 'desktop', 'cordis.patch.yml')
     await mkdir(join(root, 'profiles', 'desktop'), { recursive: true })
     await writeFile(patchPath, '- id: other\n  name: keep-me\n')
-    const current = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('dsh-desktop-imagegen')).href
+    const current = pathToFileURL(createRequire(join(process.cwd(), 'package.json')).resolve('pengbao-desktop-imagegen')).href
     await repairDesktopImagegenSource(root, 'desktop', join(process.cwd(), 'package.json'))
     const output = await readFile(patchPath, 'utf8')
     expect(output).toContain('name: keep-me')
@@ -173,7 +173,7 @@ describe('Desktop host plugin sources', () => {
     const patchPath = join(root, 'profiles', 'desktop', 'cordis.patch.yml')
     await mkdir(join(root, 'profiles', 'desktop'), { recursive: true })
     await writeFile(patchPath, '- id: other\n  name: keep-me\n')
-    await setHostPluginEnabled(root, 'dsh-desktop-imagegen', false)
+    await setHostPluginEnabled(root, 'pengbao-desktop-imagegen', false)
     const before = await readFile(patchPath, 'utf8')
     await repairDesktopImagegenSource(root, 'desktop', join(process.cwd(), 'package.json'))
     expect(await readFile(patchPath, 'utf8')).toBe(before)

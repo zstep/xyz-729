@@ -30,7 +30,7 @@ describe('desktop image transport', () => {
       expect(fileMediaUrl(base, file)).toBe(new URL(`api/file?path=${encodeURIComponent(file)}`, base).href)
     })
 
-  it.each(['dsh-desktop://harness.evil/', 'dsh-desktop://user@harness/', 'dsh-desktop://harness:123/', 'file:///tmp/', 'javascript:alert(1)'])(
+  it.each(['pengbao-desktop://harness.evil/', 'pengbao-desktop://user@harness/', 'pengbao-desktop://harness:123/', 'file:///tmp/', 'javascript:alert(1)'])(
     'rejects unsupported file transports %s', async base => {
       expect((await mediaHelpers()).fileMediaUrl(base, '/workspace/image.png')).toBeUndefined()
     })

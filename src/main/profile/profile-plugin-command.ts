@@ -6,7 +6,7 @@ import {
   HIDE_CONSOLE_BOOTSTRAP_ENV,
   hideConsoleCmdAssignment,
   hideConsoleImportArguments
-} from 'dsh-desktop-market-installer/windows-hide-console'
+} from 'pengbao-desktop-market-installer/windows-hide-console'
 
 /** Windows stores PATH under whichever casing the registry used. */
 export function resolveEnvironmentPath(

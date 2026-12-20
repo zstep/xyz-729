@@ -583,7 +583,7 @@ index 54f01f1..9de4bb0 100644
 +															children: [
 +                managedSelected ? (0, react_jsx_runtime.jsxs)("div", { children: [
 +                  (0, react_jsx_runtime.jsx)("p", { role: "status", "data-managed-parameter-status": "", children: parameterReason }),
-+                  (0, react_jsx_runtime.jsx)("button", { type: "button", "data-testid": "imagegen-model-service-shortcut", onClick: () => window.dispatchEvent(new Event("dsh-desktop-model-service:open")), children: parameterCopy.manage })
++                  (0, react_jsx_runtime.jsx)("button", { type: "button", "data-testid": "imagegen-model-service-shortcut", onClick: () => window.dispatchEvent(new Event("pengbao-desktop-model-service:open")), children: parameterCopy.manage })
 +                ] }) : null,/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
  																className: panel_module_css_default.paramLabel,
  																children: tt("params.size")
@@ -716,7 +716,7 @@ index 54f01f1..9de4bb0 100644
 +			return (0, react_jsx_runtime.jsxs)("div", {
 +				className: settings_card_module_css_default.field,
 +				"data-dsh-imagegen-host-service": props.kind,
-+				children: [(0, react_jsx_runtime.jsx)("button", { type: "button", "data-testid": "imagegen-model-service-shortcut", onClick: () => window.dispatchEvent(new Event("dsh-desktop-model-service:open")), children: copy.manage }),
++				children: [(0, react_jsx_runtime.jsx)("button", { type: "button", "data-testid": "imagegen-model-service-shortcut", onClick: () => window.dispatchEvent(new Event("pengbao-desktop-model-service:open")), children: copy.manage }),
 +					(0, react_jsx_runtime.jsxs)("label", { children: [
 +						(0, react_jsx_runtime.jsx)("span", { className: settings_card_module_css_default.label, children: label }),
 +						(0, react_jsx_runtime.jsx)("select", {

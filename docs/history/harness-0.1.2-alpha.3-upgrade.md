@@ -178,13 +178,13 @@ cosmokit `1.8.2→1.8.3`、schemastery `3.18.1→3.18.2`。
 
 ## 其他需要注意的
 
-- `packages/dsh-desktop-{client-ui,preset-transfer,market-installer}` 三个桌面插件包的
+- `packages/pengbao-desktop-{client-ui,preset-transfer,market-installer}` 三个桌面插件包的
   `@deepseek-ai/dsh*` peer 依赖现均为 `^0.1.2-alpha.3`（`market-installer` 在依赖切换提交
   `ade05bc` 中一并更新，另两个随版本字样清理提交 `454d0a9` 更新）——预发布版的 caret 只在
   同一 `major.minor.patch` 内匹配，所以每次上游发版这些 token 都要跟着对齐。注意从 alpha.1
   上调到 alpha.3 是抬高下限（收紧），并非放宽；`^0.1.2-alpha.1` 本就能匹配 `0.1.2-alpha.3`，
   这里只是版本字样对齐，不是功能性放宽。
-- `packages/dsh-desktop-preset-transfer/index.js` 的 `PRESET_SOURCE_DSH_VERSION`
+- `packages/pengbao-desktop-preset-transfer/index.js` 的 `PRESET_SOURCE_DSH_VERSION`
   → `0.1.2-alpha.3`（连带 `test/preset-transfer-patch.test.ts` / `test/profile-compatibility.test.ts`
   的 fixture 与断言）。
 - lockfile 重生成后体积增长（+1605 行）——npmmirror 镜像给第三方传递依赖回填了
@@ -198,7 +198,7 @@ cosmokit `1.8.2→1.8.3`、schemastery `3.18.1→3.18.2`。
 - `src/main/**` 与 `scripts/**` 里的 "Since 0.1.2-alpha.1" 注释是**机制引入版本**的准确
   记述（令牌认证、Gateway stream carrier 确实是 alpha.1 引入），按规则保留不改。
 - `install-brand-assets.mjs` 在 alpha.3 前端资源上验证通过，无需改动
-  （icon link → `/dsh-desktop-logo.png`，manifest `purpose:"any"` 保留）。
+  （icon link → `/pengbao-desktop-logo.png`，manifest `purpose:"any"` 保留）。
 
 ## 剩余工作
 

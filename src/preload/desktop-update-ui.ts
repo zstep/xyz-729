@@ -20,7 +20,7 @@ import {
 import brandMark from '../../build/brand-mark.svg?raw'
 import { watchWorkbenchNoticePriority } from './workbench-notice-priority'
 const t = (key: Parameters<typeof updateText>[1], values: Readonly<Record<string, string | number>> = {}) => updateText(locale, key, { app: preloadProductName(process.argv), ...values })
-const ROOT_ID = 'dsh-desktop-update-root'
+const ROOT_ID = 'pengbao-desktop-update-root'
 let locale: UpdateLocale = 'en'
 let detailOpen = false
 let previousFocus: HTMLElement | null = null
@@ -38,7 +38,7 @@ let versionPickerError = false
 let versionPickerList: AvailableRelease[] | null = null
 let installingVersion: string | null = null
 
-const ABOUT_ROOT_ID = 'dsh-desktop-about-root'
+const ABOUT_ROOT_ID = 'pengbao-desktop-about-root'
 interface AboutInfo {
   desktopVersion: string
   harnessVersion?: string

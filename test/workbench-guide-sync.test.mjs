@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply } from '../packages/dsh-desktop-workbenches/index.js'
+import { apply } from '../packages/pengbao-desktop-workbenches/index.js'
 import { renderDocumentPage } from '../scripts/verify/workbench-doc-page.mjs'
 import { renderBundledGuide, SITE_DOCUMENTS, ACCEPTANCE_SOURCE, ACCEPTANCE_TARGET, ACCEPTANCE_EN_SOURCE, ACCEPTANCE_EN_TARGET, GUIDE_SOURCE, GUIDE_TARGET, GUIDE_EN_SOURCE, GUIDE_EN_TARGET, QUICKSTART_SOURCE, QUICKSTART_EN_SOURCE, QUICKSTART_TARGET, QUICKSTART_EN_TARGET, renderAcceptanceFromSource, renderGuideFromSource, renderQuickstartFromSource, renderEnglishGuideFromSource, renderEnglishAcceptanceFromSource, renderEnglishQuickstartFromSource } from '../scripts/verify/build-workbench-guide.mjs'
 
@@ -27,7 +27,7 @@ describe('bundled workbench development guide', () => {
       expect(bundled).toContain('/api/desktop-workbenches/market-acceptance')
       expect(bundled).not.toContain('dshdesktop.com')
     }
-    const client = read('packages/dsh-desktop-workbenches/client.js')
+    const client = read('packages/pengbao-desktop-workbenches/client.js')
     for (const phrase of ['/api/desktop-workbenches/development-guide', '/api/desktop-workbenches/market-acceptance', '随此版本打包的快照', 'snapshot packaged with this version']) expect(client).toContain(phrase)
     expect(client).not.toContain('dshdesktop.com')
   })
@@ -221,7 +221,7 @@ describe('bundled workbench development guide', () => {
       const response = await route.fetch(new Request('http://localhost/api/desktop-workbenches/assets/market-header.png'))
       expect(response.status).toBe(200)
       expect(response.headers.get('content-type')).toBe('image/png')
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(readFileSync(join(import.meta.dirname, '../packages/dsh-desktop-workbenches/assets/market-header.png')))
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(readFileSync(join(import.meta.dirname, '../packages/pengbao-desktop-workbenches/assets/market-header.png')))
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
@@ -248,7 +248,7 @@ describe('bundled workbench development guide', () => {
       expect(SITE_DOCUMENTS[en].alternatePageUrl).toBe(SITE_DOCUMENTS[zh].pageUrl)
       expect(SITE_DOCUMENTS[en].language).toBe('en')
     }
-    const client = read('packages/dsh-desktop-workbenches/client.js')
+    const client = read('packages/pengbao-desktop-workbenches/client.js')
     for (const route of ['/api/desktop-workbenches/development-guide', '/api/desktop-workbenches/market-acceptance', '/api/desktop-workbenches/development-guide-en', '/api/desktop-workbenches/market-acceptance-en']) {
       expect(client).toContain(`'${route}'`)
     }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
-import { DEFAULT_IMAGE_PLUGIN as name, LEGACY_IMAGE_PLUGIN as legacy, prepareDefaultPluginIntent, provisionDefaultPlugins, readDefaultPluginIntent, retireLegacyImagePlugin } from '../packages/dsh-desktop-market-installer/default-plugins.mjs'
+import { DEFAULT_IMAGE_PLUGIN as name, LEGACY_IMAGE_PLUGIN as legacy, prepareDefaultPluginIntent, provisionDefaultPlugins, readDefaultPluginIntent, retireLegacyImagePlugin } from '../packages/pengbao-desktop-market-installer/default-plugins.mjs'
 
 const homes = []
 afterEach(async () => { await Promise.all(homes.splice(0).map(home => rm(home, { recursive: true, force: true }))) })
@@ -113,7 +113,7 @@ describe('once-only default market plugin intent', () => {
     const f = await fixture()
     f.manifest.dependencies = { [legacy]: 'file:old-wrapper', other: '1.0.0' }
     f.manifest.dsh.profile.bundles = [legacy, 'other']
-    await writeFile(join(f.directory, 'cordis.patch.yml'), '- insert:\n    - id: imagegen\n      name: dsh-desktop-imagegen\n      config:\n        channels: [keep]\n    - id: other\n      name: other\n')
+    await writeFile(join(f.directory, 'cordis.patch.yml'), '- insert:\n    - id: imagegen\n      name: pengbao-desktop-imagegen\n      config:\n        channels: [keep]\n    - id: other\n      name: other\n')
     await mkdir(join(f.home, 'dsh-imagegen'))
     await writeFile(join(f.home, 'dsh-imagegen', 'history.json'), 'preserve')
     expect((await prepareDefaultPluginIntent(f.home, f.manifest)).imagegen).toEqual({ status: 'pending', reason: 'legacy-wrapper' })

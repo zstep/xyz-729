@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
-const code = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const code = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 function setup(language, payload) {
   let client
   let service

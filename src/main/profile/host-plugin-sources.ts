@@ -67,7 +67,7 @@ export function withoutDisabledHostInsertions(source: string, disabled: readonly
   return changed ? String(document) : source
 }
 
-const DESKTOP_IMAGEGEN_SOURCE = /file:\/\/[^"'\s]*node_modules\/dsh-desktop-imagegen\/index\.js/g
+const DESKTOP_IMAGEGEN_SOURCE = /file:\/\/[^"'\s]*node_modules\/[^"'\s/]*imagegen\/index\.js/g
 
 /**
 * The built-in image panel row records its install URL when the assistant
@@ -84,14 +84,14 @@ export async function repairDesktopImagegenSource(dshHome: string, profile: stri
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
     throw error
   }
-  const current = pathToFileURL(createRequire(hostModuleAnchor).resolve('dsh-desktop-imagegen')).href
-  let next = source.includes('dsh-desktop-imagegen/index.js') ? source.replace(DESKTOP_IMAGEGEN_SOURCE, current) : ''
+  const current = pathToFileURL(createRequire(hostModuleAnchor).resolve('pengbao-desktop-imagegen')).href
+  let next = source.includes('imagegen/index.js') ? source.replace(DESKTOP_IMAGEGEN_SOURCE, current) : ''
   if (next === '') {
     // Removing that row (or writing a Profile from an older template) silently
     // drops the model-foundation settings page. Restore it unless the user
     // explicitly disabled the built-in image plugin.
     const disabled = await readEffectiveDisabledHostPlugins(dshHome)
-    if (disabled.includes('dsh-desktop-imagegen')) return
+    if (disabled.includes('pengbao-desktop-imagegen')) return
     if (source.trim() === '') {
       next = `- id: imagegen\n  name: ${current}\n`
     } else {

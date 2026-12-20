@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PluginManager } from '@deepseek-ai/dsh-plugin-manager'
-import { createGenerationPackageBackend } from '../packages/dsh-desktop-market-installer/generations/package-backend.mjs'
-import { readDisabledPlugins } from '../packages/dsh-desktop-market-installer/plugin-state.mjs'
+import { createGenerationPackageBackend } from '../packages/pengbao-desktop-market-installer/generations/package-backend.mjs'
+import { readDisabledPlugins } from '../packages/pengbao-desktop-market-installer/plugin-state.mjs'
 
 const roots = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })

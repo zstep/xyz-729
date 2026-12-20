@@ -7,7 +7,7 @@ describe('Desktop plugin market settings', () => {
   it.each([false, true])('omits the built-in image card and preserves the market entry with market composed: %s', async marketComposed => {
     const registrations = []
     let client
-    const source = readFileSync(new URL('../packages/dsh-desktop-market-installer/client.js', import.meta.url), 'utf8')
+    const source = readFileSync(new URL('../packages/pengbao-desktop-market-installer/client.js', import.meta.url), 'utf8')
     runInNewContext(source, {
       window: { __ModuleLoader__: { load(entry) { client = entry.factory(createRequire(import.meta.url)) } } },
       __DSH_BOOT__: { entries: marketComposed ? [{ id: 'dshmarket' }] : [] },

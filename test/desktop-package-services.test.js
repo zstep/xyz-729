@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply } from '../packages/dsh-desktop-package-services/index.js'
+import { apply } from '../packages/pengbao-desktop-package-services/index.js'
 
 const homes = []
 const disposers = []

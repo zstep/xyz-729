@@ -18,7 +18,7 @@
 
 根 `package.json` 里 223 个 `@deepseek-ai/dsh*` 从 `0.2.2-rc.4` 改为 `0.2.2-rc.5`，仍然是精确版本。`@deepseek-ai/cordis` 仍是 `4.1.0` 且只有一份。`@deepseek-ai/libreoffice-kit` 仍由 overrides 固定在 `0.2.3`。
 
-精确 peer `"0.2.2-rc.1 || 0.2.2-rc.4"` 追加了 `|| 0.2.2-rc.5`：`dsh-desktop-office` 6 处，`dsh-desktop-workbenches` 2 处。其余宿主包的 `^0.2.2-rc.4` 已经接受 rc.5，没有改。
+精确 peer `"0.2.2-rc.1 || 0.2.2-rc.4"` 追加了 `|| 0.2.2-rc.5`：`pengbao-desktop-office` 6 处，`pengbao-desktop-workbenches` 2 处。其余宿主包的 `^0.2.2-rc.4` 已经接受 rc.5，没有改。
 
 `npm install --ignore-scripts` 刷新锁文件后，包集合没有增减。338 个 `@deepseek-ai/dsh*` 条目都是 `0.2.2-rc.5`。直接依赖里的非 DSH 包锁定版本没有变。npm 顺带把传递依赖 `jose` 从 `6.2.17` 浮到 `6.2.18`，已改回 `6.2.17`。
 
@@ -44,4 +44,4 @@
 - `npm run build` 通过。electron-vite 仍提示 `renderer config is missing`。产物是 `out/main/index.js`、`out/main/host.js`、`out/preload/app.cjs`。Office 运行时是 darwin/arm64、Python 3.12.14，模板资源 `63454a91cb43`。
 - `node scripts/check-upstream-baseline.mjs` 通过。`node scripts/upstream-diff.mjs --from 3f321d32 --to 9c2670d3` 报告没有模块改动，也没有未登记的新文件。本地 bare 仓库曾缺对象，先执行了 `git fetch --refetch`。
 
-安装包里的搜索设置文案包含「自动选择」和「DeepSeek 服务端搜索」。没有打开临时 Profile，也没有看真实搜索日志，所以下面几项还没验收：DeepSeek API key 会话、账号登录且没有 API key 的会话、非 DeepSeek 模型、自定义 `baseURL` 的恢复路径、已保存搜索选择的旧 Profile、Safe Mode 启动，以及客户端 bootstrap 到 UI 挂载。企业插件不在本仓库，企业网关只能在含 `dsh-desktop-enterprise` 的构建上验。Windows 安装包、签名和公证也还没做。
+安装包里的搜索设置文案包含「自动选择」和「DeepSeek 服务端搜索」。没有打开临时 Profile，也没有看真实搜索日志，所以下面几项还没验收：DeepSeek API key 会话、账号登录且没有 API key 的会话、非 DeepSeek 模型、自定义 `baseURL` 的恢复路径、已保存搜索选择的旧 Profile、Safe Mode 启动，以及客户端 bootstrap 到 UI 挂载。企业插件不在本仓库，企业网关只能在含 `pengbao-desktop-enterprise` 的构建上验。Windows 安装包、签名和公证也还没做。

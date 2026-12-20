@@ -53,16 +53,16 @@ const ready = () => ({ type: 'ready', url: process.env.FIXTURE_MODE === 'secret-
       ? 'http://127.0.0.1:9/?token=' + message.secret : 'http://127.0.0.1:9/', injections: ['boot'] })
     if (process.env.DSH_DESKTOP_PRIVATE_MODEL_HANDOFF === '1') {
       const mode = process.env.FIXTURE_MODE
-      process.send?.({ kind: 'dsh-desktop:private-model-ready' })
+      process.send?.({ kind: 'pengbao-desktop:private-model-ready' })
       if (mode !== 'private-rejected') process.send?.(ready())
       process.on('message', packet => {
-        if (packet?.kind !== 'dsh-desktop:private-model-delivery') return
+        if (packet?.kind !== 'pengbao-desktop:private-model-delivery') return
         const accepted = packet.capabilityToken === 'fixture-private-token' && packet.gatewayUrl === 'http://127.0.0.1:8'
         if (!accepted || mode === 'private-rejected') {
-          process.send?.({ kind: 'dsh-desktop:private-model-rejected' })
+          process.send?.({ kind: 'pengbao-desktop:private-model-rejected' })
           process.send?.({ type: 'fatal', message: 'fixture registration failed', diagnostic: 'fixture registration detail' })
         } else {
-          setTimeout(() => { process.send?.({ kind: 'dsh-desktop:private-model-received' }) }, 150)
+          setTimeout(() => { process.send?.({ kind: 'pengbao-desktop:private-model-received' }) }, 150)
         }
       })
       return

@@ -4,7 +4,7 @@ import { WINDOWS_CAPTION_NO_DRAG_SELECTOR } from '../src/preload/windows-titleba
 
 function page(): { body: HTMLElement; matches: (element: Element) => boolean } {
   const doc = document.implementation.createHTMLDocument()
-  doc.body.classList.add('dsh-desktop-windows-titlebar-layout')
+  doc.body.classList.add('pengbao-desktop-windows-titlebar-layout')
   return {
     body: doc.body,
     matches: (element) => element.matches(WINDOWS_CAPTION_NO_DRAG_SELECTOR)

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { PENGBAO_PRODUCT } from './config'
-import { parseImageParameters, validateImageParameters, IMAGE_BATCH_BYTES, type ImageParameterContract } from 'dsh-desktop-model-service/image-contract'
+import { parseImageParameters, validateImageParameters, IMAGE_BATCH_BYTES, type ImageParameterContract } from 'pengbao-desktop-model-service/image-contract'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_JSON_BYTES = 1024 * 1024

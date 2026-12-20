@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CatalogError, createPluginCatalogReader, validatePluginCatalog } from '../packages/dsh-desktop-team-plugins/catalog.mjs'
-import { createTeamPluginMarket } from '../packages/dsh-desktop-team-plugins/index.js'
+import { CatalogError, createPluginCatalogReader, validatePluginCatalog } from '../packages/pengbao-desktop-team-plugins/catalog.mjs'
+import { createTeamPluginMarket } from '../packages/pengbao-desktop-team-plugins/index.js'
 
 const roots = []
 afterEach(async () => Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))))

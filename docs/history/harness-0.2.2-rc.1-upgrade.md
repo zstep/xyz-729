@@ -56,7 +56,7 @@
 - `npm run typecheck` 通过。会话头测试补上了 rc.1 解析后的 `maxRequestImages` 和 `imageOffloadCountQuantum`。
 - `npm run build` 通过。产物是 `out/main/index.js` 和 `out/preload/index.cjs`。electron-vite 仍提示 `renderer config is missing`，渲染进程继续用 Harness 前端，这次构建没有生成渲染端 bundle。
 - `npm test` 通过：292 个文件、2952 个用例通过，1 个文件和 6 个用例跳过。第一次全量跑有 12 个失败，已按 rc.1 的实际接口改测试或补丁后重跑通过。其中 Safe Mode 用例曾和桌面默认端口 `43129` 冲突，现改为临时端口。
-- 真实子进程：`test/host-disabled-plugins.test.ts` 在临时 `DSH_HOME` 把普通 `web` profile 启动到 `ready`，并完成带启动令牌的页面请求。`test/safe-mode-runtime.test.ts` 在另一个临时 `DSH_HOME` 把 `desktop-safe-mode` 启动到 `ready`，未创建 `profiles/node_modules`，认证后的 desktop boot 返回 200。这两处就是应用放在 `<userData>/harness` 的那个目录，没有改本机 `dsh-desktop` 或 `dsh-desktop-dev`。
+- 真实子进程：`test/host-disabled-plugins.test.ts` 在临时 `DSH_HOME` 把普通 `web` profile 启动到 `ready`，并完成带启动令牌的页面请求。`test/safe-mode-runtime.test.ts` 在另一个临时 `DSH_HOME` 把 `desktop-safe-mode` 启动到 `ready`，未创建 `profiles/node_modules`，认证后的 desktop boot 返回 200。这两处就是应用放在 `<userData>/harness` 的那个目录，没有改本机 `pengbao-desktop` 或 `pengbao-desktop-dev`。
 
 随全量测试改过的契约：
 

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { stringify } from 'yaml'
 import { readProfilePatches, composeEntries } from '@deepseek-ai/dsh-app-boot'
 
-const source = pathToFileURL(createRequire(import.meta.url).resolve('dsh-desktop-imagegen')).href
+const source = pathToFileURL(createRequire(import.meta.url).resolve('pengbao-desktop-imagegen')).href
 
 test('trusted image studio default insertion permits profile settings without relaxing overlay overrides', async () => {
   const home = await mkdtemp(join(tmpdir(), 'imagegen-composition-'))
@@ -36,7 +36,7 @@ test('trusted image studio default insertion permits profile settings without re
     expect(rows.find(row => row.id === 'other').config).toBeUndefined()
     await writeOverlay([insertion, { id: 'imagegen', config: { desktopImageMode: 'off' } }])
     expect(composeEntries([readProfilePatches('dsh', context, initial)]).find(row => row.id === 'imagegen').config).toEqual({ desktopImageMode: 'off' })
-    for (const name of ['dsh-desktop-imagegen', 'file:///tmp/untrusted-imagegen.js']) {
+    for (const name of ['pengbao-desktop-imagegen', 'file:///tmp/untrusted-imagegen.js']) {
       await writeOverlay([{ insert: [{ id: 'imagegen', name }] }])
       expect(composeEntries([readProfilePatches('dsh', context, initial)]).find(row => row.id === 'imagegen').config).toBeUndefined()
     }

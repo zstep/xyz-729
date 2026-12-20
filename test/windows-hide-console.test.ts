@@ -3,14 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { installPnpmArguments } from 'dsh-desktop-market-installer/generations/installer'
-import { pnpmLaunchArguments } from '../packages/dsh-desktop-market-installer/pnpm-runner.mjs'
+import { installPnpmArguments } from 'pengbao-desktop-market-installer/generations/installer'
+import { pnpmLaunchArguments } from '../packages/pengbao-desktop-market-installer/pnpm-runner.mjs'
 import {
   HIDE_CONSOLE_BOOTSTRAP_ENV,
   hideConsoleBootstrapPath,
   hideConsoleCmdAssignment,
   hideConsoleImportArguments
-} from 'dsh-desktop-market-installer/windows-hide-console'
+} from 'pengbao-desktop-market-installer/windows-hide-console'
 
 const bootstrap = 'C:\\Program Files (x86)\\DSH Desktop\\resources\\windows-hide-console-import.mjs'
 

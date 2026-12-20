@@ -48,7 +48,7 @@ describe('safe mode page actions', () => {
   it('frames the existing page on the desktop scheme', () => {
     const model = buildSafeModeViewModel({ locale: 'zh', plugins: ['example-plugin'] })
     const url = new URL(safeModePageUrl(model, '3', 'dark'))
-    expect(url.href.startsWith('dsh-desktop://desktop/safe-mode.html')).toBe(true)
+    expect(url.href.startsWith('pengbao-desktop://desktop/safe-mode.html')).toBe(true)
     expect(url.searchParams.get('seq')).toBe('3')
     expect(url.searchParams.get('theme')).toBe('dark')
     expect(url.searchParams.get('state')).toContain('example-plugin')

@@ -49,7 +49,7 @@
 
 - [ ] **Step 2: Run the focused tests to verify they fail**
 
-  Run from `/Users/zstep/Documents/Codes/Pengtai/dsh-desktop`:
+  Run from `/Users/zstep/Documents/Codes/Pengtai/pengbao-desktop`:
   `pnpm exec vitest run test/startup-config-recovery.test.ts --reporter=dot`
 
   Expected: the new root/Profile auto-reset tests fail because the current recovery flow opens the manual dialog and `repairStartupConfig` has no `yaml-format` repair.

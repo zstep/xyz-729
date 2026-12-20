@@ -27,7 +27,7 @@ async function verifyRegistryMetadata(appRoot, executable) {
     await fsp.writeFile(path.join(temporary, 'package.json'), '{"private":true}')
     const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/iu.test(key) && !/^path$/iu.test(key)))
     const { stdout } = await promisify(execFile)(executable, [
-      path.join(appRoot, 'node_modules/dsh-desktop-market-installer/pnpm-runner.mjs'),
+      path.join(appRoot, 'node_modules/pengbao-desktop-market-installer/pnpm-runner.mjs'),
       path.join(appRoot, 'node_modules/pnpm/bin/pnpm.cjs'),
       'view', 'dsh-registry-fixture', 'name', 'version', 'dsh', '--json',
       `--registry=http://127.0.0.1:${server.address().port}/`
@@ -126,7 +126,7 @@ async function verifyHarness(appRoot, resources, executable) {
     stdio: ['ignore', 'pipe', 'pipe', 'ipc']
   })
   const secret = randomBytes(32).toString('base64url')
-  const cookie = `dsh-desktop-session=${secret}`
+  const cookie = `pengbao-desktop-session=${secret}`
   let delivered = false
   let output = ''
   let failure

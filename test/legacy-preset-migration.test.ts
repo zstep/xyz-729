@@ -113,7 +113,7 @@ describe('disableMigratedLegacyPreset', () => {
   }
 
   it('disables only the named migrated preset row and stays idempotent', async () => {
-    const home = await patchHome(`# dsh-desktop legacy presets begin
+    const home = await patchHome(`# pengbao-desktop legacy presets begin
 - insert:
     - id: preset-aitoearn
       name: '@deepseek-ai/dsh-agent-preset'
@@ -128,7 +128,7 @@ describe('disableMigratedLegacyPreset', () => {
         id: other
         plugins:
           - other-plugin
-# dsh-desktop legacy presets end
+# pengbao-desktop legacy presets end
 `)
     const changedFirst = await disableMigratedLegacyPreset(home, 'aitoearn', () => {})
     expect(changedFirst).toBe(true)
@@ -143,13 +143,13 @@ describe('disableMigratedLegacyPreset', () => {
   })
 
   it('disables a built-in-style preset row at its own field indent', async () => {
-    const home = await patchHome(`# dsh-desktop legacy presets begin
+    const home = await patchHome(`# pengbao-desktop legacy presets begin
 - id: preset-standard
   config:
     id: standard
     plugins:
       - standard-plugin
-# dsh-desktop legacy presets end
+# pengbao-desktop legacy presets end
 `)
     expect(await disableMigratedLegacyPreset(home, 'standard', () => {})).toBe(true)
     const text = await readFile(join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8')
@@ -160,11 +160,11 @@ describe('disableMigratedLegacyPreset', () => {
     const home = await patchHome(`- id: preset-aitoearn
   config:
     id: aitoearn
-# dsh-desktop legacy presets begin
+# pengbao-desktop legacy presets begin
 - insert:
     - id: preset-real
       name: '@deepseek-ai/dsh-agent-preset'
-# dsh-desktop legacy presets end
+# pengbao-desktop legacy presets end
 `)
     expect(await disableMigratedLegacyPreset(home, 'aitoearn', () => {})).toBe(false)
   })

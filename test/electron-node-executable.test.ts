@@ -11,7 +11,7 @@ describe('electronNodeExecutable', () => {
 
   it('uses the main executable elsewhere', () => {
     expect(electronNodeExecutable('C:\\DSH Desktop\\DSH Desktop.exe', 'win32')).toBe('C:\\DSH Desktop\\DSH Desktop.exe')
-    expect(electronNodeExecutable('/opt/dsh/dsh-desktop', 'linux')).toBe('/opt/dsh/dsh-desktop')
+    expect(electronNodeExecutable('/opt/dsh/pengbao-desktop', 'linux')).toBe('/opt/dsh/pengbao-desktop')
   })
 
   it('resolves an existing binary for the Electron build in use', () => {

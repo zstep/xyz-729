@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply } from '../packages/dsh-desktop-workbenches/index.js'
-import { pullNumberFrom, readSubmissionStatus } from '../packages/dsh-desktop-workbenches/submission-status.mjs'
+import { apply } from '../packages/pengbao-desktop-workbenches/index.js'
+import { pullNumberFrom, readSubmissionStatus } from '../packages/pengbao-desktop-workbenches/submission-status.mjs'
 
 afterEach(() => { vi.unstubAllGlobals() })
 

@@ -52,7 +52,7 @@
     }
   },
   "dependencies": {
-    "dsh-desktop-model-service": "0.1.0",
+    "pengbao-desktop-model-service": "0.1.0",
     "@deepseek-ai/schemastery": "3.20.0",
     "sharp": "^0.35.4"
   },

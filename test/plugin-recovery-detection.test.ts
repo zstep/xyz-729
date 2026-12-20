@@ -222,7 +222,7 @@ describe('plugin recovery detection', () => {
       dshHome: testDir,
       initialLogs: [
         '[stderr] [harness-node] DSH entry failed: Error: webserver: duplicate prefix route "/checkpoint-diff"',
-        '[stderr]     at Fiber.<anonymous> (file:///C:/Users/Administrator/AppData/Roaming/dsh-desktop/harness/profiles/web/node_modules/dsh-checkpoint-diff/index.mjs:191:29)'
+        '[stderr]     at Fiber.<anonymous> (file:///C:/Users/Administrator/AppData/Roaming/pengbao-desktop/harness/profiles/web/node_modules/dsh-checkpoint-diff/index.mjs:191:29)'
       ]
     })
 

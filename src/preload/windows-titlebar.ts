@@ -2,8 +2,8 @@ import type { IpcRenderer } from 'electron'
 import { WINDOWS_TITLEBAR_HEIGHT } from '../shared/desktop-menu'
 import { mountWindowsMenuBar } from './windows-menu-bar'
 
-const LAYOUT_STYLE_ID = 'dsh-desktop-windows-titlebar-layout-style'
-const DRAG_REGION_ID = 'dsh-desktop-windows-drag-region'
+const LAYOUT_STYLE_ID = 'pengbao-desktop-windows-titlebar-layout-style'
+const DRAG_REGION_ID = 'pengbao-desktop-windows-drag-region'
 const MODAL_OPEN_ATTRIBUTE = 'data-dsh-modal-open'
 
 /** Controls inside a real drag row, plus an explicit opt-out. A page-wide rule
@@ -11,8 +11,8 @@ const MODAL_OPEN_ATTRIBUTE = 'data-dsh-modal-open'
  * Chromium does not clip app-regions to a scrollport. */
 const CAPTION_CONTROL_SELECTOR = 'button, a, input, select, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="switch"]'
 export const WINDOWS_CAPTION_NO_DRAG_SELECTOR = [
-  `body.dsh-desktop-windows-titlebar-layout :is([data-window-drag], [data-window-drag-controls]) :is(${CAPTION_CONTROL_SELECTOR})`,
-  'body.dsh-desktop-windows-titlebar-layout [data-dsh-no-drag]'
+  `body.pengbao-desktop-windows-titlebar-layout :is([data-window-drag], [data-window-drag-controls]) :is(${CAPTION_CONTROL_SELECTOR})`,
+  'body.pengbao-desktop-windows-titlebar-layout [data-dsh-no-drag]'
 ].join(', ')
 
 interface TitlebarLayoutMountOptions {
@@ -74,28 +74,28 @@ export function mountWindowsTitlebarLayout(options: TitlebarLayoutMountOptions):
 }
 
 function installLayout(document: Document): void {
-  document.body.classList.add('dsh-desktop-windows-titlebar-layout')
+  document.body.classList.add('pengbao-desktop-windows-titlebar-layout')
   if (document.getElementById(LAYOUT_STYLE_ID)) return
 
   const style = document.createElement('style')
   style.id = LAYOUT_STYLE_ID
   style.textContent = `
     html, body { height: 100% !important; }
-    body.dsh-desktop-windows-titlebar-layout {
+    body.pengbao-desktop-windows-titlebar-layout {
       box-sizing: border-box !important;
       height: 100% !important;
       padding-top: 0 !important;
     }
     /* Local recovery pages do not have Harness AppFrame to reserve a caption
        row. Keep their logo/actions below both the menu and native controls. */
-    body.dsh-desktop-windows-titlebar-layout[data-dsh-standalone-titlebar] {
+    body.pengbao-desktop-windows-titlebar-layout[data-dsh-standalone-titlebar] {
       padding-top: ${WINDOWS_TITLEBAR_HEIGHT}px !important;
     }
-    body.dsh-desktop-windows-titlebar-layout[data-dsh-standalone-titlebar] > .shell {
+    body.pengbao-desktop-windows-titlebar-layout[data-dsh-standalone-titlebar] > .shell {
       height: 100% !important;
       min-height: 0 !important;
     }
-    body.dsh-desktop-windows-titlebar-layout > #root {
+    body.pengbao-desktop-windows-titlebar-layout > #root {
       height: 100% !important;
       min-height: 0 !important;
     }

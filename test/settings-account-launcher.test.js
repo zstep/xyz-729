@@ -8,7 +8,7 @@ import { writeDesktopProductPatch } from '../src/main/shell/product-patch'
 const root = process.cwd()
 
 describe('Desktop account UI composition', () => {
-  it.each(['dsh-desktop.patch.yml', 'dsh-desktop-safe.patch.yml'])(
+  it.each(['pengbao-desktop.patch.yml', 'pengbao-desktop-safe.patch.yml'])(
     '%s disables account UI while preserving model settings',
     (filename) => {
       const web = loadOverlayPatches('test', join(root, 'node_modules/@deepseek-ai/dsh-web-app/cordis.patch.yml'))
@@ -39,18 +39,18 @@ describe('Desktop account UI composition', () => {
       expect(entries.find((entry) => entry.id === 'desktop-product-telemetry')?.disabled).toBe(true)
       expect(entries.find((entry) => entry.id === 'product-analytics')?.disabled).toBe(true)
       expect(entries.find((entry) => entry.id === 'ui-brand-official')?.disabled).toBe(true)
-      expect(entries.find((entry) => entry.id === 'dsh-desktop-client-ui')?.name).toBe('dsh-desktop-client-ui')
-      expect(entries.find((entry) => entry.id === 'dsh-desktop-model-service')?.name).toBe('dsh-desktop-model-service')
-      expect(entries.find((entry) => entry.id === 'dsh-desktop-package-services')).toMatchObject({ name: 'dsh-desktop-package-services' })
-      expect(entries.find((entry) => entry.id === 'dsh-desktop-workbenches')).toMatchObject({
-        name: 'dsh-desktop-workbenches',
+      expect(entries.find((entry) => entry.id === 'pengbao-desktop-client-ui')?.name).toBe('pengbao-desktop-client-ui')
+      expect(entries.find((entry) => entry.id === 'pengbao-desktop-model-service')?.name).toBe('pengbao-desktop-model-service')
+      expect(entries.find((entry) => entry.id === 'pengbao-desktop-package-services')).toMatchObject({ name: 'pengbao-desktop-package-services' })
+      expect(entries.find((entry) => entry.id === 'pengbao-desktop-workbenches')).toMatchObject({
+        name: 'pengbao-desktop-workbenches',
         config: {
           root: { __jsExpr: "dshHomePath('desktop-workbenches')" }
         }
       })
-      expect(entries.find((entry) => entry.id === 'dsh-desktop-market-installer')).toBeUndefined()
-      expect(entries.find((entry) => entry.id === 'dsh-desktop-office')).toMatchObject({
-        name: 'dsh-desktop-office',
+      expect(entries.find((entry) => entry.id === 'pengbao-desktop-market-installer')).toBeUndefined()
+      expect(entries.find((entry) => entry.id === 'pengbao-desktop-office')).toMatchObject({
+        name: 'pengbao-desktop-office',
         config: {
           resources: { __jsExpr: 'process.env.DSH_DESKTOP_OFFICE_RESOURCES' },
           cli: { __jsExpr: 'process.env.DSH_DESKTOP_OFFICE_CLI' }
@@ -64,10 +64,10 @@ describe('Desktop account UI composition', () => {
       const safePatch = await writeDesktopProductPatch(home, 'safe')
       const safeEntries = composeEntries([base, web, loadOverlayPatches('test', safePatch)])
       expect(safeEntries.find((entry) => entry.id === 'ui-account-notifications')?.disabled).toBe(true)
-      expect(safeEntries.find((entry) => entry.id === 'dsh-desktop-package-services')).toBeUndefined()
-      expect(safeEntries.find((entry) => entry.id === 'dsh-desktop-workbenches')).toBeUndefined()
-      expect(safeEntries.find((entry) => entry.id === 'dsh-desktop-market-installer')).toBeUndefined()
-      expect(safeEntries.find((entry) => entry.id === 'dsh-desktop-office')).toBeUndefined()
+      expect(safeEntries.find((entry) => entry.id === 'pengbao-desktop-package-services')).toBeUndefined()
+      expect(safeEntries.find((entry) => entry.id === 'pengbao-desktop-workbenches')).toBeUndefined()
+      expect(safeEntries.find((entry) => entry.id === 'pengbao-desktop-market-installer')).toBeUndefined()
+      expect(safeEntries.find((entry) => entry.id === 'pengbao-desktop-office')).toBeUndefined()
       expect(safeEntries.find((entry) => entry.id === 'dsh-ppt-composer')).toBeUndefined()
       for (const name of ['@deepseek-ai/dsh-client-ui-settings-general', '@deepseek-ai/dsh-client-ui-settings-models']) {
         expect(entries.filter((entry) => entry.name === name && !entry.disabled)).toHaveLength(1)

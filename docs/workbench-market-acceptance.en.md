@@ -58,7 +58,7 @@ As in the DSH plugin market:
 Additional Workbench Market requirements:
 
 - v1 supports **one workbench at the repository root**; monorepo subdirectories are not supported yet.
-- `package.json` is the installation contract: full SemVer version; `repository` pointing back to this repository; `dsh.bundle.patch`; `dsh.client.inject` including `dsh-desktop-workbenches`; and an existing `exports["./client"]`. New packages do not declare `id` in `register()`. The market uses GitHub `owner/repository` as the unique identity.
+- `package.json` is the installation contract: full SemVer version; `repository` pointing back to this repository; `dsh.bundle.patch`; `dsh.client.inject` including `pengbao-desktop-workbenches`; and an existing `exports["./client"]`. New packages do not declare `id` in `register()`. The market uses GitHub `owner/repository` as the unique identity.
 - All UI boundary, directory selection, session ownership, and mode-switching rules in Sections 4–7 of the Development Standard must pass. Market acceptance does not create separate runtime rules.
 
 ## 4. Package and installation source

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 
-const source = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 afterEach(() => vi.useRealTimers())
 
 function fixture() {

@@ -9,7 +9,7 @@ import {
   apply,
   inject,
   name
-} from '../packages/dsh-desktop-hmr-fallback/index.js'
+} from '../packages/pengbao-desktop-hmr-fallback/index.js'
 import { patchPath } from './patch-path'
 
 /**
@@ -50,21 +50,21 @@ describe('desktop HMR fallback', () => {
     const ctx = fakeContext(undefined)
     apply(ctx)
     expect(ctx.plugins).toHaveLength(1)
-    expect(name).toBe('dsh-desktop-hmr-fallback')
+    expect(name).toBe('pengbao-desktop-hmr-fallback')
     expect(inject).toContain('loader')
   })
 
   it('is composed into the desktop profile', async () => {
-    const patch = await readFile(join(process.cwd(), 'build', 'dsh-desktop.patch.yml'), 'utf8')
-    expect(patch).toContain('name: dsh-desktop-hmr-fallback')
+    const patch = await readFile(join(process.cwd(), 'build', 'pengbao-desktop.patch.yml'), 'utf8')
+    expect(patch).toContain('name: pengbao-desktop-hmr-fallback')
 
     const manifest = JSON.parse(await readFile(join(process.cwd(), 'package.json'), 'utf8'))
-    expect(manifest.dependencies['dsh-desktop-hmr-fallback']).toBe(
-      'file:packages/dsh-desktop-hmr-fallback'
+    expect(manifest.dependencies['pengbao-desktop-hmr-fallback']).toBe(
+      'file:packages/pengbao-desktop-hmr-fallback'
     )
 
     const dshPatch = await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')
-    expect(dshPatch).toContain('"dsh-desktop-hmr-fallback": "0.1.0"')
+    expect(dshPatch).toContain('"pengbao-desktop-hmr-fallback": "0.1.0"')
   })
 
   it('serializes Plugin Manager mutations and recovers after failure', async () => {

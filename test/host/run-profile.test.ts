@@ -43,14 +43,14 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:deliverable-file-references',
   'include:device-hub',
   'include:directory-picker',
-  'include:dsh-desktop-client-ui',
-  'include:dsh-desktop-model-service',
+  'include:pengbao-desktop-client-ui',
+  'include:pengbao-desktop-model-service',
   'include:dsh-image-generation',
-  'include:dsh-desktop-office',
-  'include:dsh-desktop-openui',
-  'include:dsh-desktop-package-services',
-  'include:dsh-desktop-team-plugins',
-  'include:dsh-desktop-workbenches',
+  'include:pengbao-desktop-office',
+  'include:pengbao-desktop-openui',
+  'include:pengbao-desktop-package-services',
+  'include:pengbao-desktop-team-plugins',
+  'include:pengbao-desktop-workbenches',
   'include:dsh-ppt-composer',
   'include:entry-customization',
   'include:file-reference-local',
@@ -254,7 +254,7 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:deliverable-file-references',
   'include:device-hub',
   'include:directory-picker',
-  'include:dsh-desktop-client-ui',
+  'include:pengbao-desktop-client-ui',
   'include:entry-customization',
   'include:file-reference-local',
   'include:file-upload',
@@ -458,12 +458,12 @@ const nativeComputerUse = [
   else expect(ids).toContain('include:ui-cua')
   expect(ids.includes('include:deepseek-chat-import')).toBe(mode === 'desktop')
   expect(ids).not.toContain('include:remote-connection')
-  for (const id of ['include:dsh-desktop-office', 'include:dsh-desktop-openui', 'include:dsh-ppt-composer', 'include:dsh-desktop-workbenches', 'include:dsh-desktop-team-plugins', 'include:dsh-image-generation', 'include:dsh-desktop-package-services']) {
+  for (const id of ['include:pengbao-desktop-office', 'include:pengbao-desktop-openui', 'include:dsh-ppt-composer', 'include:pengbao-desktop-workbenches', 'include:pengbao-desktop-team-plugins', 'include:dsh-image-generation', 'include:pengbao-desktop-package-services']) {
     expect(ids.includes(id)).toBe(mode === 'desktop')
   }
-  expect(ids).not.toContain('include:dsh-desktop-market-installer')
-  expect(ids.includes('include:dsh-desktop-model-service')).toBe(mode === 'desktop')
-  expect(ids).toContain('include:dsh-desktop-client-ui')
+  expect(ids).not.toContain('include:pengbao-desktop-market-installer')
+  expect(ids.includes('include:pengbao-desktop-model-service')).toBe(mode === 'desktop')
+  expect(ids).toContain('include:pengbao-desktop-client-ui')
 }
 
 const require = createRequire(import.meta.url)
@@ -531,7 +531,7 @@ it('boots runProfile on a temporary home with private cookie admission', async (
     expect((await fetch(new URL('/?token=invalid', ready.url), { redirect: 'manual' })).status).toBe(401)
     expect((await fetch(new URL('/api/connect', ready.url), { method: 'POST', redirect: 'manual' })).status).not.toBe(200)
     const injections = JSON.stringify(ready.injections)
-    expect(injections).toContain('dsh-desktop-office')
+    expect(injections).toContain('pengbao-desktop-office')
     expect(injections).toContain('dsh-ppt-composer')
     expectEnabledBoundaries(ready.enabledPlugins, 'desktop')
     expect(ready.enabledPlugins).toEqual(expectedEnabledPlugins(DESKTOP_ENABLED_PLUGINS))
@@ -581,7 +581,7 @@ it('boots safe mode without creating the shared profile modules directory', asyn
     expect(manifest).toMatchObject({ dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } })
     await expect(lstat(join(home, 'profiles', 'node_modules'))).rejects.toMatchObject({ code: 'ENOENT' })
     const injections = JSON.stringify(ready.injections)
-    expect(injections).not.toContain('dsh-desktop-office')
+    expect(injections).not.toContain('pengbao-desktop-office')
     expect(injections).not.toContain('dsh-ppt-composer')
     expectEnabledBoundaries(ready.enabledPlugins, 'safe')
     expect(ready.enabledPlugins).toEqual(expectedEnabledPlugins(SAFE_MODE_ENABLED_PLUGINS))

@@ -6,7 +6,7 @@ import { updateText } from '../shared/desktop-update-messages'
 export type UpdateLocale = DesktopLocale
 
 /** Internal presentation marker: keep generic failures translatable after a locale change. */
-export const UPDATE_ACTION_FAILED = 'dsh-desktop:update-action-failed'
+export const UPDATE_ACTION_FAILED = 'pengbao-desktop:update-action-failed'
 
 export function shouldShowUpdate(status: UpdateStatus, allowManualPresentation = true): boolean {
   if (['available', 'downloading', 'downloaded'].includes(status.phase)) return true

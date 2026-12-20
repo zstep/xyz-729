@@ -96,7 +96,7 @@ README.md  LICENSE
 | `main` and `exports["."]` | Required | Point to the server entry imported by `cordis.patch.yml` |
 | `dsh.bundle.patch` | Required | For example `"dsh": { "bundle": { "patch": "./cordis.patch.yml" } }`, relative to package root. Without it, the package is an ordinary dependency and no plugin layer activates |
 | `dsh.client.platform` | Required | Must be `"web"`, or the client module will not load |
-| `dsh.client.inject` | Required | String array that **must contain `dsh-desktop-workbenches`** so its service loads before the client; list other client packages used. This controls load order, not Cordis service injection |
+| `dsh.client.inject` | Required | String array that **must contain `pengbao-desktop-workbenches`** so its service loads before the client; list other client packages used. This controls load order, not Cordis service injection |
 | `exports["./client"]` | Required | A declared `dsh.client` must export the built client file, or startup fails |
 | `dsh.client.external` | Optional | List modules (including subpaths) required by the client beyond the shared baseline; do not list itself |
 | `exports["./package.json"]`, `exports["./cordis.patch.yml"]` | Recommended | Match official packages |

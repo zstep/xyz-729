@@ -8,7 +8,7 @@ import type { PluginRecoveryCheck } from './plugin-recovery-market'
 import type { PluginUpgradeCandidate } from './recovery/plugin-market-check'
 
 export const DEMO_PLUGIN = 'dsh-demo-startup-failure'
-const OWNER = 'dsh-desktop-development-repair-demo-v1'
+const OWNER = 'pengbao-desktop-development-repair-demo-v1'
 const SOURCE = "export const name = 'demo-startup-failure';\nexport function apply() { throw new Error('[DEMO] Local repair demonstration: intentional startup failure'); }\n"
 const PATCH = '- insert:\n    - id: demo-startup-failure\n      name: dsh-demo-startup-failure\n'
 interface DemoOptions {

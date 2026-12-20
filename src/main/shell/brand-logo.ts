@@ -10,8 +10,8 @@ export interface DesktopBrandLogos {
 /** The first root that contains both pairing wordmarks. */
 export function desktopBrandLogoPaths(roots: readonly string[]): DesktopBrandLogos | undefined {
   for (const root of roots) {
-    const light = join(root, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'dsh-desktop-logo-light.png')
-    const dark = join(root, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'dsh-desktop-logo-dark.png')
+    const light = join(root, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'pengbao-desktop-logo-light.png')
+    const dark = join(root, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'pengbao-desktop-logo-dark.png')
     if (existsSync(light) && existsSync(dark)) return { light, dark }
   }
   return undefined

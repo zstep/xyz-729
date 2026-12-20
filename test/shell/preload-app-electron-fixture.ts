@@ -12,7 +12,7 @@ for (const name of ['userData', 'logs', 'crashDumps'] as const) {
   app.setPath(name, path)
 }
 app.on('window-all-closed', () => undefined)
-protocol.registerSchemesAsPrivileged(['dsh-app', 'dsh-desktop'].map(scheme => ({
+protocol.registerSchemesAsPrivileged(['dsh-app', 'pengbao-desktop'].map(scheme => ({
   scheme, privileges: { standard: true, secure: true, supportFetchAPI: true }
 })))
 ipcMain.on('dsh:storage-load-sync', event => { event.returnValue = {} })
@@ -47,7 +47,7 @@ async function open(host = 'app'): Promise<BrowserWindow> {
 async function run(): Promise<void> {
   await app.whenReady()
   protocol.handle('dsh-app', () => new Response('<!doctype html><html><body><input id=app-input></body></html>', { headers: { 'content-type': 'text/html' } }))
-  protocol.handle('dsh-desktop', () => new Response('<!doctype html><title>Safe Mode fixture</title>', { headers: { 'content-type': 'text/html' } }))
+  protocol.handle('pengbao-desktop', () => new Response('<!doctype html><title>Safe Mode fixture</title>', { headers: { 'content-type': 'text/html' } }))
   assert.match(process.versions.electron ?? '', /^44\./)
   const window = await open()
   assert.equal(await evaluate(window, 'typeof navigation.addEventListener'), 'function')
@@ -111,18 +111,18 @@ async function run(): Promise<void> {
   await waitFor(window, "document.getElementById('recovery').contentWindow.location.href === 'about:blank#recovery'")
   const safeModeLoaded = new Promise<void>(resolve => {
     const onFrameLoaded = (): void => {
-      if (!window.webContents.mainFrame.frames.some(frame => frame.url === 'dsh-desktop://desktop/safe-mode.html')) return
+      if (!window.webContents.mainFrame.frames.some(frame => frame.url === 'pengbao-desktop://desktop/safe-mode.html')) return
       window.webContents.removeListener('did-frame-finish-load', onFrameLoaded)
       resolve()
     }
     window.webContents.on('did-frame-finish-load', onFrameLoaded)
   })
-  window.webContents.send(DESKTOP_IPC.safeModeFrame, 'dsh-desktop://desktop/safe-mode.html')
+  window.webContents.send(DESKTOP_IPC.safeModeFrame, 'pengbao-desktop://desktop/safe-mode.html')
   await safeModeLoaded
-  await evaluate(window, "document.querySelector('#dsh-desktop-safe-mode-frame iframe').src = 'about:blank#safe-mode'; true")
-  await waitFor(window, "document.querySelector('#dsh-desktop-safe-mode-frame iframe').contentWindow.location.href === 'about:blank#safe-mode'")
+  await evaluate(window, "document.querySelector('#pengbao-desktop-safe-mode-frame iframe').src = 'about:blank#safe-mode'; true")
+  await waitFor(window, "document.querySelector('#pengbao-desktop-safe-mode-frame iframe').contentWindow.location.href === 'about:blank#safe-mode'")
   window.webContents.send(DESKTOP_IPC.safeModeFrame, undefined)
-  await waitFor(window, "document.getElementById('dsh-desktop-safe-mode-frame') === null")
+  await waitFor(window, "document.getElementById('pengbao-desktop-safe-mode-frame') === null")
   console.log('PASS iframe-recovery')
   const guestWindow = await open('guest')
   await evaluate(guestWindow, "navigation.navigate('about:blank#lease'); true")

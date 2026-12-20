@@ -1,4 +1,4 @@
-import { parseImageParameters, type ImageParameterContract } from 'dsh-desktop-model-service/image-contract'
+import { parseImageParameters, type ImageParameterContract } from 'pengbao-desktop-model-service/image-contract'
 
 export const MODEL_SERVICE_CONTRACT_VERSION = 1 as const
 

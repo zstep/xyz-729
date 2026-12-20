@@ -55,7 +55,7 @@ interface StaticSource {
 
 const ADAPTERS = new Map<string, { version: string; adapter: ReviewedAdapter; capabilities: ModelServiceCapability[] }>([
   ['@deepseek-ai/dsh-llm-pi-ai', { version: '0.2.3-alpha.3', adapter: 'llm-pi-ai', capabilities: ['chat.completions'] }],
-  ['dsh-desktop-imagegen', { version: '0.1.0', adapter: 'desktop-imagegen', capabilities: ['chat.completions', 'image.generate'] }],
+  ['pengbao-desktop-imagegen', { version: '0.1.0', adapter: 'desktop-imagegen', capabilities: ['chat.completions', 'image.generate'] }],
   ['dsh-image-generation', { version: '0.1.0', adapter: 'image-generation', capabilities: ['image.generate'] }]
 ])
 
@@ -198,7 +198,7 @@ async function profileBundleIds(directory: string, profile: string): Promise<str
 }
 
 function addCandidate(candidates: Map<string, Candidate>, candidate: Candidate): void {
-  if (candidate.id === 'dsh-desktop-model-service' || candidates.size >= MAX_CONSUMERS) return
+  if (candidate.id === 'pengbao-desktop-model-service' || candidates.size >= MAX_CONSUMERS) return
   const previous = candidates.get(candidate.id)
   candidates.set(candidate.id, { ...candidate, showUnsupported: candidate.showUnsupported || previous?.showUnsupported })
 }
@@ -306,7 +306,7 @@ export async function discoverModelServiceConsumers(
       }
     }
     const editableDefaults = new Map<string, string>()
-    for (const [id, name] of [['imagegen', 'dsh-desktop-imagegen'], ['dsh-desktop-model-service', 'dsh-desktop-model-service']]) {
+    for (const [id, name] of [['imagegen', 'pengbao-desktop-imagegen'], ['pengbao-desktop-model-service', 'pengbao-desktop-model-service']]) {
       try { editableDefaults.set(id!, pathToFileURL(createRequire(hostModuleAnchor).resolve(name!)).href) } catch { /* Not installed. */ }
     }
     overlays = overlays.map(patch => {

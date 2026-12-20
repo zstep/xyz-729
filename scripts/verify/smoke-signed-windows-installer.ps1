@@ -80,7 +80,7 @@ function Get-HarnessLogPaths {
   @($env:APPDATA, [Environment]::GetFolderPath('ApplicationData')) |
     Where-Object { $_ } |
     Select-Object -Unique |
-    ForEach-Object { Join-Path $_ 'dsh-desktop\logs\harness.log' }
+    ForEach-Object { Join-Path $_ 'pengbao-desktop\logs\harness.log' }
 }
 
 function Invoke-ElectronNode([string]$executable, [string[]]$nodeArguments) {
@@ -174,7 +174,7 @@ Assert-InstalledPeSignatures $firstDirectory
 Assert-OfficeRuntime $firstExecutable
 Assert-Starts $firstExecutable
 
-$profileMarker = Join-Path $script:activeAppDataRoot 'dsh-desktop\harness\signed-smoke-marker'
+$profileMarker = Join-Path $script:activeAppDataRoot 'pengbao-desktop\harness\signed-smoke-marker'
 New-Item -ItemType Directory -Path (Split-Path $profileMarker) -Force | Out-Null
 Set-Content -LiteralPath $profileMarker -Value 'keep-user-data'
 

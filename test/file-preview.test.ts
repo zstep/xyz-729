@@ -231,7 +231,7 @@ describe('uploaded file preview', () => {
     const preview = await packageClient('dsh-client-ui-sidebar-documentpreview')
     const openInApp = await packageClient('dsh-client-ui-open-in-app')
     const desktop = await readFile(
-      path.join(projectRoot, 'packages', 'dsh-desktop-client-ui', 'client.js'),
+      path.join(projectRoot, 'packages', 'pengbao-desktop-client-ui', 'client.js'),
       'utf8'
     )
 

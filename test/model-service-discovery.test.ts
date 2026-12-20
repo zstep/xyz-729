@@ -118,10 +118,10 @@ describe('static model consumer discovery follows Harness composition', () => {
   it('seeds host imagegen before user preferences and checks its installed upstream dependency', async () => {
     const f = await fixture()
     await f.pkg('@dickpy/dsh-imagegen', { host: true, version: '1.11.0' })
-    await f.pkg('dsh-desktop-imagegen', { host: true, version: '0.1.0', dependencies: { '@dickpy/dsh-imagegen': '1.11.0' } })
+    await f.pkg('pengbao-desktop-imagegen', { host: true, version: '0.1.0', dependencies: { '@dickpy/dsh-imagegen': '1.11.0' } })
     // A same-name Profile package must never replace the installation source.
-    await f.pkg('dsh-desktop-imagegen', { version: '99.0.0' })
-    await writeFile(f.hostPatch, '- insert:\n    - id: imagegen\n      name: dsh-desktop-imagegen\n')
+    await f.pkg('pengbao-desktop-imagegen', { version: '99.0.0' })
+    await writeFile(f.hostPatch, '- insert:\n    - id: imagegen\n      name: pengbao-desktop-imagegen\n')
     expect((await f.discover())[0]).toMatchObject({ version: '0.1.0', adapter: 'desktop-imagegen' })
     await f.patch('- id: imagegen\n  disabled: true\n')
     expect(await f.discover()).toEqual([])

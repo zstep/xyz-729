@@ -72,10 +72,10 @@
 
 **Windows 冒烟测试（保留为发布门槛）**
 
-- 现仅在 dev 分支跑，目标 `dist-dev\win-unpacked\DSH Desktop Dev.exe` + userData `dsh-desktop-dev`。
+- 现仅在 dev 分支跑，目标 `dist-dev\win-unpacked\DSH Desktop Dev.exe` + userData `pengbao-desktop-dev`。
 - 改为按构建模式参数化：step 级 env
-  - 正式模式（`isRelease`）：`SMOKE_EXE=dist\win-unpacked\DSH Desktop.exe`、`SMOKE_USERDATA=dsh-desktop`
-  - dev 模式：`SMOKE_EXE=dist-dev\win-unpacked\DSH Desktop Dev.exe`、`SMOKE_USERDATA=dsh-desktop-dev`
+  - 正式模式（`isRelease`）：`SMOKE_EXE=dist\win-unpacked\DSH Desktop.exe`、`SMOKE_USERDATA=pengbao-desktop`
+  - dev 模式：`SMOKE_EXE=dist-dev\win-unpacked\DSH Desktop Dev.exe`、`SMOKE_USERDATA=pengbao-desktop-dev`
 - 脚本主体（等待 harness.log、RPC 建 Unicode workspace/session、stderr 检查）不变，仅把硬编码路径换成 env。
 - gate 改为 `github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'`（即 PR 与所有手动触发都跑；tag 推送不跑，维持现状）。
 

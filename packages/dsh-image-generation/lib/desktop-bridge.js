@@ -1,5 +1,5 @@
 import { ImageError, MAX_IMAGE_BYTES, readBounded, safeError } from './provider.js'
-import { parseImageParameters, imageDiagnostic, IMAGE_BATCH_BYTES } from 'dsh-desktop-model-service/image-contract'
+import { parseImageParameters, imageDiagnostic, IMAGE_BATCH_BYTES } from 'pengbao-desktop-model-service/image-contract'
 
 export const PENGBAO_SERVICE_URL = 'https://pengbao.ecombus.net'
 const REASONS = new Set(['available', 'disabled', 'forbidden', 'unauthenticated', 'unavailable'])
@@ -70,7 +70,7 @@ function catalogResult(result) {
  *   status: (options?: {signal?: AbortSignal}) => Promise<{available: boolean, reason: string, serviceUrl: string, modelSelection: 'server-managed'}>,
  *   models: (options?: {signal?: AbortSignal}) => Promise<{models: {id: string, name: string}[], selection: 'request-local' | 'server-only', defaultModel?: {id: string, name: string}|null, catalogStatus?: 'available'|'default-only'}>,
  *   generate: (prompt: string, options?: {size?: string, model?: string, signal?: AbortSignal}) => Promise<Buffer>,
- *   generateMany: (prompt: string, options: import('dsh-desktop-model-service').ImageGenerateManyOptions) => Promise<import('dsh-desktop-model-service').ImageBatchResult>
+ *   generateMany: (prompt: string, options: import('pengbao-desktop-model-service').ImageGenerateManyOptions) => Promise<import('pengbao-desktop-model-service').ImageBatchResult>
  * }>}
  */
 export function getDesktopImageBridge() { return bridge }

@@ -15,17 +15,17 @@ import {
   registryLayout,
   writeDesired,
   writeGenerationMeta
-} from '../packages/dsh-desktop-market-installer/generations/registry'
+} from '../packages/pengbao-desktop-market-installer/generations/registry'
 
 const installCalls: string[] = []
 let failingInstallOutput: string | undefined
 
 // The installer's pnpm step is stubbed via a module mock so the migration's
 // generation installs run offline.
-vi.mock('dsh-desktop-market-installer/generations/installer', async () => {
+vi.mock('pengbao-desktop-market-installer/generations/installer', async () => {
   const actual = await vi.importActual<
-    typeof import('../packages/dsh-desktop-market-installer/generations/installer')
-  >('../packages/dsh-desktop-market-installer/generations/installer')
+    typeof import('../packages/pengbao-desktop-market-installer/generations/installer')
+  >('../packages/pengbao-desktop-market-installer/generations/installer')
   return {
     ...actual,
     installGeneration: async (

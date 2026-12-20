@@ -46,7 +46,7 @@ it('paints the sidebar theme without opting this host into Web shortcuts', async
   expect(detect(doc, { platform: 'MacIntel' })).toEqual({ runtime: 'desktop', platform: 'macos' })
   const css = doc.querySelector('[data-dsh-macos-sidebar-theme]')?.textContent ?? ''
   expect(css).toContain('[data-dsh-sidebar-root]')
-  expect(css).not.toContain('data-dsh-desktop-web-shortcuts')
+  expect(css).not.toContain('data-pengbao-desktop-web-shortcuts')
   expect(css).toContain('--dsw-specific-sidebar-fill')
   dispose()
 })

@@ -35,7 +35,7 @@
 
 ## Office 入口顺序、间距与发送后引用修复 — 2026-10-14
 
-- 已核实综合 PR #683 于 2026-10-13 11:25（北京时间）合入 `V0.12.0`，合并提交 `0cb0008911a2e069a434ad126b13efe7cece660d`。本次修复从远程 `V0.12.0@0966adf9154b685e647ff932bfca5ab8823f0696` 创建 `codex/v012-office-template-followup`，工作树 `.worktrees/dsh-desktop-v012-office-followup`；安装 Harness `0.2.0-rc.2`、Kit `0.1.3`。
+- 已核实综合 PR #683 于 2026-10-13 11:25（北京时间）合入 `V0.12.0`，合并提交 `0cb0008911a2e069a434ad126b13efe7cece660d`。本次修复从远程 `V0.12.0@0966adf9154b685e647ff932bfca5ab8823f0696` 创建 `codex/v012-office-template-followup`，工作树 `.worktrees/pengbao-desktop-v012-office-followup`；安装 Harness `0.2.0-rc.2`、Kit `0.1.3`。
 - 模式入口通过既有 slot 排序显示为 PPT、Word、Excel。Word / Excel 输出为同层按钮，由宿主入口栏统一控制 2px 间距。
 - Word / Excel 的选中缩略图跟随空白会话展示；发送后，首条用户消息 footer 展示案例名称和文件图标，可打开原有详细预览。会话选择继续用于生成及历史会话恢复，消息中的预览使用阅读模式。
 - 新增 4 项行为回归，原实现复现 4 项失败，修复后 31 项定向回归及类型检查 PASS。真实 Chrome 组件验证覆盖两种格式、深浅主题、1100px / 390px 窗口，按钮两处间距均为 2px，选中配色、发送后引用和阅读预览 PASS。
@@ -176,7 +176,7 @@
 | 三份企业原稿共 81 页转换、检查与可编辑导出 | PASS：结构错误与占位均为 0 |
 | 用户本地客户端流程 | PASS：用户反馈 |
 
-开发包：`dist-dev/dsh-desktop-v012-ppt-coverage-20261009-arm64.dmg`，278195615 字节，SHA256 `6cdd32af84e98ad383e689d274abede8bd731436fad13599c699cd2f6d594653`。本机证据位于忽略目录 `dist-dev/ppt-layout-review/coverage-evidence.json` 与 `coverage-runtime-evidence.json`；安装包和真实原稿作为本地验收材料保留。
+开发包：`dist-dev/pengbao-desktop-v012-ppt-coverage-20261009-arm64.dmg`，278195615 字节，SHA256 `6cdd32af84e98ad383e689d274abede8bd731436fad13599c699cd2f6d594653`。本机证据位于忽略目录 `dist-dev/ppt-layout-review/coverage-evidence.json` 与 `coverage-runtime-evidence.json`；安装包和真实原稿作为本地验收材料保留。
 
 ## 上轮 V0.12.0 的 PR 验证
 
@@ -192,7 +192,7 @@
 
 包内验证通过目标基线已有的 Office 引擎解析接缝读取物理原生引擎，采用 Desktop 相同的 Electron Node 与 ASAR 路径。构建阶段使用显式锁定的 esbuild 0.25.12 压缩完整客户端空白，保留加载协议、变量和公开组件名称；新增声明采用已验证的现有工具版本，锁文件同步检查通过。
 
-上轮测试包：`dist-dev/dsh-desktop-v012-ppt-profile-speed-20261010-arm64.dmg`，295271411 字节，SHA256 `ff44aa6c7241420e5981fbfc79c76fd9eba2ffaba882306b0680036e02ff5829`。`package:dev:mac:arm64` 完整完成；该包采用本地开发打包配置，应用证书签名跳过。
+上轮测试包：`dist-dev/pengbao-desktop-v012-ppt-profile-speed-20261010-arm64.dmg`，295271411 字节，SHA256 `ff44aa6c7241420e5981fbfc79c76fd9eba2ffaba882306b0680036e02ff5829`。`package:dev:mac:arm64` 完整完成；该包采用本地开发打包配置，应用证书签名跳过。
 
 ## 抽取与速度对照
 
@@ -222,7 +222,7 @@
 
 组件浏览器视觉验收 `NOT_RUN`：浏览器 URL 策略限制本地文件页面。实际 Office 页图和客户端行为回归分别验收，本地客户端完整流程由测试包继续验证。
 
-上轮测试包：`dist-dev/dsh-desktop-v012-ppt-sample-preview-20261010-arm64.dmg`，295337541 字节，SHA256 `2ff03ba6421f50576f8c95778036b9fa3c7572b7c379a31e1b36a405df78593b`。完整 `package:dev:mac:arm64` 通过，采用开发打包配置并跳过应用证书签名。本地证据位于忽略目录 `dist-dev/ppt-layout-review/template-sample-evidence.json`。
+上轮测试包：`dist-dev/pengbao-desktop-v012-ppt-sample-preview-20261010-arm64.dmg`，295337541 字节，SHA256 `2ff03ba6421f50576f8c95778036b9fa3c7572b7c379a31e1b36a405df78593b`。完整 `package:dev:mac:arm64` 通过，采用开发打包配置并跳过应用证书签名。本地证据位于忽略目录 `dist-dev/ppt-layout-review/template-sample-evidence.json`。
 
 上轮三份样本的完整准备耗时为 30.04／15.04／11.33 秒。计时包含系统、字体缓存和同时运行的打包任务，用于记录本机耗时范围。该轮上传默认路径生成一份示例工程及其预览。版式匹配采用保守规则，三个实际样本的全部页面各自保留代表预览；相同版式归并由合成样本单独验证。
 
@@ -232,7 +232,7 @@
 - 已移除处理完成时的成功动效、组件状态、定时器和中英文文案。处理进度、逐页缩略图、翻页、双指缩放、“做同款”和保存反馈沿用各自流程。
 - 完整 `npm test`：PASS，186 文件／1715 项；定向模板 UI 与实际 Office 回归 52 项通过。类型检查、生产构建、差异、darwin/arm64 与完整开发打包通过。
 - 当前 ASAR 的 Office 创作／结构与 DOCX/PPTX/XLSX PDF 转换门禁通过；36 份维护模块、2 份生成客户端和同步声明经源、构建目录与 ASAR 核对一致。客户端 core 101521／adapter 113377 字节，符合 120000 字节预算。转换器、可编辑导出、模板示例与结构提取模块和上轮证据的 SHA256 一致。
-- 新测试包：`dist-dev/dsh-desktop-v012-ppt-simple-preview-20261010-arm64.dmg`，295334036 字节，SHA256 `a7d00145aa6aa72184ccb1202e28a25483d51b493b4483e8da6545ce67bd267c`；采用开发配置并跳过应用证书签名。本机证据位于忽略目录 `dist-dev/ppt-layout-review/template-simple-preview-evidence.json`。真实 Host UI 和用户本地新版验收：`NOT_RUN`。
+- 新测试包：`dist-dev/pengbao-desktop-v012-ppt-simple-preview-20261010-arm64.dmg`，295334036 字节，SHA256 `a7d00145aa6aa72184ccb1202e28a25483d51b493b4483e8da6545ce67bd267c`；采用开发配置并跳过应用证书签名。本机证据位于忽略目录 `dist-dev/ppt-layout-review/template-simple-preview-evidence.json`。真实 Host UI 和用户本地新版验收：`NOT_RUN`。
 
 ## 大文件模板上传
 
@@ -243,7 +243,7 @@
 - 实际超过 64 MiB、含 8 张原始图片的合成 PPTX 经认证 HTTP 分片上传、转换预览、保存、重启服务、复制工程和可编辑导出通过；原图 SHA256 和完整源文件一致。异常长度、乱序分片、会话归属、符号链接、失败清理和传输中切换会话的行为回归通过。
 - 完整 `npm test`：PASS，186 文件／1719 项；定向模板 UI 与实际 Office 回归 56 项通过。类型、生产构建、差异检查、darwin/arm64 与完整开发打包通过。
 - 当前 ASAR 的 Office 创作／结构及 DOCX/PPTX/XLSX PDF 转换门禁通过；37 份维护模块、2 份生成客户端及同步声明经源、构建目录和 ASAR 核对一致。客户端 core 102720／adapter 114576 字节，符合 120000 字节预算；转换器、可编辑导出、模板示例和结构提取模块的 SHA256 与上一包相同。
-- 测试包：`dist-dev/dsh-desktop-v012-ppt-large-upload-20261010-arm64.dmg`，295373559 字节，SHA256 `12b8ed262f41d56a97ff9d49cc0f8eec7a0c6e0074b572993e471f2e97c90481`；采用开发配置并跳过应用证书签名。本机证据：`dist-dev/ppt-layout-review/template-large-upload-evidence.json`。真实 Host UI 和用户本地新版验收：`NOT_RUN`。
+- 测试包：`dist-dev/pengbao-desktop-v012-ppt-large-upload-20261010-arm64.dmg`，295373559 字节，SHA256 `12b8ed262f41d56a97ff9d49cc0f8eec7a0c6e0074b572993e471f2e97c90481`；采用开发配置并跳过应用证书签名。本机证据：`dist-dev/ppt-layout-review/template-large-upload-evidence.json`。真实 Host UI 和用户本地新版验收：`NOT_RUN`。
 
 ## 大型矢量模板内存修复
 
@@ -254,7 +254,7 @@
 - 新包的 Electron 43 Helper／ASAR 实际完成这份故障文件的分片导入、57 页高清图及保存。原稿 SHA256 一致，上传目录清理完成；本机约 50.15 秒，其中转换 9.31 秒、Office 与页图约 38.84 秒。父进程采样堆峰值约 48 MiB，工作进程 V8 预算 1536 MiB；该预算针对 JS 堆，原生渲染与 Buffer 另计。
 - 原位置占位 23 项，涵盖异常图片、超预算图形路径、视频和非正交组合。可支持对象继续转换，完整原稿保留。字体缺失信息记入预览元数据，原稿视觉保真按单独门禁评估。
 - 完整开发打包与 afterPack 通过，包括包内独立导入、PPT 资源、Office 创作／结构及三类 PDF 转换。40 份维护模块、2 份生成客户端和 7 份相关声明经源／构建／ASAR 核对一致。客户端 102720／114576 字节，符合 120000 字节预算；示例与结构抽取模块保持前包 SHA256。
-- 测试包：`dist-dev/dsh-desktop-v012-ppt-memory-20261010-arm64.dmg`，295260741 字节，SHA256 `880c505742f4613ef1a17d2f250ac90152cfd63a9adb85ee2532d54853557287`。本地开发配置，证书签名跳过；本机证据：`dist-dev/ppt-memory-review/delivery-evidence.json`。真实 Host UI、Windows、PowerPoint/WPS 与用户本地新版验收：`NOT_RUN`。
+- 测试包：`dist-dev/pengbao-desktop-v012-ppt-memory-20261010-arm64.dmg`，295260741 字节，SHA256 `880c505742f4613ef1a17d2f250ac90152cfd63a9adb85ee2532d54853557287`。本地开发配置，证书签名跳过；本机证据：`dist-dev/ppt-memory-review/delivery-evidence.json`。真实 Host UI、Windows、PowerPoint/WPS 与用户本地新版验收：`NOT_RUN`。
 
 ## 导入缩略图四行滚动
 
@@ -263,7 +263,7 @@
 - 共享维护源同步生成 core／adapter 客户端。定向 UI 38 项、全量 187 文件／1727 项回归、类型与差异检查通过。
 - 独立临时 Profile 的 Electron 43 实际渲染共享组件，验证 1／41／57 页增量显示、四行高度、PageDown 滚动、追加时滚动位置、深浅主题、1400×900 与 700×650 窗口及恢复尺寸。完整 Host UI 和用户本地验收待新包测试。
 - 生产构建、darwin/arm64 与完整开发打包通过，afterPack 包内独立导入和 Office 渲染门禁通过。40 份维护运行模块的源／构建／ASAR 一致，并与内存修复包 SHA256 相同；两份生成客户端 103661／115517 字节，构建／ASAR 一致且符合 120000 字节预算。
-- 新测试包：`dist-dev/dsh-desktop-v012-ppt-four-rows-20261010-arm64.dmg`，295265757 字节，SHA256 `491cd048a471c01ddc034efcbdc260b1902966270c787bbd08cfa4a867809e68`；采用本地开发配置，证书签名跳过。本机证据：`dist-dev/ppt-four-rows-review/delivery-evidence.json`。
+- 新测试包：`dist-dev/pengbao-desktop-v012-ppt-four-rows-20261010-arm64.dmg`，295265757 字节，SHA256 `491cd048a471c01ddc034efcbdc260b1902966270c787bbd08cfa4a867809e68`；采用本地开发配置，证书签名跳过。本机证据：`dist-dev/ppt-four-rows-review/delivery-evidence.json`。
 
 ## 导入自动跟随与卡片图层
 
@@ -272,7 +272,7 @@
 - 自定义卡片建立独立堆叠上下文，选中蒙层层级为 1，小眼睛和编辑／删除层级为 2；左上角预览与右上角操作距顶边均为 8px，悬停和键盘聚焦显示。
 - 定向 UI 38 项、完整 187 文件／1727 项回归、类型检查、生产构建及差异检查通过。独立临时 Profile 的 Electron 43 使用生成后的 core 客户端，验证按钮实际悬停、命中、预览／编辑／删除与选择分离，1／41／57 页增量自动滚至底部、四行边界、键盘滚动、深浅主题及正常／短窗尺寸变化。
 - 完整开发打包和 afterPack 包内独立导入／Office 渲染门禁通过；40 份运行模块源／构建／ASAR 一致并保持内存修复包 SHA256。两份生成客户端 103992／115848 字节，构建／ASAR 一致且符合 120000 字节预算。
-- 测试包：`dist-dev/dsh-desktop-v012-ppt-auto-follow-20261010-arm64.dmg`，295265117 字节，SHA256 `7e910a014336313d9045081910a91acd501d89c9207c23b3ec8caf4397b4ce66`。本地开发配置，证书签名跳过；本机证据：`dist-dev/ppt-auto-follow-review/delivery-evidence.json`。完整 Host UI：`NOT_RUN`；用户本地验收：`PENDING`。
+- 测试包：`dist-dev/pengbao-desktop-v012-ppt-auto-follow-20261010-arm64.dmg`，295265117 字节，SHA256 `7e910a014336313d9045081910a91acd501d89c9207c23b3ec8caf4397b4ce66`。本地开发配置，证书签名跳过；本机证据：`dist-dev/ppt-auto-follow-review/delivery-evidence.json`。完整 Host UI：`NOT_RUN`；用户本地验收：`PENDING`。
 
 ## 完成列表停留一秒
 
@@ -281,7 +281,7 @@
 - 共享维护源与两个生成客户端的 43 项 UI 回归、完整 187 文件／1732 项回归、类型、差异检查及生产构建通过。时序回归覆盖 999／1000ms 边界和停留期间的会话切换。
 - 独立临时 Profile 的 Electron 43 使用生成后的 core 客户端，完成时显示 57／57 页并滚至最新页，600ms 时仍保持列表，约 1007ms 后进入预览并恢复操作。该检查为组件真实渲染；完整 Host UI：`NOT_RUN`。
 - macOS arm64 完整开发打包与包内独立导入／Office 渲染 afterPack 门禁通过。40 份维护运行模块源／构建／ASAR 一致并保持内存修复包 SHA256；43 份声明一致。生成客户端 104170／116026 字节，符合 120000 字节预算。
-- 测试包：`dist-dev/dsh-desktop-v012-ppt-completion-pause-20261010-arm64.dmg`，295264975 字节，SHA256 `e4cfde1df12d21e42e3a2210c841348e05d421ac98e75e5ce0e0dcd12fdf4cc5`。本地开发配置，证书签名跳过；本机证据：`dist-dev/ppt-completion-pause-review/delivery-evidence.json`。用户确认一秒停留符合预期，并反馈同份原稿的首图等待较长；其余完整流程按各自门禁验收。
+- 测试包：`dist-dev/pengbao-desktop-v012-ppt-completion-pause-20261010-arm64.dmg`，295264975 字节，SHA256 `e4cfde1df12d21e42e3a2210c841348e05d421ac98e75e5ce0e0dcd12fdf4cc5`。本地开发配置，证书签名跳过；本机证据：`dist-dev/ppt-completion-pause-review/delivery-evidence.json`。用户确认一秒停留符合预期，并反馈同份原稿的首图等待较长；其余完整流程按各自门禁验收。
 
 ## 首张缩略图耗时复核
 
@@ -307,7 +307,7 @@
 - 最终干净 `npm ci` / postinstall 重放、190 文件／1749 项完整回归、类型检查、生产构建、差异检查和 macOS arm64 完整开发打包通过；afterPack Office 创作／结构与三类 PDF 转换通过。41 份维护模块、44 份声明源／构建／ASAR 一致，SDK 逐页回调运行文件与安装包一致。
 - 57 页模板工程的独立预览对照：首图 24.87 → 7.42 秒，总预览 41.98 → 35.09 秒。该计时从已解析工程开始，原稿解析和浏览器传输分别计量。首页像素一致；57 页字体、字号、颜色和兼容字符归一化后的文字一致，文字坐标最大差约 0.31 pt。17 页存在 PDF 字形子集相关的细微像素差异，视觉核对覆盖差异样本；当前安装包与维护源码的 57／57 页解码像素一致。
 - 最终包内 Electron Helper／ASAR 实际导入同份 85368381 字节／57 页原稿：首张缩略图约 17.97 秒（此前包内四次约 34–36 秒），全部准备约 48.75 秒。57／57 页完成并保存，原稿完整保留；原有 23 项资源占位保持。该计时来自 Host 进度，浏览器文件读取／WebSocket／DOM 显示及完整 Host UI：`NOT_RUN`。用户本地新包验收：`PENDING`。
-- 测试包：`dist-dev/dsh-desktop-v012-ppt-progressive-preview-20261012-arm64.dmg`，295404437 字节，SHA256 `1a7b556393663733e66c6af74e33a6dddbf92154c90e0d0573dc44ac66d0b44f`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-progressive-preview-review/delivery-evidence.json`。
+- 测试包：`dist-dev/pengbao-desktop-v012-ppt-progressive-preview-20261012-arm64.dmg`，295404437 字节，SHA256 `1a7b556393663733e66c6af74e33a6dddbf92154c90e0d0573dc44ac66d0b44f`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-progressive-preview-review/delivery-evidence.json`。
 
 ## 导入期间关闭与取消 — 2026-10-12
 
@@ -317,7 +317,7 @@
 - 完整 190 文件／1765 项回归、类型检查、生产构建、差异检查与 macOS arm64 开发打包通过；afterPack 包内独立导入与 Office 创作／结构及三类 PDF 转换通过。回归覆盖上传启动／分片的晚返回、三个客户端的关闭／取消／Esc、完成停留取消、旧结果晚返回期间重新导入、保存保护、认证 HTTP、会话隔离、排队／运行／已完成任务清理与保存后取消。
 - 独立临时 Profile 的 Electron 43 使用生成后的 core 客户端，以实际鼠标／键盘事件验证关闭、取消、Esc 和完成停留阶段退出；约 100ms 检查时弹窗均已关闭、上传入口可用，晚返回结果保持丢弃。该检查为组件真实渲染，完整 Host UI 与 Windows：`NOT_RUN`。本轮用户本地验收：`PENDING`。
 - 包内 Electron Helper／ASAR 在新隔离库导入同份 85368381 字节／57 页原稿，首图前（0／57）和首图后（1／57）分别取消，约 68／306ms 完成后台退出和清理；任务子进程、上传及草稿残留均为 0。其他会话的取消被拒绝。另一次确认 `libreoffice-kit` 原生可执行进程正在运行时取消，约 80ms 后全部任务子进程退出。随后 57／57 页重新导入并保存，源文件与已保存模板保留，预览解码像素与上一逐页包 57／57 页一致。41 份维护模块、44 份声明源／构建／ASAR 一致，两份客户端为 104550／116406 字节。
-- 测试包：`dist-dev/dsh-desktop-v012-ppt-cancel-20261012-arm64.dmg`，295417665 字节，SHA256 `4ca81d53e24ad9a3961abd51f93dea653f6c846d15903bb565ae715792c65154`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-cancel-review/delivery-evidence.json`。
+- 测试包：`dist-dev/pengbao-desktop-v012-ppt-cancel-20261012-arm64.dmg`，295417665 字节，SHA256 `4ca81d53e24ad9a3961abd51f93dea653f6c846d15903bb565ae715792c65154`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-cancel-review/delivery-evidence.json`。
 
 ## 首次字体访问授权前置 — 2026-10-12
 
@@ -327,7 +327,7 @@
 - 新增 16 项行为回归覆盖读取与关闭、缺失／拒绝、其他平台、输入校验、上传／旧 Base64 检查顺序、结果复用、错误清理重试及取消。最终 191 文件／1781 项完整回归、类型、生产构建、差异检查与 macOS arm64 开发打包通过；afterPack 包内 Office 创作／结构和三类 PDF 转换通过。
 - 系统授权保护机制参考 [Apple 文档](https://developer.apple.com/documentation/xcode/protecting-local-app-data-using-containers)。本轮保持现有 TCC 设置；真实首次安装／尚未授权环境的系统弹窗时机、完整 Host UI 和 Windows：`NOT_RUN`。用户本地新包验收：`PENDING`。
 - 包内 Electron Helper／ASAR 在独立临时库导入同份 85368381 字节／57 页文件：上传启动约 38.93ms 返回，字体访问检查在分片之前完成，转换阶段复用同一检查结果。57／57 页完成并保存，完整原稿保留，23 项资源占位保持；全部页图解码像素与上一取消修复包一致。此为当前已授权环境的顺序验证，首次系统弹窗按独立门禁记录。42 份维护模块、45 份声明源／构建／ASAR 一致；生成客户端的交互逻辑与上一包一致，内置预览资源映射随重建更新；其余转换、字体、SDK 运行文件与上一包一致。
-- 测试包：`dist-dev/dsh-desktop-v012-ppt-font-access-20261012-arm64.dmg`，295407169 字节，SHA256 `178f95a852f17f1a072c33fa72fe95f8593724da2bf4ed9881d4e97de84ab9b9`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-font-access-review/delivery-evidence.json`。
+- 测试包：`dist-dev/pengbao-desktop-v012-ppt-font-access-20261012-arm64.dmg`，295407169 字节，SHA256 `178f95a852f17f1a072c33fa72fe95f8593724da2bf4ed9881d4e97de84ab9b9`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-font-access-review/delivery-evidence.json`。
 
 ## 加载至首页耗时复核 — 2026-10-12
 
@@ -344,7 +344,7 @@
 
 - 按用户要求，从 PR 675 的 `cf9b1e787f319741cd5f001eb2ced61edd4ec34b` 重新构建 macOS arm64 开发包；目标 V0.12.0 实时 SHA 为 `ab419d21f8973cd22db8e4971889840fef52d02f`，Harness `0.2.0-rc.2`、Electron `43.0.0`。当前运行源码沿用 `fdfc1912` 的权限前置版本，随后两次提交补充性能诊断文档，首图处理逻辑保持。
 - 本次原生 target 检查、类型检查、生产构建、完整开发打包及 afterPack 通过；包内 Office 创作／结构检查和三类 PDF 转换通过。42 份维护模块、45 份声明源／构建／ASAR 一致，全部运行模块与此前已验证包相同；两份生成客户端 104550／116406 字节。191 文件／1781 项回归沿用相同运行源码的既有验证。DMG 通过 `hdiutil verify` 完整性检查。
-- 新包：`dist-dev/dsh-desktop-v012-ppt-retest-20261012-arm64.dmg`，295407382 字节，SHA256 `04d7b897a7dd5741bd23a0036bbd6a1b479f91fe10ac6c255d4d00fe234ef23b`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-retest-review/delivery-evidence.json`。用户本地 10 页处理体验：已确认；首次授权验收：`PENDING`。
+- 新包：`dist-dev/pengbao-desktop-v012-ppt-retest-20261012-arm64.dmg`，295407382 字节，SHA256 `04d7b897a7dd5741bd23a0036bbd6a1b479f91fe10ac6c255d4d00fe234ef23b`。开发配置，证书签名跳过；本机证据：`dist-dev/ppt-retest-review/delivery-evidence.json`。用户本地 10 页处理体验：已确认；首次授权验收：`PENDING`。
 
 ## 本轮范围确认与用户反馈 — 2026-10-12
 

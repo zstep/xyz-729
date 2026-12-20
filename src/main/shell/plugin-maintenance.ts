@@ -16,7 +16,7 @@ export function pnpmEntryPath(appPath: string, exists: (path: string) => boolean
 /** Resolve from the running installation, never from the managed Profile. */
 export function pluginPnpmRunnerPath(appPath: string): string {
   const require = createRequire(join(appPath, 'package.json'))
-  return join(require.resolve('dsh-desktop-market-installer/package.json'), '..', 'pnpm-runner.mjs')
+  return join(require.resolve('pengbao-desktop-market-installer/package.json'), '..', 'pnpm-runner.mjs')
 }
 
 export function upgradeTargets(

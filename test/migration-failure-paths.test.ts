@@ -17,7 +17,7 @@ import {
   registryLayout,
   writeDesired,
   writeGenerationMeta
-} from '../packages/dsh-desktop-market-installer/generations/registry'
+} from '../packages/pengbao-desktop-market-installer/generations/registry'
 
 /**
  * Regression tests for the failure paths called out in the Windows 0.7.1
@@ -93,10 +93,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 
-vi.mock('dsh-desktop-market-installer/generations/installer', async () => {
+vi.mock('pengbao-desktop-market-installer/generations/installer', async () => {
   const actual = await vi.importActual<
-    typeof import('../packages/dsh-desktop-market-installer/generations/installer')
-  >('../packages/dsh-desktop-market-installer/generations/installer')
+    typeof import('../packages/pengbao-desktop-market-installer/generations/installer')
+  >('../packages/pengbao-desktop-market-installer/generations/installer')
   return {
     ...actual,
     installGeneration: async (

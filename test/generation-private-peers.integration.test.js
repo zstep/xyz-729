@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
-import { installGeneration, verifyGenerationPeers } from '../packages/dsh-desktop-market-installer/generations/installer.mjs'
+import { installGeneration, verifyGenerationPeers } from '../packages/pengbao-desktop-market-installer/generations/installer.mjs'
 
 it('provisions a required private peer with real pnpm without fetching host or optional peers (#723)', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-private-peers-')))

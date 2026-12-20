@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
-const code = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const code = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 
 describe('workbench copy falls back to English for non-Chinese locales (#844)', () => {
   it('gates the English copy on non-Chinese instead of English-only', () => {

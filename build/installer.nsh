@@ -62,7 +62,7 @@
     FunctionEnd
 
     ; Auto-create the installation directory tree before install begins.
-    ; This allows users to type any path (e.g. D:\dsh-desktop) directly
+    ; This allows users to type any path (e.g. D:\pengbao-desktop) directly
     ; without needing to pre-create parent folders first.
     !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DshEnsureInstDirExists
 
@@ -93,7 +93,7 @@
       ; CHECK_APP_RUNNING force-kills the previous process, so will-quit never
       ; clears the session marker. Same-version overwrite would otherwise look
       ; like an unclean-exit. Delete is a no-op when the file is absent.
-      Delete "$APPDATA\dsh-desktop\desktop-service\session.json"
+      Delete "$APPDATA\pengbao-desktop\desktop-service\session.json"
     !macroend
   !endif
 !endif

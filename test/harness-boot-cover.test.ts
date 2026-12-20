@@ -14,22 +14,22 @@ import {
 
 describe('harness boot cover', () => {
   it('covers the packaged shell and legacy loopback page, but not other documents', () => {
-    expect(isHarnessBootCoverUrl('dsh-desktop://harness/')).toBe(true)
+    expect(isHarnessBootCoverUrl('pengbao-desktop://harness/')).toBe(true)
     expect(isHarnessBootCoverUrl('http://127.0.0.1:43129/')).toBe(true)
-    expect(isHarnessBootCoverUrl('dsh-desktop://harness.evil/')).toBe(false)
-    expect(isHarnessBootCoverUrl('dsh-desktop://user@harness/')).toBe(false)
+    expect(isHarnessBootCoverUrl('pengbao-desktop://harness.evil/')).toBe(false)
+    expect(isHarnessBootCoverUrl('pengbao-desktop://user@harness/')).toBe(false)
     expect(isHarnessBootCoverUrl('https://example.com/')).toBe(false)
     expect(isHarnessBootCoverUrl('file:///tmp/plugin-recovery.html')).toBe(false)
-    expect(isHarnessBootCoverUrl('dsh-desktop://desktop/safe-mode.html')).toBe(false)
+    expect(isHarnessBootCoverUrl('pengbao-desktop://desktop/safe-mode.html')).toBe(false)
   })
 
   it('hides the boot document without hiding the desktop cover', () => {
     expect(HARNESS_BOOT_COVER_CSS).toContain('body, body * { visibility: hidden !important; }')
-    expect(HARNESS_BOOT_COVER_CSS).toContain('#dsh-desktop-boot-cover')
+    expect(HARNESS_BOOT_COVER_CSS).toContain('#pengbao-desktop-boot-cover')
   })
 
   it('keeps an insert only when it still belongs to this Harness document', () => {
-    const harness = 'dsh-desktop://harness/'
+    const harness = 'pengbao-desktop://harness/'
     let session = noteHarnessBootCoverInstallStarted(createHarnessBootCoverSession())
     expect(shouldInstallHarnessBootCover(session, harness)).toBe(false)
     const kept = settleHarnessBootCoverInstall(session, session.generation, harness, 'css-1')
@@ -47,7 +47,7 @@ describe('harness boot cover', () => {
   })
 
   it('retires an in-flight insert when the page is revealed', () => {
-    const harness = 'dsh-desktop://harness/'
+    const harness = 'pengbao-desktop://harness/'
     let session = noteHarnessBootCoverInstallStarted(createHarnessBootCoverSession())
     const started = session.generation
     const revealed = noteHarnessBootCoverReveal(session)
@@ -58,7 +58,7 @@ describe('harness boot cover', () => {
   })
 
   it('returns the installed key on reveal and can restore it when removal fails', () => {
-    const harness = 'dsh-desktop://harness/'
+    const harness = 'pengbao-desktop://harness/'
     const installed = settleHarnessBootCoverInstall(
       noteHarnessBootCoverInstallStarted(createHarnessBootCoverSession()),
       0,
@@ -79,7 +79,7 @@ describe('window-owned boot cover', () => {
   function contents() {
     return {
       isDestroyed: () => false,
-      getURL: vi.fn(() => 'dsh-desktop://harness/'),
+      getURL: vi.fn(() => 'pengbao-desktop://harness/'),
       insertCSS: vi.fn(async () => 'css-1'),
       removeInsertedCSS: vi.fn(async (_key: string) => {})
     }

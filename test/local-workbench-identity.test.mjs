@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { validatePublishedCatalog } from '../packages/dsh-desktop-workbenches/catalog.mjs'
-import { isLocalPackageName, isLocalWorkbenchId, isRepositoryWorkbenchId, localWorkbenchId } from '../packages/dsh-desktop-workbenches/identity.mjs'
+import { validatePublishedCatalog } from '../packages/pengbao-desktop-workbenches/catalog.mjs'
+import { isLocalPackageName, isLocalWorkbenchId, isRepositoryWorkbenchId, localWorkbenchId } from '../packages/pengbao-desktop-workbenches/identity.mjs'
 
 describe('canonical local workbench identities', () => {
   it.each(['resume-review', '@team/resume-review', 'a'.repeat(214), '@a/' + 'b'.repeat(211)])('derives a stable identity from package %s only', name => {

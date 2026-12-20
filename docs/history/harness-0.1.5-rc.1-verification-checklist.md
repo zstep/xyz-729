@@ -14,7 +14,7 @@
 | 打包构建 | `npm run package:dev:mac:arm64`（或 `:x64` / `package:dev:win`） | 全部，含打包态模块解析 | — |
 
 原因：未打包的 Electron 拿得到 Node 内部 ESM loader，签名打包后拿不到。
-`cordis-plugin-loader`、`dsh-client-modules`、`dsh-desktop-hmr-fallback` 三者只在打包态生效，
+`cordis-plugin-loader`、`dsh-client-modules`、`pengbao-desktop-hmr-fallback` 三者只在打包态生效，
 **必须在 §4 用打包产物验证，dev 跑通不算数**。（注意：这三者与 §6 的
 `Harness stopped unexpectedly (exit code 0)` 无关，那是启动入口契约问题，已修复。）
 
@@ -161,11 +161,11 @@
 ### 4.2 desktop 插件闭包镜像（`@deepseek-ai/dsh` manifest 补丁）
 
 - [ ] `~/Library/Application Support/<产品名>/harness/profiles/web/node_modules/` 下能看到全部 5 个：
-      `dsh-ppt-composer`、`dsh-desktop-client-ui`、`dsh-desktop-hmr-fallback`、
-      `dsh-desktop-market-installer`、`dsh-desktop-preset-transfer`
+      `dsh-ppt-composer`、`pengbao-desktop-client-ui`、`pengbao-desktop-hmr-fallback`、
+      `pengbao-desktop-market-installer`、`pengbao-desktop-preset-transfer`
 - [ ] 界面上对应能力都在：PPT 模式按钮、Desktop 品牌 logo、插件市场入口、预设导入导出
 
-### 4.3 安全模式（`dsh-desktop-hmr-fallback`）
+### 4.3 安全模式（`pengbao-desktop-hmr-fallback`）
 
 - [ ] 从应用菜单进入安全模式 → 能正常启动到主界面
 - [ ] 安全模式下第三方插件被屏蔽，但 Desktop 品牌和基础功能在

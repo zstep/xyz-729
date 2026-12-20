@@ -35,9 +35,9 @@ describe('brand assets installation across Harness versions', () => {
       const file = path.join(dist, 'manifest.webmanifest')
       const first = await readFile(file, 'utf8')
       expect(JSON.parse(first).icons).toEqual([
-        { src: '/dsh-desktop-logo.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }, custom
+        { src: '/pengbao-desktop-logo.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }, custom
       ])
-      expect(await readFile(path.join(dist, 'dsh-desktop-logo.png'), 'utf8')).toBe('test-icon')
+      expect(await readFile(path.join(dist, 'pengbao-desktop-logo.png'), 'utf8')).toBe('test-icon')
       execute()
       expect(await readFile(file, 'utf8')).toBe(first)
     })

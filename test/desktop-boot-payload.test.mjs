@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { WebServer } from '@deepseek-ai/dsh-host-webserver'
-import { DESKTOP_BOOT_PATH, registerDesktopBootRoute } from '../packages/dsh-desktop-client-ui/boot.js'
-import { apply, inject } from '../packages/dsh-desktop-client-ui/index.js'
+import { DESKTOP_BOOT_PATH, registerDesktopBootRoute } from '../packages/pengbao-desktop-client-ui/boot.js'
+import { apply, inject } from '../packages/pengbao-desktop-client-ui/index.js'
 
 function harness() {
   const cleanups = []

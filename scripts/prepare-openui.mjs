@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(join(root, 'package.json'))
-const pkgDir = join(root, 'packages/dsh-desktop-openui')
+const pkgDir = join(root, 'packages/pengbao-desktop-openui')
 
 const EXPECTED = {
   '@openuidev/react-lang': '1.3.1',
@@ -75,7 +75,7 @@ const output = result.outputFiles.find(file => file.path.endsWith('.js') || file
 if (!output) throw new Error('OpenUI client bundle produced no JavaScript output')
 
 const bundle = `window.__ModuleLoader__.load({
-  id: 'dsh-desktop-openui',
+  id: 'pengbao-desktop-openui',
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;

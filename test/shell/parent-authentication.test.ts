@@ -18,7 +18,7 @@ describe('main-owned authentication credential', () => {
     await first
     expect(send).toHaveBeenCalledTimes(1)
     const cookie = await owner.readyCookie()
-    expect(cookie).toMatch(/^dsh-desktop-session=[A-Za-z0-9_-]{43}$/u)
+    expect(cookie).toMatch(/^pengbao-desktop-session=[A-Za-z0-9_-]{43}$/u)
     expect(Buffer.from(cookie.split('=')[1] ?? '', 'base64url')).toHaveLength(32)
     expect(messages[0]).toEqual({ type: 'desktop-auth', secret: cookie.split('=')[1] })
     expect(JSON.stringify(owner)).toBe('{}')

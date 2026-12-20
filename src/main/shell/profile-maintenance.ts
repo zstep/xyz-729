@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { inspectProfiles, repairProfilesIncrementally, type ProfileInspection, type ProfileMaintenanceResult } from '../profile/profile-maintenance'
 import { installProfileDependenciesWithDsh, type PackageCommandRuntime } from '../profile/profile-plugin-command'
-import { projectGenerations } from 'dsh-desktop-market-installer/generations/projection'
+import { projectGenerations } from 'pengbao-desktop-market-installer/generations/projection'
 import { installedDshEntryPath } from './upstream-api'
 
 export interface ShellProfileMaintenanceOptions {

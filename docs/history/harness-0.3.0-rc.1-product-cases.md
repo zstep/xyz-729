@@ -3,13 +3,13 @@
 ## 依据与版本
 
 - 依据：官方 [v0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) 与 [v0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) 发布说明，以及本轮已确认的桌面验收口径。rc.1 的产品流程和 rc.2 的电脑操作、安装流程都写在这一份文档里，在升到 `0.3.0-rc.2` 的正式包上执行。没有单独的 rc.1 安装包要测。官方远程连接不进入设置，手机入口仍走桌面自己的连接窗口。会话续跑保持关闭。语音输入、语音朗读、时间线、变更请求与工作树、连接器也保持关闭，只核对开关，不打开它们。自动电脑操作是内置插件配置里的开关，新安装默认关闭。旧版本已经打开的，升级后保持打开，测试人员可以再手动关掉。侧栏对话和 IM 即时通讯在 Harness 里是实验包，默认 Profile 不安装，本轮不要求安装后再测。
-- 目标代码：仓库 `dsh-desktop`，分支 `upgrade/harness-0.3.0-rc.1`，已提交基线 `ec6caabb`。rc.2 升级和安装器清场仍在该提交之上的未提交工作树。TC-RC1UI-001 至 010、015 和 016 使用由这套代码打出的 macOS Apple 芯片正式包。011 至 014 使用同一工作树打出的 Windows 安装包。安装后的应用名是 DSH Desktop。
+- 目标代码：仓库 `pengbao-desktop`，分支 `upgrade/harness-0.3.0-rc.1`，已提交基线 `ec6caabb`。rc.2 升级和安装器清场仍在该提交之上的未提交工作树。TC-RC1UI-001 至 010、015 和 016 使用由这套代码打出的 macOS Apple 芯片正式包。011 至 014 使用同一工作树打出的 Windows 安装包。安装后的应用名是 DSH Desktop。
 - 参考旧用例：[harness-0.2.3-alpha.4-product-cases.md](./harness-0.2.3-alpha.4-product-cases.md) 使用 `TC-A4UI-*`。本文用 `TC-RC1UI-*`，不改写旧编号。
 - 本文用例均为新编，测试结果是「待执行」。开发命令 `npm run dev`、应用名 `DSH Desktop Dev`，以及 2026-12-14 在开发窗口里点过的界面，都不能当作这些流程已通过。
 
 ## 环境与范围
 
-被测对象是已安装的正式包。安装文件名为 `dsh-desktop-mac-arm64.dmg`。安装后从启动台或「应用程序」打开 DSH Desktop。窗口和关于信息里的名称是 DSH Desktop。用户数据目录名是 `dsh-desktop`。
+被测对象是已安装的正式包。安装文件名为 `pengbao-desktop-mac-arm64.dmg`。安装后从启动台或「应用程序」打开 DSH Desktop。窗口和关于信息里的名称是 DSH Desktop。用户数据目录名是 `pengbao-desktop`。
 
 开始前退出 DSH Desktop Dev 和 BISHENG，避免和正式包抢同一个手机端口。正式包的手机端口是 43127。界面语言为简体中文。
 
@@ -21,13 +21,13 @@
 
 | 代号 | 准备方法 | 检查 |
 | --- | --- | --- |
-| 正式包 | 安装本次交付的 `dsh-desktop-mac-arm64.dmg`，打开 DSH Desktop。 | 关于信息或设置里的名称是 DSH Desktop，不是 DSH Desktop Dev。 |
+| 正式包 | 安装本次交付的 `pengbao-desktop-mac-arm64.dmg`，打开 DSH Desktop。 | 关于信息或设置里的名称是 DSH Desktop，不是 DSH Desktop Dev。 |
 | 含内容的会话 | 待研发确认。需要一条不含凭据、已经有可见回复、标题可识别的会话，放在这台测试机的正式包用户数据里。 | 未交付前，不使用个人真实会话，也不为造数据去发送模型请求。 |
 | 手机端口 | 正式包固定使用 43127。 | 只在「连接移动设备」窗口的链接里核对这个端口。DSH Desktop Dev 和 BISHENG 已退出。 |
 | 旧版已开 | 上一正式版 Windows 安装包，安装到一个空目录。在该版本里打开电脑操作，直到任务管理器里能看到 `dsh-cua-windows.exe`，并且「打开文件所在的位置」位于这个安装目录。旧版本的菜单名称按实际界面记录。 | 覆盖安装前不要手动结束这个进程。没有上一正式版安装包时，011 和 014 记阻塞，不用开发窗口代替。 |
 | 旧版未开 | 另一台虚拟机或另一个安装目录上的上一正式版。全程不要打开电脑操作。 | 任务管理器里没有从该安装目录启动的 `dsh-cua-windows.exe`。 |
 | 新 Windows 包 | 本次工作树打出的 Windows 安装包，覆盖到上面的同一目录。 | 安装窗口的产品名是 DSH Desktop。 |
-| 旧版 Mac 已开 | 上一正式版 macOS 安装包。在该版本里打开电脑操作后正常退出。旧版本菜单名称按实际界面记录。 | 换新包前不要删除用户数据目录 `dsh-desktop`。没有上一正式版安装包时，015 记阻塞。 |
+| 旧版 Mac 已开 | 上一正式版 macOS 安装包。在该版本里打开电脑操作后正常退出。旧版本菜单名称按实际界面记录。 | 换新包前不要删除用户数据目录 `pengbao-desktop`。没有上一正式版安装包时，015 记阻塞。 |
 
 ## 需求覆盖
 

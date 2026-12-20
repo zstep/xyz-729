@@ -798,9 +798,9 @@ Expected: FAIL on the new `describe`.
     ```yaml
         env:
           SMOKE_EXE: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != '') && 'dist\win-unpacked\DSH Desktop.exe' || 'dist-dev\win-unpacked\DSH Desktop Dev.exe' }}
-          SMOKE_USERDATA: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != '') && 'dsh-desktop' || 'dsh-desktop-dev' }}
+          SMOKE_USERDATA: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != '') && 'pengbao-desktop' || 'pengbao-desktop-dev' }}
     ```
-  - in the script body replace `$userData = Join-Path $env:APPDATA 'dsh-desktop-dev'` with `$userData = Join-Path $env:APPDATA $env:SMOKE_USERDATA` and `$executable = 'dist-dev\win-unpacked\DSH Desktop Dev.exe'` with `$executable = $env:SMOKE_EXE`. Leave every other line unchanged.
+  - in the script body replace `$userData = Join-Path $env:APPDATA 'pengbao-desktop-dev'` with `$userData = Join-Path $env:APPDATA $env:SMOKE_USERDATA` and `$executable = 'dist-dev\win-unpacked\DSH Desktop Dev.exe'` with `$executable = $env:SMOKE_EXE`. Leave every other line unchanged.
 - **Delete** the entire "Publish validated Windows development pre-release" step.
 - `windows-x64-unsigned` upload: `if: startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != ''`
 - `windows-x64-dev` upload: `if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.prerelease_tag == '' }}`

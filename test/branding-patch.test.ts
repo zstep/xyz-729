@@ -21,7 +21,7 @@ describe('DSH Desktop sidebar branding', () => {
       'utf8'
     )
 
-    expect(client).toContain('runningContent,children:[(0,react_jsx_runtime.jsx)(`img`,{className:ChatView_module_css_default.runningIcon,src: "dsh-desktop://desktop/pengbao-b2-mark.png"')
+    expect(client).toContain('runningContent,children:[(0,react_jsx_runtime.jsx)(`img`,{className:ChatView_module_css_default.runningIcon,src: "pengbao-desktop://desktop/pengbao-b2-mark.png"')
     expect(client).not.toContain('children:[(0,react_jsx_runtime.jsx)(RunningWhaleTail')
     expect(client).toContain('"chat.deepDiving": "鹏宝 AI 思考中"')
     expect(client).toContain('"chat.deepDivingFor": "鹏宝 AI 思考中，用时 {duration} ···"')
@@ -81,7 +81,7 @@ describe('DSH Desktop sidebar branding', () => {
     expect(dark.height).toBe(192)
     expect(dark.hasAlpha).toBe(true)
     expect(manifestInstaller).toContain("path.join(projectRoot, 'build', 'app-icon.png')")
-    expect(manifestInstaller).toContain("src: '/dsh-desktop-logo.png', sizes: '1024x1024'")
+    expect(manifestInstaller).toContain("src: '/pengbao-desktop-logo.png', sizes: '1024x1024'")
     expect(splash).toContain('src="pengbao-b2-mark.png"')
   })
 })

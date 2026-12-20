@@ -219,7 +219,7 @@ jobs:
           path: |
             .build/office-template-cache
             .build/ppt-runtime
-          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/dsh-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
+          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/pengbao-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
           restore-keys: desktop-generated-assets-v1-
       - name: Record macOS stage (build start)
         run: echo "stage=build-start" >> "$RUNNER_TEMP/macos-check.log"
@@ -307,7 +307,7 @@ jobs:
         env:
           CSC_KEYCHAIN: ${{ steps.signing_keychain.outputs.keychain }}
         run: |
-          dmg_path="dist/dsh-desktop-mac-${{ matrix.arch }}.dmg"
+          dmg_path="dist/pengbao-desktop-mac-${{ matrix.arch }}.dmg"
           identity="$(security find-identity -v -p codesigning "$CSC_KEYCHAIN" | awk '/Developer ID Application/ { print $2; exit }')"
           test -n "$identity" || { echo "::error::Developer ID Application identity not found"; exit 1; }
           codesign --keychain "$CSC_KEYCHAIN" --sign "$identity" --timestamp --force "$dmg_path"
@@ -352,10 +352,10 @@ jobs:
             echo "stapler validate failed on app_path, retrying in $((attempt * 10))s (attempt $attempt/6)..."
             sleep $((attempt * 10))
           done
-          codesign --verify --verbose=2 dist/dsh-desktop-mac-${{ matrix.arch }}.dmg
-          spctl --assess --type open --context context:primary-signature --verbose=4 dist/dsh-desktop-mac-${{ matrix.arch }}.dmg
+          codesign --verify --verbose=2 dist/pengbao-desktop-mac-${{ matrix.arch }}.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=4 dist/pengbao-desktop-mac-${{ matrix.arch }}.dmg
           for attempt in 1 2 3 4 5 6; do
-            if xcrun stapler validate dist/dsh-desktop-mac-${{ matrix.arch }}.dmg; then break; fi
+            if xcrun stapler validate dist/pengbao-desktop-mac-${{ matrix.arch }}.dmg; then break; fi
             if [ "$attempt" -eq 6 ]; then exit 1; fi
             echo "stapler validate failed on dmg, retrying in $((attempt * 10))s (attempt $attempt/6)..."
             sleep $((attempt * 10))
@@ -365,7 +365,7 @@ jobs:
         run: |
           set -euo pipefail
           resources="dist/${{ matrix.app-directory }}/DSH Desktop.app/Contents/Resources"
-          sidecar="dist/dsh-desktop-mac-${{ matrix.arch }}.runtime.json"
+          sidecar="dist/pengbao-desktop-mac-${{ matrix.arch }}.runtime.json"
           node scripts/release/final-runtime-manifest.cjs create "$resources" "$sidecar" darwin ${{ matrix.arch }}
           node scripts/release/final-runtime-manifest.cjs verify "$resources" "$sidecar" darwin ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
@@ -374,11 +374,11 @@ jobs:
           name: ${{ matrix.artifact }}
           retention-days: 7
           path: |
-            dist/dsh-desktop-mac-${{ matrix.arch }}.dmg
-            dist/dsh-desktop-mac-${{ matrix.arch }}.zip
-            dist/dsh-desktop-mac-${{ matrix.arch }}.zip.blockmap
+            dist/pengbao-desktop-mac-${{ matrix.arch }}.dmg
+            dist/pengbao-desktop-mac-${{ matrix.arch }}.zip
+            dist/pengbao-desktop-mac-${{ matrix.arch }}.zip.blockmap
             dist/latest-mac-${{ matrix.arch }}.yml
-            dist/dsh-desktop-mac-${{ matrix.arch }}.runtime.json
+            dist/pengbao-desktop-mac-${{ matrix.arch }}.runtime.json
           compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -476,7 +476,7 @@ jobs:
           path: |
             .build/office-template-cache
             .build/ppt-runtime
-          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/dsh-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
+          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/pengbao-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
           restore-keys: |
             desktop-generated-assets-v1-
       - run: npm run build
@@ -558,7 +558,7 @@ jobs:
           path: |
             .build/office-template-cache
             .build/ppt-runtime
-          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/dsh-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
+          key: desktop-generated-assets-v1-${{ hashFiles('scripts/office-runtime/**', 'packages/pengbao-desktop-office/**', 'scripts/*ppt*.mjs', 'scripts/ppt/**', 'packages/ppt-runtime/**', 'package-lock.json') }}
           restore-keys: desktop-generated-assets-v1-
       - run: npm run build
       - name: Typecheck shared code on Windows
@@ -773,9 +773,9 @@ jobs:
         with:
           name: windows-x64-unsigned
           path: |
-            dist/dsh-desktop-windows-x64-setup.exe
+            dist/pengbao-desktop-windows-x64-setup.exe
             dist/win-unpacked.tar.gz
-            dist/dsh-desktop-windows-x64-setup.exe.blockmap
+            dist/pengbao-desktop-windows-x64-setup.exe.blockmap
             dist/latest.yml
           compression-level: 0
           if-no-files-found: error
@@ -999,7 +999,7 @@ jobs:
             --config.directories.output="$WINDOWS_SIGNING_WORK_DIR/release"
           # Hash the signed resources without writing back into the application.
           resources="$WINDOWS_SIGNING_WORK_DIR/release/win-unpacked/resources"
-          sidecar="$WINDOWS_SIGNING_WORK_DIR/release/dsh-desktop-windows-x64.runtime.json"
+          sidecar="$WINDOWS_SIGNING_WORK_DIR/release/pengbao-desktop-windows-x64.runtime.json"
           node scripts/release/final-runtime-manifest.cjs create "$resources" "$sidecar" win32 x64
           node scripts/release/final-runtime-manifest.cjs verify "$resources" "$sidecar" win32 x64
           rm -rf "$WINDOWS_SIGNING_WORK_DIR/release/win-unpacked" "$WINDOWS_SIGNING_WORK_DIR/release/win-unpacked.tar.gz"
@@ -1057,10 +1057,10 @@ jobs:
           name: windows-x64
           retention-days: 7
           path: |
-            ${{ runner.temp }}/dsh-windows-${{ github.run_id }}/release/dsh-desktop-windows-x64-setup.exe
-            ${{ runner.temp }}/dsh-windows-${{ github.run_id }}/release/dsh-desktop-windows-x64-setup.exe.blockmap
+            ${{ runner.temp }}/dsh-windows-${{ github.run_id }}/release/pengbao-desktop-windows-x64-setup.exe
+            ${{ runner.temp }}/dsh-windows-${{ github.run_id }}/release/pengbao-desktop-windows-x64-setup.exe.blockmap
             ${{ runner.temp }}/dsh-windows-${{ github.run_id }}/release/latest.yml
-            ${{ runner.temp }}/dsh-windows-${{ github.run_id }}/release/dsh-desktop-windows-x64.runtime.json
+            ${{ runner.temp }}/dsh-windows-${{ github.run_id }}/release/pengbao-desktop-windows-x64.runtime.json
           compression-level: 0
           if-no-files-found: error
       - name: Remove local signing files

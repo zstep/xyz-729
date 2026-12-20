@@ -26,7 +26,7 @@ it('validates peers with real Harness interception despite stale shared links', 
     await writeFile(entry, `
       import { Context } from ${JSON.stringify(moduleUrl('node_modules/@deepseek-ai/cordis/lib/index.js'))};
       import { createRuntimeResolution, PluginPackages, loadProfileDirectory } from ${JSON.stringify(moduleUrl('node_modules/@deepseek-ai/dsh-app-boot/lib/index.js'))};
-      import { verifyGenerationPeers } from ${JSON.stringify(moduleUrl('packages/dsh-desktop-market-installer/generations/installer.mjs'))};
+      import { verifyGenerationPeers } from ${JSON.stringify(moduleUrl('packages/pengbao-desktop-market-installer/generations/installer.mjs'))};
       import { createRequire } from 'node:module';
       const home = ${JSON.stringify(home)};
       const anchor = ${JSON.stringify(resolve('node_modules/@deepseek-ai/dsh/package.json'))};

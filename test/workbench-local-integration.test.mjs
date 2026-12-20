@@ -8,8 +8,8 @@ import * as ReactDOM from 'react-dom'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply } from '../packages/dsh-desktop-workbenches/index.js'
-import { isLocalPackageName, localWorkbenchId } from '../packages/dsh-desktop-workbenches/identity.mjs'
+import { apply } from '../packages/pengbao-desktop-workbenches/index.js'
+import { isLocalPackageName, localWorkbenchId } from '../packages/pengbao-desktop-workbenches/identity.mjs'
 
 const roots = []
 afterEach(async () => {
@@ -30,7 +30,7 @@ async function fixture(document = { querySelector: () => null }) {
     connection: { fetch: { register(route) { routes.set(route.path, route) } } } }, { root })
   const values = new Map()
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }
-  const source = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+  const source = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
   let exports
   vm.runInNewContext(source, {
     window: { localStorage: storage, sessionStorage: storage, __ModuleLoader__: { load({ factory }) {

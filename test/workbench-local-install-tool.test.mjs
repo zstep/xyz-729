@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { localWorkbenchInstallTool } from '../packages/dsh-desktop-workbenches/local-install-tool.mjs'
-import { readPackedManifest } from '../packages/dsh-desktop-workbenches/market-install.mjs'
+import { localWorkbenchInstallTool } from '../packages/pengbao-desktop-workbenches/local-install-tool.mjs'
+import { readPackedManifest } from '../packages/pengbao-desktop-workbenches/market-install.mjs'
 
 const roots = []
 afterEach(async () => Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))))
@@ -13,7 +13,7 @@ async function archive() {
   const root = await mkdtemp(join(tmpdir(), 'workbench-tool-'))
   roots.push(root)
   const manifest = { name: 'local-tool-probe', version: '1.0.0', exports: { './client': './client.js' },
-    dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['dsh-desktop-workbenches'] } } }
+    dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['pengbao-desktop-workbenches'] } } }
   const body = Buffer.from(JSON.stringify(manifest))
   const header = Buffer.alloc(512)
   header.write('package/package.json')

@@ -57,7 +57,7 @@
 - 安装的官方 Harness：`0.2.0-rc.2`；源码标签 `dsh-v0.2.0-rc.2@639ed015397290b3745d163aafe02ffee4aa3f84`。官方 Office 依赖、服务注入、工具和客户端协议均按该版本接入。
 - 原 Word / Excel PR：#387、#424 均 CLOSED，合并时间为空。复用 #424 的 `08fe8ce64db6e30ebc701be8120fd4aca2ec0c2e` 中六个案例原始文件和六个业务 Skill。
 - 官方 Office / 离线 Python 已由 #649 进入 V0.12.0；本次复用现有安装级运行时和 `@deepseek-ai/libreoffice-kit@0.1.3`。Python 3.12.14、python-docx、openpyxl 等依赖继续使用仓库锁定版本。
-- 工作树：`.worktrees/dsh-desktop-v012-office-templates`。相邻 PPT 验收和旧 Office 工作树保持原状态。
+- 工作树：`.worktrees/pengbao-desktop-v012-office-templates`。相邻 PPT 验收和旧 Office 工作树保持原状态。
 
 ## Office r9：精简 Excel 案例与双页阅读 — 2026-10-10
 
@@ -130,7 +130,7 @@ Word 卡片使用浅蓝背景，Excel 使用浅绿背景，前景文档带圆角
 
 ## 依赖与执行路径
 
-`dsh-desktop-office` 保留官方 `office-docx`、`office-xlsx`、`office-pptx`，通过独立的 `dsh-desktop-office-business` provider 加入业务方法。客户端使用公开 Slots、Locale、Connection；Host 在已鉴权的 Connection 通道注册精确 Office 路由。模板目录保留完整 SHA-256 与版本，预览和选择都校验当前版本。
+`pengbao-desktop-office` 保留官方 `office-docx`、`office-xlsx`、`office-pptx`，通过独立的 `pengbao-desktop-office-business` provider 加入业务方法。客户端使用公开 Slots、Locale、Connection；Host 在已鉴权的 Connection 通道注册精确 Office 路由。模板目录保留完整 SHA-256 与版本，预览和选择都校验当前版本。
 
 Agent 每一步从当前会话恢复格式和案例上下文，覆盖压缩、恢复及任务中途选择。`office_template` 工具校验所选版本、当前工作区写入策略和调用取消信号，通过官方 Sandbox/Subprocess 执行固定资源复制器，在工作区创建独立目录。复制完成核对文件哈希，并记录审计事件。Word 案例返回稳定段落和原生文字样式 ID，后续通过 `office_template_write` 填写内容并沿用源件版式；官方 Skill 负责内容复核与渲染，`present` 在准入前验证当前 DOCX 字节。Excel 由官方 Skill、安装级 Python 和 Kit 制作与复核。详见 [Word 制作与交付](office-runtime.md#word-原生模板制作与交付)。
 

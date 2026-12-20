@@ -70,7 +70,7 @@ async function main() {
   })
 
   const secret = randomBytes(32).toString('base64url')
-  const cookie = `dsh-desktop-session=${secret}`
+  const cookie = `pengbao-desktop-session=${secret}`
   let handedOff = false
   let output = ''
   let launchError

@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { SystemPrompt, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as desktop from '../packages/dsh-desktop-client-ui/index.js'
+import * as desktop from '../packages/pengbao-desktop-client-ui/index.js'
 
 const roots = []
 afterEach(async () => { for (const ctx of roots.splice(0)) await ctx.fiber.dispose() })

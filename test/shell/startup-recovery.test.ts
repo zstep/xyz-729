@@ -105,8 +105,8 @@ describe('startup recovery page', () => {
     expect(readStartupRecoveryNavigation('dsh-recovery://quit')).toBe('quit')
     expect(readStartupRecoveryNavigation('dsh-recovery://upgrade?plugin=example-plugin')).toBeUndefined()
     expect(readStartupRecoveryNavigation('https://dshdesktop.com/')).toBeUndefined()
-    expect(isStartupRecoveryPageUrl('dsh-desktop://desktop/plugin-recovery.html?state=%7B%7D')).toBe(true)
-    expect(isStartupRecoveryPageUrl('dsh-desktop://desktop/safe-mode.html')).toBe(false)
+    expect(isStartupRecoveryPageUrl('pengbao-desktop://desktop/plugin-recovery.html?state=%7B%7D')).toBe(true)
+    expect(isStartupRecoveryPageUrl('pengbao-desktop://desktop/safe-mode.html')).toBe(false)
   })
 
   it('uses the existing recovery view model and does not add operation history', () => {

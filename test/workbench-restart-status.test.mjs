@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createRestartStatus, readLocalWorkbenchSnapshot } from '../packages/dsh-desktop-workbenches/restart-status.mjs'
+import { createRestartStatus, readLocalWorkbenchSnapshot } from '../packages/pengbao-desktop-workbenches/restart-status.mjs'
 
 const roots = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
@@ -17,7 +17,7 @@ async function fixture() {
     await mkdir(directory, { recursive: true })
     await writeFile(join(profile, 'package.json'), JSON.stringify({ dependencies: { [name]: 'file:./local-workbench' } }))
     await writeFile(join(directory, 'package.json'), JSON.stringify({ name, version: '1.0.0', exports: { './client': './client.js' },
-      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['dsh-desktop-workbenches'] } }, ...overrides }))
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['pengbao-desktop-workbenches'] } }, ...overrides }))
     await writeFile(join(directory, 'client.js'), 'initial workbench')
     await writeFile(join(directory, 'cordis.patch.yml'), 'plugins: []')
     return directory
@@ -92,7 +92,7 @@ describe('local workbench restart detection', () => {
   it('accepts a package-relative patch path without a dot prefix', async () => {
     const { home, install } = await fixture()
     await install('plain-patch-workbench', {
-      dsh: { bundle: { patch: 'cordis.patch.yml' }, client: { platform: 'web', inject: ['dsh-desktop-workbenches'] } }
+      dsh: { bundle: { patch: 'cordis.patch.yml' }, client: { platform: 'web', inject: ['pengbao-desktop-workbenches'] } }
     })
     expect(Object.keys(await readLocalWorkbenchSnapshot(home))).toEqual(['plain-patch-workbench'])
   })

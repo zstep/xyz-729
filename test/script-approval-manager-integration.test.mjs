@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PluginManager } from '@deepseek-ai/dsh-plugin-manager'
-import { createGenerationPackageBackend } from '../packages/dsh-desktop-market-installer/generations/package-backend.mjs'
-import { generationBuildApprovals } from '../packages/dsh-desktop-market-installer/generations/installer.mjs'
-import { registryLayout } from '../packages/dsh-desktop-market-installer/generations/registry.mjs'
+import { createGenerationPackageBackend } from '../packages/pengbao-desktop-market-installer/generations/package-backend.mjs'
+import { generationBuildApprovals } from '../packages/pengbao-desktop-market-installer/generations/installer.mjs'
+import { registryLayout } from '../packages/pengbao-desktop-market-installer/generations/registry.mjs'
 
 const roots = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })

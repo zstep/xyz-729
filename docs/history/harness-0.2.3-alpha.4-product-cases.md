@@ -3,7 +3,7 @@
 ## 依据与版本
 
 - 依据：官方 [v0.2.3-alpha.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4) 发布说明，以及本轮已确认的验收口径。运行时升到 `0.2.3-alpha.4`。不移植官方桌面的 stable / develop / nightly 更新通道。Computer Use、会话续跑、Environment（SSH）不在出厂 Profile 和 Safe Mode 里启用。添加工作区继续使用操作系统文件夹面板。
-- 目标代码：仓库 `dsh-desktop`，分支 `V0.15.1`，已提交基线 `6b53306a`。升级改动仍在该提交之上的未提交工作树，没有发布标签，也没有安装包。
+- 目标代码：仓库 `pengbao-desktop`，分支 `V0.15.1`，已提交基线 `6b53306a`。升级改动仍在该提交之上的未提交工作树，没有发布标签，也没有安装包。
 - 参考旧用例：[harness-0.2.3-alpha.4-test-cases.md](./harness-0.2.3-alpha.4-test-cases.md) 保留 `TC-HARNESS-*` 编号和已有执行记录。本文用 `TC-A4UI-*`，不改写那份编号。
 - 本文用例均为新编，测试结果是「待执行」。2026-12-08 对开发窗口做过的启动记录不能当作这些流程已通过。
 
@@ -15,7 +15,7 @@
 DSH_DEV_PROFILE=dsh-alpha4-flow npm run dev
 ```
 
-不要使用正式用户目录 `dsh-desktop`，也不要使用 BISHENG 的用户目录。不要写入真实账号、Token 或模型密钥，不要发送会调用模型的消息。
+不要使用正式用户目录 `pengbao-desktop`，也不要使用 BISHENG 的用户目录。不要写入真实账号、Token 或模型密钥，不要发送会调用模型的消息。
 
 开发机 Node 需满足 `^24.22.3 || >=26.13.1`。这条只约束 `npm run dev`。已安装客户端使用安装包自带的 Node，不读取用户电脑上的 Node。安装包尚未打出，所以「检查更新」和「低版本 Node 机器安装」还不能在本文件里执行出结论。
 

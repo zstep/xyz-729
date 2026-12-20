@@ -1,4 +1,4 @@
-export const HARNESS_SHELL_URL = 'dsh-desktop://harness/'
+export const HARNESS_SHELL_URL = 'pengbao-desktop://harness/'
 export const HARNESS_BOOT_DOCUMENT_CHANNEL = 'harness:boot-document'
 export const HARNESS_BOOT_CHANNEL = 'harness:boot'
 export const HARNESS_BOOT_FAILED_CHANNEL = 'harness:boot-failed'
@@ -12,7 +12,7 @@ export function isHarnessShellUrl(rawUrl: string): boolean {
   try {
     const url = new URL(rawUrl)
     if (url.username !== '' || url.password !== '') return false
-    return (url.protocol === 'dsh-desktop:' && url.host === 'harness') ||
+    return (url.protocol === 'pengbao-desktop:' && url.host === 'harness') ||
       (url.protocol === 'dsh-app:' && url.host === 'app')
   } catch {
     return false

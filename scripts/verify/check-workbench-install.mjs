@@ -198,7 +198,7 @@ async function makeFixture(name, title, scripts) {
   await writeFile(join(directory, 'package.json'), JSON.stringify({
     name, version: '1.0.0', type: 'module',
     exports: { '.': './index.js', './client': './client.js', './package.json': './package.json', './cordis.patch.yml': './cordis.patch.yml' },
-    dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['dsh-desktop-workbenches'] } },
+    dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['pengbao-desktop-workbenches'] } },
     ...(scripts ? { scripts: { postinstall: `"${executable}" build.cjs` } } : {})
   }))
   await writeFile(join(directory, 'index.js'), `export const name = ${JSON.stringify(name)}\nexport function apply() {}\n`)

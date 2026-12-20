@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createWorkbenchConversation, createInstructionSource, INSTRUCTION_SOURCE } from '../packages/dsh-desktop-workbenches/create-workbench.mjs'
+import { createWorkbenchConversation, createInstructionSource, INSTRUCTION_SOURCE } from '../packages/pengbao-desktop-workbenches/create-workbench.mjs'
 
 function setup() {
   const state = { draft: '', attachmentIds: [], phase: 'plain' }

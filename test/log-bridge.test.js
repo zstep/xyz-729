@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import * as bridge from '../packages/dsh-desktop-log-bridge/index.js'
+import * as bridge from '../packages/pengbao-desktop-log-bridge/index.js'
 import { patchPath } from './patch-path'
 
 const { BRIDGE_READY_LINE, bridgeLines, createLimitedWriter } = bridge
@@ -83,19 +83,19 @@ describe('desktop log bridge', () => {
     time = 60_000
     write(['[harness-log] warn loop: next window'])
     expect(written.slice(-2)).toEqual([
-      '[harness-log] warn dsh-desktop-log-bridge: dropped 5 message(s) over the rate limit\n',
+      '[harness-log] warn pengbao-desktop-log-bridge: dropped 5 message(s) over the rate limit\n',
       '[harness-log] warn loop: next window\n'
     ])
   })
 
   it('is composed into both the normal and the Safe Mode profile', async () => {
-    for (const file of ['dsh-desktop.patch.yml', 'dsh-desktop-safe.patch.yml']) {
+    for (const file of ['pengbao-desktop.patch.yml', 'pengbao-desktop-safe.patch.yml']) {
       const patch = await readFile(join(process.cwd(), 'build', file), 'utf8')
-      expect(patch).toContain('name: dsh-desktop-log-bridge')
+      expect(patch).toContain('name: pengbao-desktop-log-bridge')
     }
     const manifest = JSON.parse(await readFile(join(process.cwd(), 'package.json'), 'utf8'))
-    expect(manifest.dependencies['dsh-desktop-log-bridge']).toBe('file:packages/dsh-desktop-log-bridge')
+    expect(manifest.dependencies['pengbao-desktop-log-bridge']).toBe('file:packages/pengbao-desktop-log-bridge')
     const dshPatch = await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')
-    expect(dshPatch).toContain('"dsh-desktop-log-bridge": "0.1.0"')
+    expect(dshPatch).toContain('"pengbao-desktop-log-bridge": "0.1.0"')
   })
 })

@@ -6,7 +6,7 @@ index c4e550d..853e132 100644
  * are cloned too, so the tree owns every entry it mounts. The index is built
  * in the same pass, so a patch that does not apply owns nothing.
  */
-+const PENGBAO_MANAGED_PACKAGES = /* @__PURE__ */ new Set(["dsh-image-generation", "dsh-desktop-imagegen", "dsh-desktop-model-service"]);
++const PENGBAO_MANAGED_PACKAGES = /* @__PURE__ */ new Set(["dsh-image-generation", "pengbao-desktop-imagegen", "pengbao-desktop-model-service"]);
  function applyPatches(data, patches, warn = () => {}) {
  	data = structuredClone(data);
  	const entries = /* @__PURE__ */ new Map();
@@ -200,7 +200,7 @@ index c4e550d..853e132 100644
 +		owner.packageDir = packageDir;
  		const bundleManifest = readProfileManifest(binName, packageDir);
 +		owner.version = bundleManifest.version;
-+		owner.workbench = Array.isArray(bundleManifest.dsh?.client?.inject) && bundleManifest.dsh.client.inject.includes("dsh-desktop-workbenches");
++		owner.workbench = Array.isArray(bundleManifest.dsh?.client?.inject) && bundleManifest.dsh.client.inject.includes("pengbao-desktop-workbenches");
  		const bundle = bundleManifest.dsh?.bundle;
  		if (bundle === void 0) throw new Error(`${binName}: profile bundle ${JSON.stringify(packageName)} declares no dsh.bundle in its package.json`);
  		assertBundlePlatform(bundle.platforms, process.platform);
@@ -262,11 +262,11 @@ index c4e550d..853e132 100644
 +	// Installation-owned rows stay editable defaults: an exact package source
 +	// with no config becomes a base layer so Profile settings can override it.
 +	const editableDefaults = /* @__PURE__ */ new Map();
-+	for (const [id, name] of [["imagegen", "dsh-desktop-imagegen"], ["dsh-desktop-model-service", "dsh-desktop-model-service"]]) try {
++	for (const [id, name] of [["imagegen", "pengbao-desktop-imagegen"], ["pengbao-desktop-model-service", "pengbao-desktop-model-service"]]) try {
 +		editableDefaults.set(id, pathToFileURL(createRequire(context.installAnchor).resolve(name)).href);
 +	} catch {}
 +	const bundleLayers = readBundlePatches(binName, context, initialProfile);
-+	const MANAGED = new Set(["dsh-image-generation", "dsh-desktop-imagegen", "dsh-desktop-model-service"]);
++	const MANAGED = new Set(["dsh-image-generation", "pengbao-desktop-imagegen", "pengbao-desktop-model-service"]);
 +	const provided = new Set(bundleLayers.flatMap((layer) => Array.isArray(layer.insert) ? layer.insert.map((row) => row.name).filter((name) => typeof name === "string" && MANAGED.has(name)) : []));
 +	const defaults = [];
 +	const overlays = context.overlayPaths.flatMap((path) => loadOverlayPatches(binName, path)).map((patch) => {

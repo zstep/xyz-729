@@ -262,7 +262,7 @@ export async function fetchPluginVersionsFromRegistry(
         signal: controller.signal,
         // Full metadata preserves custom dsh.minVersion; abbreviated install
         // metadata is insufficient for this compatibility check.
-        headers: { accept: 'application/json', 'user-agent': 'dsh-desktop' }
+        headers: { accept: 'application/json', 'user-agent': 'pengbao-desktop' }
       })
       if (!res.ok) {
         reportFailure(`${registry}: HTTP ${res.status}`)

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Config } from '@deepseek-ai/dsh-persona'
 import { isMap, isSeq, parseDocument } from 'yaml'
 import { describe, expect, it } from 'vitest'
-import { migratePersonaPrefix as migratePersonaPrefixJs } from '../packages/dsh-desktop-preset-transfer/persona-prefix.js'
+import { migratePersonaPrefix as migratePersonaPrefixJs } from '../packages/pengbao-desktop-preset-transfer/persona-prefix.js'
 import {
   migrateUserPresetPersonaPrefixes,
   writeTextAtomically
@@ -344,7 +344,7 @@ describe('persona prefix rewrite', () => {
 
   it('declares yaml as a direct preset-transfer dependency and keeps the helper private', async () => {
     const manifest = JSON.parse(await readFile(
-      new URL('../packages/dsh-desktop-preset-transfer/package.json', import.meta.url),
+      new URL('../packages/pengbao-desktop-preset-transfer/package.json', import.meta.url),
       'utf8'
     )) as { dependencies?: Record<string, string>; exports?: Record<string, unknown> }
     expect(manifest.dependencies?.yaml).toMatch(/2\.8\.3/)

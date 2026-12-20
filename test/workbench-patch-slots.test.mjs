@@ -99,7 +99,7 @@ describe('0.2.3 workbench patch slots', () => {
       }
     }))
     expect(markup.match(/data-dsh-sidebar-new-session=""/g)).toHaveLength(1)
-    const workbenchCode = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+    const workbenchCode = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
     const visibilityRule = workbenchCode.match(/html\[data-dsh-workbench-active\] \[data-dsh-sidebar-new-session\]\{[^}]+\}/)[0]
     const dom = new JSDOM(`<html><head><style>${visibilityRule}</style></head><body>${markup}${headerMarkup}</body></html>`)
     const buttons = dom.window.document.querySelectorAll('[data-dsh-sidebar-new-session]')

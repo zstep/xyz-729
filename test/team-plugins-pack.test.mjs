@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { packPluginDirectory, resolveInstalledPluginPackage } from '../packages/dsh-desktop-team-plugins/pack.mjs'
-import { createTeamPluginMarket } from '../packages/dsh-desktop-team-plugins/index.js'
+import { packPluginDirectory, resolveInstalledPluginPackage } from '../packages/pengbao-desktop-team-plugins/pack.mjs'
+import { createTeamPluginMarket } from '../packages/pengbao-desktop-team-plugins/index.js'
 
 const roots = []
 afterEach(async () => Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))))
@@ -75,7 +75,7 @@ describe('team plugin installed and upload routes', () => {
         { name: '@deepseek-ai/dsh-base', installed: true },
         { name: 'dshmarket', installed: true },
         { name: '@team/helper', installed: true },
-        { name: 'dsh-desktop-workbenches', installed: true },
+        { name: 'pengbao-desktop-workbenches', installed: true },
         { name: '@team/not-installed', installed: false }
       ]
     }

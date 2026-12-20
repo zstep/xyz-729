@@ -1,14 +1,14 @@
-# 桌面端团队插件市场实施计划（dsh-desktop）
+# 桌面端团队插件市场实施计划（pengbao-desktop）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把插件页「发现」标签替换为「团队」标签：通过本机回环代理 + 账号 JWT 展示鹏宝团队插件目录，支持发布已安装插件（权限 grants 对齐鹏宝 AI）、安装/更新/卸载，并同步升级工作台发布的权限选项。
 
-**Architecture:** 复制工作台市场的三层结构：(1) 主进程 `PengbaoGateway` 新增 `/desktop-plugins/*` 回环能力租约代理和 `pengbao-team-plugins.patch.yml` 托管覆盖；(2) 新 Host 插件 `packages/dsh-desktop-team-plugins` 提供目录/发布/安装路由与会话缓存；(3) 客户端注册 `plugins.tab` 的「团队」标签，并在 product patch 禁用实验性 `ui-plugin-market`（原「发现」）。（安装底层复用 `pluginManager.installBundle/removeBundle` 与 generation 投影。）
+**Architecture:** 复制工作台市场的三层结构：(1) 主进程 `PengbaoGateway` 新增 `/desktop-plugins/*` 回环能力租约代理和 `pengbao-team-plugins.patch.yml` 托管覆盖；(2) 新 Host 插件 `packages/pengbao-desktop-team-plugins` 提供目录/发布/安装路由与会话缓存；(3) 客户端注册 `plugins.tab` 的「团队」标签，并在 product patch 禁用实验性 `ui-plugin-market`（原「发现」）。（安装底层复用 `pluginManager.installBundle/removeBundle` 与 generation 投影。）
 
 **Tech Stack:** Electron 主进程 TypeScript、Node `fetch`/HTTP、Cordis 插件（ESM）、React（`h()`，现有 client.js 风格）、Vitest。
 
-**Spec:** `docs/superpowers/specs/2026-12-19-team-plugin-market-design.md`（本计划所有路径默认相对 `/Users/zstep/Documents/Codes/Pengtai/dsh-desktop`）
+**Spec:** `docs/superpowers/specs/2026-12-19-team-plugin-market-design.md`（本计划所有路径默认相对 `/Users/zstep/Documents/Codes/Pengtai/pengbao-desktop`）
 
 ## Global Constraints
 
@@ -18,7 +18,7 @@
 - 可发布来源仅：profile 已安装的第三方插件 bundle（排除 `@deepseek-ai/*`、`dshmarket`、桌面内置包）。
 - 安装来源冲突：团队市场安装记录（`market-installs.json`）匹配可直接更新；同名包来自其他来源或本地被改动需 `409 confirmation_required` 由用户确认替换；卸载只处理有团队市场记录的包。
 - dshmarket 社区插件市场及其「插件市场」标签保持不动；禁用仅针对 `ui-plugin-market`（发现）行。
-- 所有测试命令在 dsh-desktop 根目录运行。
+- 所有测试命令在 pengbao-desktop 根目录运行。
 
 ## Review Focus
 
@@ -88,12 +88,12 @@ git commit -m "feat(enterprise): add loopback proxy lease for team plugin market
   - `pengbaoTeamPluginMarketOverlayText(lease: PengbaoWorkbenchMarketLease): string`
   - `preparePengbaoTeamPluginMarketOverlay(dshHome: string, lease: PengbaoWorkbenchMarketLease): Promise<string>`
   - `removePengbaoTeamPluginMarketOverlay(dshHome: string): Promise<void>`
-  - 写入 `dshHome/pengbao-team-plugins.patch.yml`，行 id/name `dsh-desktop-team-plugins`，config：`root: !!js dshHomePath('desktop-team-plugins')`、`catalogUrl: ${lease.baseUrl}/catalog`、`marketBaseUrl: ${lease.baseUrl}/`、`marketToken: ${lease.capabilityToken}`；租约校验 `baseUrl` 匹配 `^http://127\.0\.0\.1:\d{1,5}/desktop-plugins$`、token 匹配现有 `SAFE_TOKEN`。
+  - 写入 `dshHome/pengbao-team-plugins.patch.yml`，行 id/name `pengbao-desktop-team-plugins`，config：`root: !!js dshHomePath('desktop-team-plugins')`、`catalogUrl: ${lease.baseUrl}/catalog`、`marketBaseUrl: ${lease.baseUrl}/`、`marketToken: ${lease.capabilityToken}`；租约校验 `baseUrl` 匹配 `^http://127\.0\.0\.1:\d{1,5}/desktop-plugins$`、token 匹配现有 `SAFE_TOKEN`。
 
 - [ ] **Step 1: 写失败测试**
 
 `test/pengbao-team-plugin-market-overlay.test.ts`（参照 `test/pengbao-workbench-market-overlay.test.ts`）：
-- `test_overlay_text_contains_loopback_config_only`: 文本包含 `# Managed by Pengbao Desktop. Do not edit.`、`id: dsh-desktop-team-plugins`、`catalogUrl: http://127.0.0.1:4000/desktop-plugins/catalog`、`marketBaseUrl: http://127.0.0.1:4000/desktop-plugins/`、token；不包含 JWT。
+- `test_overlay_text_contains_loopback_config_only`: 文本包含 `# Managed by Pengbao Desktop. Do not edit.`、`id: pengbao-desktop-team-plugins`、`catalogUrl: http://127.0.0.1:4000/desktop-plugins/catalog`、`marketBaseUrl: http://127.0.0.1:4000/desktop-plugins/`、token；不包含 JWT。
 - `test_prepare_writes_0600_and_is_idempotent`: `prepare...` 写出 `pengbao-team-plugins.patch.yml`，mode `0o600`；同内容二次调用不改 mtime/内容。
 - `test_rejects_invalid_lease`: 非 loopback、错误前缀（如 `/desktop-workbenches`）、短 token 抛错。
 - `test_remove_deletes_overlay`: remove 后文件不存在，重复 remove 不抛错。
@@ -127,22 +127,22 @@ git commit -m "feat(enterprise): mount managed team plugin market overlay"
 ### Task 3: 团队插件 Host 包基础与目录读取
 
 **Files:**
-- Create: `packages/dsh-desktop-team-plugins/package.json`
-- Create: `packages/dsh-desktop-team-plugins/catalog.mjs`
-- Create: `packages/dsh-desktop-team-plugins/index.js`
+- Create: `packages/pengbao-desktop-team-plugins/package.json`
+- Create: `packages/pengbao-desktop-team-plugins/catalog.mjs`
+- Create: `packages/pengbao-desktop-team-plugins/index.js`
 - Test: `test/team-plugins-catalog.test.mjs`
 
 **Interfaces:**
 - Consumes: 网关回环路由 `/desktop-plugins/{catalog,audience,published,users,...}`（用 `marketToken` 作 Bearer）
 - Produces:
-  - Host 插件导出 `name = 'dsh-desktop-team-plugins'`, `inject = ['connection']`, `Config = Schema.object({ root: Schema.string().required(), catalogUrl: Schema.string(), marketBaseUrl: Schema.string(), marketToken: Schema.string() })`
+  - Host 插件导出 `name = 'pengbao-desktop-team-plugins'`, `inject = ['connection']`, `Config = Schema.object({ root: Schema.string().required(), catalogUrl: Schema.string(), marketBaseUrl: Schema.string(), marketToken: Schema.string() })`
   - `catalog.mjs` 导出 `validatePluginCatalog(value): catalog`（schemaVersion 2 / kind `catalog` / source `pengbao`；categories `[{id, name:{zh,en}}]`；plugins 条目：`id/owner/repository/url/name/nameEn/packageName/description{zh,en}/category/version/license/distribution{type:'pengbao',name,version,url:'download/<slug>/<version>',sha256,/^[a-f0-9]{64}$/,bytes 1..8MiB}/visibility?/allowedGroupIds?/mine?`；未知 distribution.type 或非法条目抛 `CatalogError`），`createPluginCatalogReader({ url, fetch, cachePath, cacheKey })`（15 分钟缓存、`force/cache` 查询、2 MiB 上限、30s 超时、失败回退 stale 缓存、缓存文件 `schemaVersion:1` + `url === snapshotKey`）。
   - Host 本地路由：`GET /api/desktop-team-plugins/catalog`（代理回环 `/catalog?force=1|cache=1`，校验后返回）、`GET /api/desktop-team-plugins/audience`（原样返回 `{groups,teams,user,capabilities}`）、`GET /api/desktop-team-plugins/users?query=`（代理回环 `/users`）、`GET /api/desktop-team-plugins/published`（代理回环 `/manage`，返回 `{plugins: [...]}`）。
   - `marketFetch(url, options)`：当 `marketToken && marketBaseUrl && target.startsWith(marketBaseUrl)` 时加 `Authorization: Bearer <marketToken>`；`marketConfigured` 为 false 时目录返回 `{catalog:null, stale:false}`、其它市场路由 503。
 
 - [ ] **Step 1: 写失败测试 `test/team-plugins-catalog.test.mjs`**
 
-用临时目录 + stub fetch 直接导入 `packages/dsh-desktop-team-plugins/catalog.mjs`，并用最小 Cordis ctx 模拟（参考 `test/workbench-catalog.test.mjs` / `test/team-plugins-*.test.mjs` 需要导出可在 Node 下测试的工厂；在 `index.js` 额外导出 `createTeamPluginMarket(config, deps)` 或在测试中直接调用 catalog reader）。测试：
+用临时目录 + stub fetch 直接导入 `packages/pengbao-desktop-team-plugins/catalog.mjs`，并用最小 Cordis ctx 模拟（参考 `test/workbench-catalog.test.mjs` / `test/team-plugins-*.test.mjs` 需要导出可在 Node 下测试的工厂；在 `index.js` 额外导出 `createTeamPluginMarket(config, deps)` 或在测试中直接调用 catalog reader）。测试：
 - `test_validates_pengbao_plugin_catalog`: 合法目录通过并保留字段；缺少/非法 `distribution.sha256`、`bytes` 超 8 MiB、未知 category、非 `pengbao` source 条目抛 `CatalogError`。
 - `test_cache_roundtrip_and_stale_fallback`: 首次 `read()` 成功写缓存；第二次 `{force:true}` 失败时返回 stale 缓存；无缓存时抛错；`cacheKey` 固定为 `pengbao-team-plugin-market` 时缓存文件 `url` 匹配该 key。
 - `test_rates_capabilities_and_audience_forwarded`: 经 Host 路由（或导出的请求处理函数）验证 `/catalog` 带 `marketToken` 访问回环 URL、`/audience` 响应含 `capabilities.accessGrants`、`/users?query=ali` 转发 query、`/published` 转发 `/manage`。
@@ -154,9 +154,9 @@ Expected: FAIL（模块不存在）
 
 - [ ] **Step 3: 实现目录校验、读取与 Host 路由**
 
-- `package.json`：`{ "name": "dsh-desktop-team-plugins", "version": "0.1.0", "type": "module", "main": "index.js", "dependencies": {} }`（与 `dsh-desktop-workbenches/package.json` 保持同类字段）。
-- `catalog.mjs` 参照 `packages/dsh-desktop-workbenches/catalog.mjs` 实现（但校验插件目录；缓存文件名由调用方传入 `join(config.root, 'plugin-catalog-cache.json')`）。
-- `index.js` 参照 `packages/dsh-desktop-workbenches/index.js` 的 `apply(ctx, config)` 结构：`ctx.connection.fetch.register` 四个 GET 路由；错误响应 `Response.json({error}, {status})` + `cache-control: no-store`；导出 `createTeamPluginMarket`（接收 config + 可选 deps/fetch）便于测试。
+- `package.json`：`{ "name": "pengbao-desktop-team-plugins", "version": "0.1.0", "type": "module", "main": "index.js", "dependencies": {} }`（与 `pengbao-desktop-workbenches/package.json` 保持同类字段）。
+- `catalog.mjs` 参照 `packages/pengbao-desktop-workbenches/catalog.mjs` 实现（但校验插件目录；缓存文件名由调用方传入 `join(config.root, 'plugin-catalog-cache.json')`）。
+- `index.js` 参照 `packages/pengbao-desktop-workbenches/index.js` 的 `apply(ctx, config)` 结构：`ctx.connection.fetch.register` 四个 GET 路由；错误响应 `Response.json({error}, {status})` + `cache-control: no-store`；导出 `createTeamPluginMarket`（接收 config + 可选 deps/fetch）便于测试。
 
 - [ ] **Step 4: 运行测试确认通过**
 
@@ -166,7 +166,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/dsh-desktop-team-plugins/package.json packages/dsh-desktop-team-plugins/catalog.mjs packages/dsh-desktop-team-plugins/index.js test/team-plugins-catalog.test.mjs
+git add packages/pengbao-desktop-team-plugins/package.json packages/pengbao-desktop-team-plugins/catalog.mjs packages/pengbao-desktop-team-plugins/index.js test/team-plugins-catalog.test.mjs
 git commit -m "feat(team-plugins): add host catalog and audience routes"
 ```
 
@@ -175,8 +175,8 @@ git commit -m "feat(team-plugins): add host catalog and audience routes"
 ### Task 4: 插件打包、可发布来源与上传发布
 
 **Files:**
-- Create: `packages/dsh-desktop-team-plugins/pack.mjs`
-- Modify: `packages/dsh-desktop-team-plugins/index.js`
+- Create: `packages/pengbao-desktop-team-plugins/pack.mjs`
+- Modify: `packages/pengbao-desktop-team-plugins/index.js`
 - Test: `test/team-plugins-pack.test.mjs`、`test/team-plugins-upload.test.mjs`
 
 **Interfaces:**
@@ -185,7 +185,7 @@ git commit -m "feat(team-plugins): add host catalog and audience routes"
   - `packPluginDirectory(directory, manifest?): Promise<{bytes, sha256, files}>`（同工作台 `packWorkbenchDirectory` 的 ustar+gzip 逻辑、忽略与限制；返回确定性字节）
   - `resolveInstalledPluginPackage(pluginName, home = ...): Promise<{directory, manifest}>`：按 generation desired/`generation.json` → `profiles/<profile>/node_modules/<pluginName>` 查找并 `realpath`；manifest 检查通用插件规则（合法 name/version；`dsh.bundle.patch` 非空字符串且文件存在；若声明 `dsh.client` 则 `platform === 'web'`、`exports['./client']` 非空且文件存在）。
   - Host 路由：
-    - `GET /api/desktop-team-plugins/installed` → `{plugins: [{ name, version, title, description, license, publishable, published? }]}`：通过 `ctx.pluginManager.listBundles()`（`ctx.inject(['pluginManager'])`）枚举 profile bundles，过滤 `@deepseek-ai/*`、`dshmarket`、桌面内置包（`dsh-desktop-*`、`dsh-ppt-composer`、`dsh-image-generation`），只保留 `installed` 且 manifest 满足插件规则的包；`published` 来自缓存 `/manage` 里的 `packageName` 匹配。
+    - `GET /api/desktop-team-plugins/installed` → `{plugins: [{ name, version, title, description, license, publishable, published? }]}`：通过 `ctx.pluginManager.listBundles()`（`ctx.inject(['pluginManager'])`）枚举 profile bundles，过滤 `@deepseek-ai/*`、`dshmarket`、桌面内置包（`pengbao-desktop-*`、`dsh-ppt-composer`、`dsh-image-generation`），只保留 `installed` 且 manifest 满足插件规则的包；`published` 来自缓存 `/manage` 里的 `packageName` 匹配。
     - `POST /api/desktop-team-plugins/upload`：body `{ pluginName, title, descriptionZh, descriptionEn?, category?, license?, accessGrants?, visibility?, groupIds? }`；Host 用 `resolveInstalledPluginPackage` 打包 → base64 → 带 token `POST ${marketBaseUrl}upload` 转发（只转发 `plugin: publicEntry` 响应）；`accessGrants` 按后端要求传递，未提供时传旧字段；捕获上游错误映射状态。打包或校验失败返回相应 4xx JSON。
   - 打包上限常量：`MAX_PACKAGE_BYTES = 8 * 1024 * 1024`，与工作台 `pack.mjs` 一致。
 
@@ -208,7 +208,7 @@ Expected: FAIL
 
 - [ ] **Step 3: 实现打包、来源解析与上传路由**
 
-- `pack.mjs` 从 `packages/dsh-desktop-workbenches/pack.mjs` 复用 tar 写入/文件迭代逻辑，改成通用插件 manifest 校验；拒绝符号链接/特殊文件；忽略 `node_modules`/`.git`/`.DS_Store`/`Thumbs.db`。
+- `pack.mjs` 从 `packages/pengbao-desktop-workbenches/pack.mjs` 复用 tar 写入/文件迭代逻辑，改成通用插件 manifest 校验；拒绝符号链接/特殊文件；忽略 `node_modules`/`.git`/`.DS_Store`/`Thumbs.db`。
 - `index.js`：注入 `pluginManager` 获取 `listBundles()`（参考 workbenches `index.js` 的 `lifecycleManager` 与 `ctx.inject(['pluginManager'])`）；上传路由先校验字段长度（title 1..80、descriptionZh 1..2000、descriptionEn ≤2000、license ≤64）与 base64 长度，再转发；上游错误解析 `error`/`detail` 字段返回可读消息。
 
 - [ ] **Step 4: 运行测试确认通过**
@@ -219,7 +219,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/dsh-desktop-team-plugins/pack.mjs packages/dsh-desktop-team-plugins/index.js test/team-plugins-pack.test.mjs test/team-plugins-upload.test.mjs
+git add packages/pengbao-desktop-team-plugins/pack.mjs packages/pengbao-desktop-team-plugins/index.js test/team-plugins-pack.test.mjs test/team-plugins-upload.test.mjs
 git commit -m "feat(team-plugins): pack and publish installed plugins"
 ```
 
@@ -228,8 +228,8 @@ git commit -m "feat(team-plugins): pack and publish installed plugins"
 ### Task 5: 插件安装、更新、卸载与来源记录
 
 **Files:**
-- Create: `packages/dsh-desktop-team-plugins/market-install.mjs`
-- Modify: `packages/dsh-desktop-team-plugins/index.js`
+- Create: `packages/pengbao-desktop-team-plugins/market-install.mjs`
+- Modify: `packages/pengbao-desktop-team-plugins/index.js`
 - Test: `test/team-plugins-install.test.mjs`
 
 **Interfaces:**
@@ -258,7 +258,7 @@ Expected: FAIL
 
 - [ ] **Step 3: 实现安装模块与路由**
 
-- 参照 `packages/dsh-desktop-workbenches/market-install.mjs` 的下载校验、错误类型与 `createMarketInstallStore`；在 `index.js` 中 `ctx.inject(['pluginManager'])` 注册 market-install/market-uninstall 路由；注入 `generationBackend`（`ctx.inject(['profileBundlePackageBackend'])` 同 workbenches 读取 restart status）；校验请求体 id 格式 `/^pengbao\/[a-z0-9][a-z0-9._-]{0,99}$/`。
+- 参照 `packages/pengbao-desktop-workbenches/market-install.mjs` 的下载校验、错误类型与 `createMarketInstallStore`；在 `index.js` 中 `ctx.inject(['pluginManager'])` 注册 market-install/market-uninstall 路由；注入 `generationBackend`（`ctx.inject(['profileBundlePackageBackend'])` 同 workbenches 读取 restart status）；校验请求体 id 格式 `/^pengbao\/[a-z0-9][a-z0-9._-]{0,99}$/`。
 - 安装成功后更新已发布状态缓存并返回；所有错误使用 `{ error, code? }` JSON 与 `cache-control: no-store`。
 
 - [ ] **Step 4: 运行测试确认通过**
@@ -269,7 +269,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/dsh-desktop-team-plugins/market-install.mjs packages/dsh-desktop-team-plugins/index.js test/team-plugins-install.test.mjs
+git add packages/pengbao-desktop-team-plugins/market-install.mjs packages/pengbao-desktop-team-plugins/index.js test/team-plugins-install.test.mjs
 git commit -m "feat(team-plugins): install and uninstall team plugin packages"
 ```
 
@@ -278,9 +278,9 @@ git commit -m "feat(team-plugins): install and uninstall team plugin packages"
 ### Task 6: 团队插件客户端标签与发布对话框
 
 **Files:**
-- Create: `packages/dsh-desktop-team-plugins/client.js`
-- Modify: `packages/dsh-desktop-workbenches/client.js`（发布对话框权限选项升级）
-- Modify: `packages/dsh-desktop-workbenches/index.js`（新增 `/users` 代理与上传 grants 支持，若客户端需要）
+- Create: `packages/pengbao-desktop-team-plugins/client.js`
+- Modify: `packages/pengbao-desktop-workbenches/client.js`（发布对话框权限选项升级）
+- Modify: `packages/pengbao-desktop-workbenches/index.js`（新增 `/users` 代理与上传 grants 支持，若客户端需要）
 - Test: `test/team-plugins-client.test.mjs`、`test/workbench-client.test.mjs`
 
 **Interfaces:**
@@ -292,7 +292,7 @@ git commit -m "feat(team-plugins): install and uninstall team plugin packages"
     - 否则：只提供「全部同事 / 指定群组 / 仅自己」，提交旧 `visibility`/`groupIds`；显示「服务端暂不支持指定人与团队权限」提示。
     - 提交 `POST /api/desktop-team-plugins/upload`（含 `pluginName,title,descriptionZh,descriptionEn,category,license,accessGrants` 或旧字段）；成功刷新目录/已发布状态并提示；失败展示服务端详情。
   - 安装/更新/卸载交互：调用 `/market-install`（遇 `409 code=confirmation_required` 弹确认后带 `confirmedReplacement:true` 重试；`restartRequired` 显示重启提示并触发现有重启入口/提示）；`/market-uninstall`。
-  - 工作台发布对话框（`packages/dsh-desktop-workbenches/client.js`）：读取 `/api/desktop-workbenches/audience`，按同一能力判断提供新权限选项并提交 `accessGrants`；旧后端回退原 `visibility/groupIds` 选项。`packages/dsh-desktop-workbenches/index.js` 增加 `GET /api/desktop-workbenches/users`（代理回环 `/users`）和上传 payload 对 `accessGrants` 的透传（若原实现只转发允许字段则补齐）。
+  - 工作台发布对话框（`packages/pengbao-desktop-workbenches/client.js`）：读取 `/api/desktop-workbenches/audience`，按同一能力判断提供新权限选项并提交 `accessGrants`；旧后端回退原 `visibility/groupIds` 选项。`packages/pengbao-desktop-workbenches/index.js` 增加 `GET /api/desktop-workbenches/users`（代理回环 `/users`）和上传 payload 对 `accessGrants` 的透传（若原实现只转发允许字段则补齐）。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -312,7 +312,7 @@ Expected: FAIL（文件/导出不存在）
 
 - [ ] **Step 3: 实现客户端 UI 与工作台权限选项**
 
-按现有 `packages/dsh-desktop-workbenches/client.js` / `packages/dsh-desktop-market-installer/client.js` 的 React `h`、i18n `tr()`、CSS 注入风格实现；把权限辅助函数导出（`export function buildVisibilityGrants(...)`、`export function permissionOptions(audience)`）便于单测；复用现有 `/api/plugins` 或 plugin manager 的更新/重启提示机制（参考工作台 client 的重启提示按钮）。
+按现有 `packages/pengbao-desktop-workbenches/client.js` / `packages/pengbao-desktop-market-installer/client.js` 的 React `h`、i18n `tr()`、CSS 注入风格实现；把权限辅助函数导出（`export function buildVisibilityGrants(...)`、`export function permissionOptions(audience)`）便于单测；复用现有 `/api/plugins` 或 plugin manager 的更新/重启提示机制（参考工作台 client 的重启提示按钮）。
 
 - [ ] **Step 4: 运行测试确认通过**
 
@@ -322,7 +322,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/dsh-desktop-team-plugins/client.js packages/dsh-desktop-workbenches/client.js packages/dsh-desktop-workbenches/index.js test/team-plugins-client.test.mjs test/workbench-client.test.mjs
+git add packages/pengbao-desktop-team-plugins/client.js packages/pengbao-desktop-workbenches/client.js packages/pengbao-desktop-workbenches/index.js test/team-plugins-client.test.mjs test/workbench-client.test.mjs
 git commit -m "feat(team-plugins): add team plugins tab and publish dialog"
 ```
 
@@ -332,7 +332,7 @@ git commit -m "feat(team-plugins): add team plugins tab and publish dialog"
 
 **Files:**
 - Modify: `src/main/shell/product-patch.ts`
-- Modify: `package.json`（依赖 `"dsh-desktop-team-plugins": "file:packages/dsh-desktop-team-plugins"`）
+- Modify: `package.json`（依赖 `"pengbao-desktop-team-plugins": "file:packages/pengbao-desktop-team-plugins"`）
 - Modify: `package-lock.json`（`npm install --package-lock-only` 或与仓库一致的锁更新方式）
 - Test: `test/shell/product-patch-selection.test.ts`（或现有 product patch 测试）、新增/更新 `test/team-plugins-product-patch.test.ts`
 
@@ -340,15 +340,15 @@ git commit -m "feat(team-plugins): add team plugins tab and publish dialog"
 - Consumes: Task 1-6
 - Produces:
   - `DESKTOP_PRODUCT_PATCH_BASE_ENTRIES` 增加 `{ id: 'ui-plugin-market', disabled: true }`
-  - `desktopNormalRows()` 增加 `{ id: 'dsh-desktop-team-plugins', name: 'dsh-desktop-team-plugins', config: { root: jsExpr("dshHomePath('desktop-team-plugins')") } }`
+  - `desktopNormalRows()` 增加 `{ id: 'pengbao-desktop-team-plugins', name: 'pengbao-desktop-team-plugins', config: { root: jsExpr("dshHomePath('desktop-team-plugins')") } }`
   - 构建依赖包含新包
 
 - [ ] **Step 1: 写失败测试**
 
 在 product patch 测试中断言：
 - `test_disables_experimental_discover_tab`: 生成的 product patch 包含 `id: ui-plugin-market` 且 `disabled: true`，同时不包含禁用 `plugin-market` 行。
-- `test_mounts_team_plugins_row`: desktop 模式包含 `dsh-desktop-team-plugins` 行与 `root` js 表达式；Safe Mode 不包含。
-- `test_package_manifest_has_team_plugins_dependency`: `package.json` 的 dependencies 含 `dsh-desktop-team-plugins: file:packages/dsh-desktop-team-plugins`。
+- `test_mounts_team_plugins_row`: desktop 模式包含 `pengbao-desktop-team-plugins` 行与 `root` js 表达式；Safe Mode 不包含。
+- `test_package_manifest_has_team_plugins_dependency`: `package.json` 的 dependencies 含 `pengbao-desktop-team-plugins: file:packages/pengbao-desktop-team-plugins`。
 
 - [ ] **Step 2: 运行测试确认失败**
 

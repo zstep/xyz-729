@@ -32,7 +32,7 @@ describe('patch hunk counts', () => {
   it('keeps the log bridge but excludes removed image generation from the dsh package.json patch', async () => {
     const patch = await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')
     expect(patch).not.toContain('"dsh-image-generation"')
-    expect(patch).toContain('+    "dsh-desktop-log-bridge": "0.1.0",')
+    expect(patch).toContain('+    "pengbao-desktop-log-bridge": "0.1.0",')
   })
 
   it('rejects a dsh hunk header that undercounts the merged dependency lines', async () => {

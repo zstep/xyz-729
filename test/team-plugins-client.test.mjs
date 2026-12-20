@@ -5,7 +5,7 @@ async function loadClient() {
   if (cachedClient) return cachedClient
   let definition
   globalThis.window = { __ModuleLoader__: { load: value => { definition = value } } }
-  await import('../packages/dsh-desktop-team-plugins/client.js')
+  await import('../packages/pengbao-desktop-team-plugins/client.js')
   const React = {
     createElement: () => null,
     useState: value => [value, () => {}],

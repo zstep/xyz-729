@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path'
 import {
   installGeneration,
   verifyGenerationPeers
-} from 'dsh-desktop-market-installer/generations/installer'
-import { projectGenerations } from 'dsh-desktop-market-installer/generations/projection'
-import { readDesired, writeDesired } from 'dsh-desktop-market-installer/generations/registry'
-import { resolveMarketRegistry } from 'dsh-desktop-market-installer/market-registry'
+} from 'pengbao-desktop-market-installer/generations/installer'
+import { projectGenerations } from 'pengbao-desktop-market-installer/generations/projection'
+import { readDesired, writeDesired } from 'pengbao-desktop-market-installer/generations/registry'
+import { resolveMarketRegistry } from 'pengbao-desktop-market-installer/market-registry'
 import { packageCommandEnvironment } from './profile-plugin-command'
 
 /**

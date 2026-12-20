@@ -16,7 +16,7 @@
 }
 ```
 
-对象缺省时保持原有 DSH 默认值：正式版应用名 DSH Desktop、userData 为 appData/dsh-desktop；未打包启动与顶层 dshDesktopChannel=development 的开发包使用 DSH Desktop Dev、appData/dsh-desktop-dev。显示名变更不会推导或改写数据目录。
+对象缺省时保持原有 DSH 默认值：正式版应用名 DSH Desktop、userData 为 appData/pengbao-desktop；未打包启动与顶层 dshDesktopChannel=development 的开发包使用 DSH Desktop Dev、appData/pengbao-desktop-dev。显示名变更不会推导或改写数据目录。
 
 对象存在时三个字段全部必填。目录必须是便于跨平台使用的单级目录名（英文字母或数字开头，其后可有字母、数字、点、下划线或短横线，最长 128 字符），不接受绝对路径、路径分隔符、末尾点及 Windows 保留设备名。显示名拒绝控制字符和路径分隔符。开发和正式目录不得相同（含大小写等价）；非法显式配置直接报错，不静默回退到另一份用户数据。读取元数据失败同样不回退。
 

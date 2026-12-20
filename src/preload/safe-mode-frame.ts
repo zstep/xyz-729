@@ -1,8 +1,8 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import { DESKTOP_IPC } from '../main/shell/window/ipc'
 
-const FRAME_ID = 'dsh-desktop-safe-mode-frame'
-const FRAME_ORIGIN = 'dsh-desktop://desktop'
+const FRAME_ID = 'pengbao-desktop-safe-mode-frame'
+const FRAME_ORIGIN = 'pengbao-desktop://desktop'
 
 /**
  * The Safe Mode page has no preload. It posts actions to this frame, which
@@ -72,6 +72,6 @@ function safeModePageUrl(value: unknown): string | undefined {
   } catch {
     return undefined
   }
-  if (url.protocol !== 'dsh-desktop:' || url.hostname !== 'desktop' || url.pathname !== '/safe-mode.html') return undefined
+  if (url.protocol !== 'pengbao-desktop:' || url.hostname !== 'desktop' || url.pathname !== '/safe-mode.html') return undefined
   return url.href
 }

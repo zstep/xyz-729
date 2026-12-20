@@ -212,7 +212,7 @@ describe('SidebarBrowserGuests network and capability boundaries', () => {
     'http://localhost.:43127/api', 'http://sub.localhost:43127/', 'http://127.2.3.4:43127/',
     'http://2130706433:43127/', 'http://[::ffff:127.0.0.1]:43127/', 'http://0.0.0.0:43127/',
     'http://127.0.0.1.nip.io:43127/', 'ws://hosts-alias.example:43127/socket',
-    'file:///tmp/secret', 'dsh-desktop://harness/', 'javascript:alert(1)', 'invalid-url',
+    'file:///tmp/secret', 'pengbao-desktop://harness/', 'javascript:alert(1)', 'invalid-url',
     'http://user:password@example.com/', 'blob:http://localhost:43127/id'
   ])('blocks requests including subresources and WebSockets: %s', (url) => {
     const reservation = reserve()
@@ -236,7 +236,7 @@ describe('SidebarBrowserGuests network and capability boundaries', () => {
 
   it.each([true, false])('checks navigation and redirects for mainFrame=%s', (mainFrame) => {
     const { guest } = attach()
-    for (const url of ['http://localhost:43127/', 'file:///tmp/a', 'dsh-desktop://harness/',
+    for (const url of ['http://localhost:43127/', 'file:///tmp/a', 'pengbao-desktop://harness/',
       'about:blank#replay', 'data:text/html,hello', 'ws://example.com/socket']) {
       const navigation = event({ url, isMainFrame: mainFrame })
       guest.emit('will-frame-navigate', navigation)

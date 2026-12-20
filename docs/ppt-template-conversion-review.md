@@ -8,7 +8,7 @@
 
 ## 本轮核对的基线
 
-- 工作树 `.worktrees/dsh-desktop-v012-ppt-template-review`，分支 `codex/v012-ppt-template-review`。
+- 工作树 `.worktrees/pengbao-desktop-v012-ppt-template-review`，分支 `codex/v012-ppt-template-review`。
 - PR 基线为远端 `V0.12.0@8c9a9851073fd989c5896be56229343b60b3f05c`；本次修改已迁移到该基线，使用锁定的 Harness `0.2.0-rc.2`。
 - 已验收的独立开发包基于 `a3116aeb28daa3764852b8391b03edb9b3685f2f` / Harness `0.1.7-rc.2`。用户确认本地测试通过；PR 基线的自动化兼容验证单独记录在 `docs/STATUS.md`。
 - 范围：PPTX 转自定义 PPT 模板；Word/Excel 沿用用户确定的后续安排。

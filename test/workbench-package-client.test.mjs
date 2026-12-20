@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url)
 // Chromium layout, native input, and the installed alpha3 Modal cannot be
 // represented by jsdom. Run in the Windows serial phase with an isolated Profile.
 it('keeps exact-script approval visible and clickable in a short native viewport', async () => {
-  const source = await readFile(resolve('packages/dsh-desktop-workbenches/client.js'), 'utf8')
+  const source = await readFile(resolve('packages/pengbao-desktop-workbenches/client.js'), 'utf8')
   const css = source.match(/const css = `([\s\S]*?)`/)[1]
   const root = await mkdtemp(join(tmpdir(), 'dsh-workbench-package-client-'))
   await build({

@@ -100,8 +100,8 @@ section 名从 `deployment:persona` 改成 `deployment:persona-prefix`（已导�
 
 `^0.1.2-alpha.4` 不匹配 `0.1.5-rc.1`（semver 对不同版本的预发布不做匹配），
 `npm install` 直接 ERESOLVE。已把仓库内插件的 dsh peer 区间统一放宽到 `^0.1.5-rc.1`：
-`packages/ppt-runtime/{core,adapter}`、`dsh-desktop-client-ui`、
-`dsh-desktop-market-installer`、`dsh-desktop-preset-transfer`。
+`packages/ppt-runtime/{core,adapter}`、`pengbao-desktop-client-ui`、
+`pengbao-desktop-market-installer`、`pengbao-desktop-preset-transfer`。
 `dshmarket` 的多版本并集追加一项而不是覆盖，保留它对旧 Harness 的兼容声明。
 
 ### 5. slot 名录

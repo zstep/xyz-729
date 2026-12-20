@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 
 it('mirrors console output into the account harness log and stops on uninstall', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-desktop-log-'))
+  const root = await mkdtemp(join(tmpdir(), 'pengbao-desktop-log-'))
   roots.push(root)
   const path = join(root, 'accounts', 'fixture', 'logs', 'harness.log')
   const stop = installDesktopLogFile(path)

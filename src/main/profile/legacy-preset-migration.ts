@@ -5,8 +5,8 @@ import { isSeq, parse, parseDocument } from 'yaml'
 import { writeTextAtomically } from './persona-prefix-migration'
 
 const PRESET_ID = /^[a-z0-9][a-z0-9-]*$/
-const START = '# dsh-desktop legacy presets begin'
-const END = '# dsh-desktop legacy presets end'
+const START = '# pengbao-desktop legacy presets begin'
+const END = '# pengbao-desktop legacy presets end'
 const BUILT_IN_PRESETS = new Set(['standard', 'ptc', 'minimal', 'cordis'])
 
 function yamlString(value: string): string {

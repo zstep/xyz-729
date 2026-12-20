@@ -18,7 +18,7 @@
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-171513.svg" />
 </p>
 
-![DSH Desktop с переносимыми Preset, поставщиками моделей, управлением с телефона и созданием редактируемых PPTX](docs/images/dsh-desktop-hero-v021.png)
+![DSH Desktop с переносимыми Preset, поставщиками моделей, управлением с телефона и созданием редактируемых PPTX](docs/images/pengbao-desktop-hero-v021.png)
 
 На базе DeepSeek Harness: улучшенная интеграция моделей, шаблоны Word / Excel / PPT, восстановление после сбоев запуска и приложения Workbench.
 

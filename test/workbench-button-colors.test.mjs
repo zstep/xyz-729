@@ -7,7 +7,7 @@ import vm from 'node:vm'
 import { expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const code = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const code = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 const css = code.match(/const css = `([\s\S]*?)`/)[1]
 
 // jsdom does not implement Chromium's selector specificity/cascade accurately.

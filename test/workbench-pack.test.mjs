@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readPackedManifest } from '../packages/dsh-desktop-workbenches/market-install.mjs'
-import { packInstalledWorkbench, packWorkbenchDirectory, resolveInstalledWorkbenchPackage } from '../packages/dsh-desktop-workbenches/pack.mjs'
+import { readPackedManifest } from '../packages/pengbao-desktop-workbenches/market-install.mjs'
+import { packInstalledWorkbench, packWorkbenchDirectory, resolveInstalledWorkbenchPackage } from '../packages/pengbao-desktop-workbenches/pack.mjs'
 
 const roots = []
 afterEach(async () => Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))))
@@ -17,7 +17,7 @@ const manifest = {
   description: 'Team helper',
   dsh: {
     bundle: { patch: './cordis.patch.yml' },
-    client: { platform: 'web', inject: ['dsh-desktop-workbenches'] }
+    client: { platform: 'web', inject: ['pengbao-desktop-workbenches'] }
   },
   exports: { './client': './client.js' }
 }

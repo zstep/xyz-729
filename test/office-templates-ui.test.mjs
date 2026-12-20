@@ -9,7 +9,7 @@ import { createRoot } from 'react-dom/client'
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
 HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
-const source = await readFile(resolve('packages/dsh-desktop-office/client.js'), 'utf8')
+const source = await readFile(resolve('packages/pengbao-desktop-office/client.js'), 'utf8')
 const image = 'data:image/png;base64,iVBORw0KGgo='
 const templates = [
   { id: 'government-notice', title: '公文写作 · 通知', titleEn: 'Official notice', mode: 'word', category: '公文写作', pages: 4, pageAspectRatios: Array(4).fill(0.707), revision: 'a'.repeat(24), thumbnail: image },
@@ -27,7 +27,7 @@ async function fixture({ bound = true, remote = {}, english = false, deferState 
   const hooks = new Map()
   let releaseInitial
   if (deferState) held.set('state', new Promise(resolve => { releaseInitial = resolve }))
-  window.__ModuleLoader__ = { load({ factory }) { plugin = factory(name => { if (name === 'react') return React; if (name === 'dsh-desktop-client-ui') return desktopUi; throw new Error(name) }) } }
+  window.__ModuleLoader__ = { load({ factory }) { plugin = factory(name => { if (name === 'react') return React; if (name === 'pengbao-desktop-client-ui') return desktopUi; throw new Error(name) }) } }
   new Function(source)()
   const connection = { rpc: { async call(channel, endpoint, payload, signal) {
     expect(channel).toBe('/api'); expect(endpoint).toBe('office-templates'); endpoint = payload.endpoint; const { endpoint: operation, ...args } = payload; payload = args; calls.push({ endpoint, payload, signal })

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_CATALOG_URL, createCatalogReader, validatePublishedCatalog } from '../packages/dsh-desktop-workbenches/catalog.mjs'
+import { DEFAULT_CATALOG_URL, createCatalogReader, validatePublishedCatalog } from '../packages/pengbao-desktop-workbenches/catalog.mjs'
 
 function catalog() {
   return {

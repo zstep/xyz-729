@@ -19,8 +19,8 @@ if (process.platform === 'darwin') {
     const receive = (_event: Electron.IpcRendererEvent, value: unknown): void => {
       if (typeof value === 'boolean') listener(value)
     }
-    ipcRenderer.on('dsh-desktop:window-fullscreen', receive)
-    return () => ipcRenderer.removeListener('dsh-desktop:window-fullscreen', receive)
+    ipcRenderer.on('pengbao-desktop:window-fullscreen', receive)
+    return () => ipcRenderer.removeListener('pengbao-desktop:window-fullscreen', receive)
   })
   window.addEventListener('unload', dispose, { once: true })
 }
@@ -31,7 +31,7 @@ if (process.platform === 'win32') markWindowsTitlebar(document)
 setupDesktopStoragePersistence()
 setupDesktopNotificationBridge()
 
-const SAFE_MODE_BANNER_ID = 'dsh-desktop-safe-mode-banner'
+const SAFE_MODE_BANNER_ID = 'pengbao-desktop-safe-mode-banner'
 const locale: UpdateLocale = navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
 // Cover the Harness document before its own scripts paint the boot failure screen.
 const bootCover = mountBootCover(location.href, {
@@ -341,7 +341,7 @@ function initializeUi(): void {
  * a changed URL reloads the frame, which is how the page picks up a fresh
  * view model.
  */
-const SAFE_MODE_FRAME_ID = 'dsh-desktop-safe-mode-frame'
+const SAFE_MODE_FRAME_ID = 'pengbao-desktop-safe-mode-frame'
 /**
  * Set on the root while the page is up. The sidebar keeps working beside the
  * page, so the conversation it highlights is not what the pane shows; the
@@ -435,7 +435,7 @@ ipcRenderer.on('safe-mode:frame-update', (_event, update: unknown) => {
  * gets the result posted back under the same id. Only messages from the Safe
  * Mode frame itself, served on the desktop scheme, are relayed.
  */
-const SAFE_MODE_FRAME_ORIGIN = 'dsh-desktop://desktop'
+const SAFE_MODE_FRAME_ORIGIN = 'pengbao-desktop://desktop'
 window.addEventListener('message', (event) => {
   const frame = safeModeFrameHost?.isConnected ? safeModeFrameHost.firstElementChild as HTMLIFrameElement | null : null
   const target = frame?.contentWindow

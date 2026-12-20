@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 import { TYPERT } from '@deepseek-ai/dsh-plugin-manager/typert'
 import remote from '@deepseek-ai/dsh-plugin-manager/remote'
-import { createGenerationPackageBackend } from '../packages/dsh-desktop-market-installer/generations/package-backend.mjs'
-import { readDesired } from '../packages/dsh-desktop-market-installer/generations/registry.mjs'
-import { projectGenerations } from '../packages/dsh-desktop-market-installer/generations/projection.mjs'
+import { createGenerationPackageBackend } from '../packages/pengbao-desktop-market-installer/generations/package-backend.mjs'
+import { readDesired } from '../packages/pengbao-desktop-market-installer/generations/registry.mjs'
+import { projectGenerations } from '../packages/pengbao-desktop-market-installer/generations/projection.mjs'
 
 // Manager 0.2.2-rc.1 compatibility regression; remove when upstream supports deferred backend publication.
 const roots = []

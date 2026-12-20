@@ -20,7 +20,7 @@ const existingRunnerPath = join(
   __dirname,
   '..',
   'packages',
-  'dsh-desktop-market-installer',
+  'pengbao-desktop-market-installer',
   'pnpm-runner.mjs'
 )
 

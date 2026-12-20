@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir } from 'node:fs/promises'
-import { prepareDefaultPluginIntent, retireLegacyImagePlugin } from 'dsh-desktop-market-installer/default-plugins'
-import { prepareDefaultMarketIntent } from 'dsh-desktop-market-installer/default-market'
+import { prepareDefaultPluginIntent, retireLegacyImagePlugin } from 'pengbao-desktop-market-installer/default-plugins'
+import { prepareDefaultMarketIntent } from 'pengbao-desktop-market-installer/default-market'
 import { dirname, join } from 'node:path'
 import { loadOverlayPatches, resolveBundleDir } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'

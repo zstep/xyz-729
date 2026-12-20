@@ -5,11 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { afterEach, expect, it } from 'vitest'
-import { createTemplateLibrary, digest } from '../packages/dsh-desktop-office/lib/templates.js'
-import { materialize } from '../packages/dsh-desktop-office/lib/template-writer.js'
-import { workspacePolicy, templateTool } from '../packages/dsh-desktop-office/lib/template-tool.js'
-import { registerOfficeContext, registerOfficeRoutes } from '../packages/dsh-desktop-office/lib/modes.js'
-import { registerBusinessSkills } from '../packages/dsh-desktop-office/lib/business-skills.js'
+import { createTemplateLibrary, digest } from '../packages/pengbao-desktop-office/lib/templates.js'
+import { materialize } from '../packages/pengbao-desktop-office/lib/template-writer.js'
+import { workspacePolicy, templateTool } from '../packages/pengbao-desktop-office/lib/template-tool.js'
+import { registerOfficeContext, registerOfficeRoutes } from '../packages/pengbao-desktop-office/lib/modes.js'
+import { registerBusinessSkills } from '../packages/pengbao-desktop-office/lib/business-skills.js'
 import { apply as applyPpt } from 'dsh-ppt'
 import { electronExecutable } from '../scripts/verify/electron-node-loader.mjs'
 import { officeCliCommand, runOfficeCli } from '../scripts/office-runtime/prepare-templates.mjs'
@@ -84,7 +84,7 @@ with ZipFile(sys.argv[1], 'w') as archive:
 
 it('independently verifies recalculated values, charts, original frozen panes and native package integrity', async () => {
   const python = resolve('.build/office-runtime/primary-runtime/dependencies/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
-  const { stdout } = await promisify(execFile)(python, ['-I', '-B', resolve('scripts/office-runtime/check-templates.py'), resources, resolve('packages/dsh-desktop-office/sources')])
+  const { stdout } = await promisify(execFile)(python, ['-I', '-B', resolve('scripts/office-runtime/check-templates.py'), resources, resolve('packages/pengbao-desktop-office/sources')])
   const result = JSON.parse(stdout)
   expect(result.templates).toBe(7); expect(result.preview_pages).toBe(52)
   expect(result.numeric_checks).toBe(9)
@@ -122,7 +122,7 @@ except AssertionError as error:
     print(json.dumps({'rejected': True}))
 else:
     raise SystemExit('commercial font name was accepted')
-`, resolve('scripts/office-runtime/check-templates.py'), resolve('packages/dsh-desktop-office/sources/curated/government-notice'), join(directory, 'mutated')])
+`, resolve('scripts/office-runtime/check-templates.py'), resolve('packages/pengbao-desktop-office/sources/curated/government-notice'), join(directory, 'mutated')])
 })
 
 it('pins the approved notice font independently of its editable manifest', async () => {
@@ -172,7 +172,7 @@ manifest = json.loads((synchronized / 'font-source.json').read_text(encoding='ut
 manifest['subsetSha256'] = hashlib.sha256(payload).hexdigest()
 (synchronized / 'font-source.json').write_text(json.dumps(manifest), encoding='utf-8')
 reject(synchronized)
-`, resolve('scripts/office-runtime/check-templates.py'), resolve('packages/dsh-desktop-office/sources/curated/government-notice'), directory])
+`, resolve('scripts/office-runtime/check-templates.py'), resolve('packages/pengbao-desktop-office/sources/curated/government-notice'), directory])
 })
 
 it('rejects partial Chinese glyph coverage even when every resource hash is current', async () => {
@@ -192,7 +192,7 @@ catalog=json.loads((root/'catalog.json').read_text(encoding='utf-8'));catalog[0]
 (root/'catalog.json').write_text(json.dumps(catalog),encoding='utf-8')
 `, root])
   await expect(promisify(execFile)(python, ['-I', '-B', resolve('scripts/office-runtime/check-templates.py'), root,
-    resolve('packages/dsh-desktop-office/sources')])).rejects.toThrow('Generate and verify previews with complete native font access')
+    resolve('packages/pengbao-desktop-office/sources')])).rejects.toThrow('Generate and verify previews with complete native font access')
 })
 
 async function modesFixture() {
@@ -267,7 +267,7 @@ it('routes bounded, versioned choices through the authenticated Connection owner
 it('keeps business providers separate from the official Office provider', async () => {
   let provider
   registerBusinessSkills({ skills: { registerProvider(factory) { provider = factory() } } })
-  expect(provider.name).toBe('dsh-desktop-office-business')
+  expect(provider.name).toBe('pengbao-desktop-office-business')
   expect((await provider.list()).map(item => item.name)).toEqual(['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer', 'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen'])
   const skill = await provider.get({ name: 'meeting-recap' })
   expect(skill.content).toContain('office')
@@ -347,7 +347,7 @@ it('binds the reviewed meeting to built-in business and Office skills and copies
   const prepared = await library.prepare(item.id, { id: item.id, mode: item.mode, revision: item.revision })
   const directory = `office-templates/meeting-minutes-${randomUUID()}`
   await materialize(f.root, { directory, files: prepared.files })
-  expect(await readFile(join(f.root, directory, 'example.docx'))).toEqual(await readFile(resolve('packages/dsh-desktop-office/sources/curated/meeting-minutes/example.docx')))
+  expect(await readFile(join(f.root, directory, 'example.docx'))).toEqual(await readFile(resolve('packages/pengbao-desktop-office/sources/curated/meeting-minutes/example.docx')))
   expect(prepared.guide).toContain('meeting-recap')
 })
 
@@ -379,7 +379,7 @@ it('uses the effective Office directory without granting access outside the auth
 })
 
 it('keeps every catalogued template execution guide on the unified Office workflow', async () => {
-  const sourceRoot = resolve('packages/dsh-desktop-office/sources')
+  const sourceRoot = resolve('packages/pengbao-desktop-office/sources')
   const catalog = JSON.parse(await readFile(join(sourceRoot, 'catalog.json'), 'utf8'))
   const migrated = new Set(['meeting-minutes', 'annual-business', 'bio-assay', 'port-cargo', 'coffee-market'])
   for (const item of catalog) {

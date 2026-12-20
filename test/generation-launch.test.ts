@@ -14,7 +14,7 @@ import {
   registryLayout,
   writeDesired,
   writeGenerationMeta
-} from '../packages/dsh-desktop-market-installer/generations/registry'
+} from '../packages/pengbao-desktop-market-installer/generations/registry'
 
 describe('the launch-process half of the generation model', () => {
   const homes: string[] = []

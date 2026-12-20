@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 it('uses Harness locale for every desktop client action and keeps registrations disposable', async () => {
-  const source = await readFile(resolve('packages/dsh-desktop-client-ui/client.js'), 'utf8')
+  const source = await readFile(resolve('packages/pengbao-desktop-client-ui/client.js'), 'utf8')
   let definition
   let active = 'ja'
   const dictionaries = new Map()
@@ -78,7 +78,7 @@ it('uses Harness locale for every desktop client action and keeps registrations 
 })
 
 async function mountUtilities(bridge) {
-  const source = await readFile(resolve('packages/dsh-desktop-client-ui/client.js'), 'utf8')
+  const source = await readFile(resolve('packages/pengbao-desktop-client-ui/client.js'), 'utf8')
   let definition
   let active = 'zh'
   const dictionaries = new Map()

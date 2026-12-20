@@ -160,7 +160,7 @@ async function composition(home: string, directory: string, anchor: string, over
   const defaults: Record<string, unknown>[] = []
   const final: Record<string, unknown>[] = []
   const editable = new Map<string, string>()
-  for (const [id, name] of [['imagegen', 'dsh-desktop-imagegen'], ['dsh-desktop-model-service', 'dsh-desktop-model-service']] as const) {
+  for (const [id, name] of [['imagegen', 'pengbao-desktop-imagegen'], ['pengbao-desktop-model-service', 'pengbao-desktop-model-service']] as const) {
     try { editable.set(id, pathToFileURL(createRequire(anchor).resolve(name)).href) } catch { /* Missing installation defaults cannot grant a policy. */ }
   }
   for (const path of overlays) {

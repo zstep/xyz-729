@@ -8,8 +8,8 @@ import {
   installGeneration,
   pinnedGitBuildApproval,
   verifyGenerationPeers
-} from '../packages/dsh-desktop-market-installer/generations/installer'
-import { listGenerations, registryLayout } from '../packages/dsh-desktop-market-installer/generations/registry'
+} from '../packages/pengbao-desktop-market-installer/generations/installer'
+import { listGenerations, registryLayout } from '../packages/pengbao-desktop-market-installer/generations/registry'
 
 /**
  * Promotion and hoist cases use stubbed installs. Workspace isolation also

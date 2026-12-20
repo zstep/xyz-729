@@ -7,9 +7,9 @@ import { describe, expect, it } from 'vitest'
 const projectRoot = path.resolve(import.meta.dirname, '..')
 
 const releaseAssets = [
-  'dsh-desktop-mac-arm64.dmg',
-  'dsh-desktop-mac-x64.dmg',
-  'dsh-desktop-windows-x64-setup.exe'
+  'pengbao-desktop-mac-arm64.dmg',
+  'pengbao-desktop-mac-x64.dmg',
+  'pengbao-desktop-windows-x64-setup.exe'
 ]
 
 /** The exact Harness build every `@deepseek-ai/dsh-*` production dep is pinned to. */
@@ -237,12 +237,12 @@ describe('GitHub release contract', () => {
       to: 'dsh-loader-dark.gif'
     })
     expect(packageJson.build.extraResources).toContainEqual({
-      from: 'build/dsh-desktop.patch.yml',
-      to: 'dsh-desktop.patch.yml'
+      from: 'build/pengbao-desktop.patch.yml',
+      to: 'pengbao-desktop.patch.yml'
     })
     expect(packageJson.build.extraResources).toContainEqual({
-      from: 'build/dsh-desktop-safe.patch.yml',
-      to: 'dsh-desktop-safe.patch.yml'
+      from: 'build/pengbao-desktop-safe.patch.yml',
+      to: 'pengbao-desktop-safe.patch.yml'
     })
     expect(packageJson.build.extraResources).toContainEqual({
       from: 'build/web-import.html',
@@ -295,8 +295,8 @@ describe('GitHub release contract', () => {
       'latest-mac-x64.yml',
       'latest-mac.yml',
       'latest.yml',
-      'dsh-desktop-mac-${{ matrix.arch }}.zip.blockmap',
-      'dsh-desktop-windows-x64-setup.exe.blockmap'
+      'pengbao-desktop-mac-${{ matrix.arch }}.zip.blockmap',
+      'pengbao-desktop-windows-x64-setup.exe.blockmap'
     ]) {
       expect(workflow).toContain(asset)
     }
@@ -415,7 +415,7 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('--prerelease')
     expect(workflow).toContain('name: windows-x64-dev')
     expect(workflow).toContain('dist-dev/pengbao-ai-dev-windows-x64-setup.exe')
-    expect(workflow).toContain('dsh-desktop-mac-${{ matrix.arch }}.dmg')
+    expect(workflow).toContain('pengbao-desktop-mac-${{ matrix.arch }}.dmg')
     expect(workflow).toContain('normalize-release-version.mjs')
     expect(workflow).not.toContain('npm version --no-git-tag-version --allow-same-version "${{ github.ref_name }}"')
   })

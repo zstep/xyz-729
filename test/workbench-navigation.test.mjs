@@ -9,7 +9,7 @@ const Service = { tracker: Symbol('service-tracker') }
 // Execute the installed Workspace service so these tests cover the patched
 // navigation behavior while keeping Cordis boot and the renderer out of scope.
 const source = await readFile(new URL('../node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js', import.meta.url), 'utf8')
-const workbenchSource = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const workbenchSource = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 const syntax = ts.createSourceFile('workspace-client.js', source, ts.ScriptTarget.Latest, true)
 let serviceClass, recentFunction
 function visit(node) {

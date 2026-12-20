@@ -32,24 +32,24 @@ def product_name(value: str) -> str:
 
 INSTALLERS = {
     "macos": [
-        ("macOS Apple Silicon", "dsh-desktop-mac-arm64.dmg"),
-        ("macOS Intel", "dsh-desktop-mac-x64.dmg"),
+        ("macOS Apple Silicon", "pengbao-desktop-mac-arm64.dmg"),
+        ("macOS Intel", "pengbao-desktop-mac-x64.dmg"),
     ],
-    "windows": [("Windows x64", "dsh-desktop-windows-x64-setup.exe")],
+    "windows": [("Windows x64", "pengbao-desktop-windows-x64-setup.exe")],
 }
 
 
-def installer_paths(directory: Path, target: str, prefix: str = "dsh-desktop") -> list[tuple[str, Path]]:
+def installer_paths(directory: Path, target: str, prefix: str = "pengbao-desktop") -> list[tuple[str, Path]]:
     prefix = artifact_prefix(prefix)
     platforms = ["macos", "windows"] if target == "all" else [target]
-    installers = [(label, directory / (prefix + name[len("dsh-desktop"):])) for platform in platforms for label, name in INSTALLERS[platform]]
+    installers = [(label, directory / (prefix + name[len("pengbao-desktop"):])) for platform in platforms for label, name in INSTALLERS[platform]]
     for _, file in installers:
         if not file.is_file() or file.stat().st_size == 0:
             raise ValueError(f"Missing or empty signed installer: {file.name}")
     return installers
 
 
-def runtime_paths(directory: Path, target: str, version: str, prefix: str = "dsh-desktop") -> list[tuple[str, Path]]:
+def runtime_paths(directory: Path, target: str, version: str, prefix: str = "pengbao-desktop") -> list[tuple[str, Path]]:
     prefix = artifact_prefix(prefix)
     targets = [("macOS Apple Silicon", "mac-arm64", "darwin", "arm64"),
                ("macOS Intel", "mac-x64", "darwin", "x64")] if target in ("all", "macos") else []
@@ -194,7 +194,7 @@ def main() -> None:
     parser.add_argument("--target", choices=["all", "macos", "windows"], required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--artifact-prefix", type=artifact_prefix, default="dsh-desktop")
+    parser.add_argument("--artifact-prefix", type=artifact_prefix, default="pengbao-desktop")
     parser.add_argument("--product-name", type=product_name, default="DSH Desktop")
     args = parser.parse_args()
     prefix = test_prefix(args.version, args.run_id)

@@ -18,7 +18,7 @@ The first listing adds one `data/workbenches/owner__repo.yml` record to `dataele
 
 Desktop keeps no submission state: opening the pull request is the submission, and its progress is the pull request on GitHub. The former local submission queue and its API are removed. To follow progress, the user can paste the pull-request link in step 3; `GET /api/desktop-workbenches/submission-status` accepts only pull requests in `dataelement/awesome-dsh-workbench`, reads them from the GitHub API without a token, and reports open, draft, changes requested (while that is the reviewer's latest review), merged or closed. Nothing is stored. An existing `desktop-workbenches/submissions.json` from an earlier build is neither read nor deleted.
 
-The implementation is in `packages/dsh-desktop-workbenches/`. Run the focused checks with:
+The implementation is in `packages/pengbao-desktop-workbenches/`. Run the focused checks with:
 
 ```sh
 npx vitest run test/workbench-catalog.test.mjs test/workbench-client.test.mjs test/workbench-state.test.mjs test/workbench-navigation.test.mjs

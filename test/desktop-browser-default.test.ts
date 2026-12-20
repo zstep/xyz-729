@@ -5,7 +5,7 @@ import { projectRoot } from './patch-path'
 
 describe('Desktop browser default', () => {
   const web = loadOverlayPatches('test', join(projectRoot, 'node_modules/@deepseek-ai/dsh-web-app/cordis.patch.yml'))
-  const desktop = loadOverlayPatches('test', join(projectRoot, 'build/dsh-desktop.patch.yml'))
+  const desktop = loadOverlayPatches('test', join(projectRoot, 'build/pengbao-desktop.patch.yml'))
 
   it('enables exactly one upstream browser without changing the web Profile', () => {
     const upstream = composeEntries([web]).find((entry) => entry.id === 'ui-sidebar-browser')

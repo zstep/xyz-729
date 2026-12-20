@@ -28,9 +28,9 @@ export function desktopHarnessUrl(
     const parsed = new URL(url)
     if (authToken !== undefined) parsed.searchParams.set('token', authToken)
     if (platform === 'win32') {
-      parsed.searchParams.set('dsh-desktop-mode', 'advanced')
-      parsed.searchParams.set('dsh-desktop-platform', platform)
-      parsed.searchParams.set('dsh-desktop-titlebar-inset', String(WINDOWS_TITLEBAR_HEIGHT))
+      parsed.searchParams.set('pengbao-desktop-mode', 'advanced')
+      parsed.searchParams.set('pengbao-desktop-platform', platform)
+      parsed.searchParams.set('pengbao-desktop-titlebar-inset', String(WINDOWS_TITLEBAR_HEIGHT))
     }
     return parsed.toString()
   } catch {

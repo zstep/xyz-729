@@ -195,7 +195,7 @@ describe('WindowStateManager', () => {
     manager.flushSync()
     expect(readSaved().zoomLevel).toBe(1.5)
 
-    fake.setUrl('dsh-desktop://desktop/plugin-recovery.html')
+    fake.setUrl('pengbao-desktop://desktop/plugin-recovery.html')
     fake.setZoom(0)
     manager.flushSync()
     expect(readSaved().zoomLevel).toBe(1.5)

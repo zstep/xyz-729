@@ -18,11 +18,11 @@ import {
   sidelinePath,
   suspendGenerationProjectionForPnpm,
   virtualStoreDirConfig
-} from '../packages/dsh-desktop-market-installer/pnpm-runner.mjs'
+} from '../packages/pengbao-desktop-market-installer/pnpm-runner.mjs'
 
 const WINDOWS_LOCK_FAILURE = [
   'Update failed: dshmarket',
-  "error: EPERM: operation not permitted, rename 'C:\\Users\\u\\AppData\\Roaming\\dsh-desktop-dev\\harness\\profiles\\web\\node_modules\\argparse_tmp_19856_4' -> 'C:\\Users\\u\\AppData\\Roaming\\dsh-desktop-dev\\harness\\profiles\\web\\node_modules\\argparse'",
+  "error: EPERM: operation not permitted, rename 'C:\\Users\\u\\AppData\\Roaming\\pengbao-desktop-dev\\harness\\profiles\\web\\node_modules\\argparse_tmp_19856_4' -> 'C:\\Users\\u\\AppData\\Roaming\\pengbao-desktop-dev\\harness\\profiles\\web\\node_modules\\argparse'",
   '    at Worker.<anonymous> (D:\\AA\\DSH Desktop Dev\\resources\\app\\node_modules\\pnpm\\dist\\pnpm.cjs:104217:22)'
 ].join('\n')
 
@@ -30,7 +30,7 @@ it('dispatches pnpm through a linked package directory and preserves its exit co
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pnpm linked entry ')))
   try {
     const linkedPackage = join(root, 'linked installer')
-    await symlink(resolve('packages/dsh-desktop-market-installer'), linkedPackage, 'junction')
+    await symlink(resolve('packages/pengbao-desktop-market-installer'), linkedPackage, 'junction')
     const pnpm = join(root, 'fake-pnpm.cjs')
     await writeFile(pnpm, 'console.log("pnpm-dispatched"); process.exitCode = 7;')
     const result = spawnSync(process.execPath, [join(linkedPackage, 'pnpm-runner.mjs'), pnpm, '--version'], {
@@ -41,7 +41,7 @@ it('dispatches pnpm through a linked package directory and preserves its exit co
     expect(result.status).toBe(7)
     // Importing the linked runner as a library must not execute its CLI.
     const imported = spawnSync(process.execPath, ['--input-type=module', '-e',
-      `await import(${JSON.stringify(new URL('../packages/dsh-desktop-market-installer/pnpm-runner.mjs', import.meta.url).href)}); console.log("imported");`
+      `await import(${JSON.stringify(new URL('../packages/pengbao-desktop-market-installer/pnpm-runner.mjs', import.meta.url).href)}); console.log("imported");`
     ], { cwd: root, encoding: 'utf8', timeout: 10000 })
     expect(imported.status).toBe(0)
     expect(imported.stdout).toBe('imported\n')
@@ -49,7 +49,7 @@ it('dispatches pnpm through a linked package directory and preserves its exit co
 })
 
 const BLOCKED_TARGET =
-  'C:\\Users\\u\\AppData\\Roaming\\dsh-desktop-dev\\harness\\profiles\\web\\node_modules\\argparse'
+  'C:\\Users\\u\\AppData\\Roaming\\pengbao-desktop-dev\\harness\\profiles\\web\\node_modules\\argparse'
 
 const GIT_SHA = 'c36e0d9992d31a81972e8eebe5208eab7d2e7ed3'
 const GIT_EXACT_KEY = `@linxin666/dsh-remote-web-ui@git+ssh://git@github.com/zhu1090093659/dsh-web.git#${GIT_SHA}&path:/packages/dsh-remote-web-ui`
@@ -144,10 +144,10 @@ describe('packaged pnpm runner', () => {
   })
 
   it('pins the virtual store a copied desktop profile is still linked from', async () => {
-    const webStore = 'C:\\Users\\47048\\AppData\\Roaming\\dsh-desktop\\harness\\profiles\\web\\node_modules\\.pnpm'
-    const modules = 'C:\\Users\\47048\\AppData\\Roaming\\dsh-desktop\\harness\\profiles\\desktop\\node_modules'
+    const webStore = 'C:\\Users\\47048\\AppData\\Roaming\\pengbao-desktop\\harness\\profiles\\web\\node_modules\\.pnpm'
+    const modules = 'C:\\Users\\47048\\AppData\\Roaming\\pengbao-desktop\\harness\\profiles\\desktop\\node_modules'
     const recorded = JSON.stringify({
-      storeDir: 'C:\\Users\\47048\\AppData\\Roaming\\dsh-desktop\\harness\\profiles\\web\\.pnpm-store\\v10',
+      storeDir: 'C:\\Users\\47048\\AppData\\Roaming\\pengbao-desktop\\harness\\profiles\\web\\.pnpm-store\\v10',
       virtualStoreDir: webStore
     }, null, 2)
     expect(recordedVirtualStoreDir(recorded)).toBe(webStore)
@@ -155,14 +155,14 @@ describe('packaged pnpm runner', () => {
 
     const pinned = virtualStoreDirConfig('store-dir=C:/keep\r\n', webStore, modules)
     expect(pinned).toBe(
-      'store-dir=C:/keep\r\nvirtual-store-dir=C:/Users/47048/AppData/Roaming/dsh-desktop/harness/profiles/web/node_modules/.pnpm\r\n'
+      'store-dir=C:/keep\r\nvirtual-store-dir=C:/Users/47048/AppData/Roaming/pengbao-desktop/harness/profiles/web/node_modules/.pnpm\r\n'
     )
     // The next uninstall must not rewrite a pin pnpm will already accept.
     expect(virtualStoreDirConfig(pinned, webStore, modules)).toBeUndefined()
     // A profile whose junctions already point at its own .pnpm keeps its config.
     expect(virtualStoreDirConfig('side-effects-cache=false\n', '.pnpm', modules)).toBeUndefined()
     expect(virtualStoreDirConfig(
-      'virtual-store-dir=C:/Users/47048/AppData/Roaming/dsh-desktop/harness/profiles/web/node_modules/.pnpm\n',
+      'virtual-store-dir=C:/Users/47048/AppData/Roaming/pengbao-desktop/harness/profiles/web/node_modules/.pnpm\n',
       `${modules}\\.pnpm`,
       modules
     )).toBe('')
@@ -171,7 +171,7 @@ describe('packaged pnpm runner', () => {
   it('pins the recorded virtual store before pnpm can refuse the uninstall', async () => {
     const profile = await mkdtemp(join(tmpdir(), 'dsh-pnpm-virtual-store-'))
     const modules = join(profile, 'node_modules')
-    const webStore = 'C:\\Users\\47048\\AppData\\Roaming\\dsh-desktop\\harness\\profiles\\web\\node_modules\\.pnpm'
+    const webStore = 'C:\\Users\\47048\\AppData\\Roaming\\pengbao-desktop\\harness\\profiles\\web\\node_modules\\.pnpm'
     try {
       await writeFile(join(profile, 'package.json'), '{}\n', 'utf8')
       await writeFile(join(profile, '.npmrc'), 'store-dir=C:/keep\n', 'utf8')
@@ -188,7 +188,7 @@ describe('packaged pnpm runner', () => {
 
       expect(result.code).toBe(0)
       expect(calls).toHaveLength(1)
-      const store = 'C:/Users/47048/AppData/Roaming/dsh-desktop/harness/profiles/web/node_modules/.pnpm'
+      const store = 'C:/Users/47048/AppData/Roaming/pengbao-desktop/harness/profiles/web/node_modules/.pnpm'
       expect(calls[0].args).toContain(`--config.virtual-store-dir=${store}`)
       expect(calls[0].options.env.npm_config_virtual_store_dir).toBe(store)
       expect(await readFile(join(profile, '.npmrc'), 'utf8')).toBe(
@@ -610,7 +610,7 @@ describe('packaged pnpm runner', () => {
     const freed = lines.find((line) => line.startsWith('freed '))
     expect(freed).toContain(BLOCKED_TARGET)
     expect(lines.at(-1)).toContain('succeeded')
-    expect(MARKER).toContain('dsh-desktop')
+    expect(MARKER).toContain('pengbao-desktop')
   })
 
   it('reports pnpm\u2019s own failure when the directory cannot be moved either', async () => {

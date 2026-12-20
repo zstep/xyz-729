@@ -93,7 +93,7 @@ describe('normal Profile boot preflight', () => {
     const statePath = join(profile, '.dsh-market', 'state.json')
     await writeFile(statePath, JSON.stringify({ disabled: ['test-startup-bundle'] }))
     expect(await check()).toBeUndefined()
-    expect(loadProfileDirectory('dsh-desktop', profile, join(profile, 'missing-app', 'package.json')).layers).toEqual([])
+    expect(loadProfileDirectory('pengbao-desktop', profile, join(profile, 'missing-app', 'package.json')).layers).toEqual([])
     await rm(bundle, { recursive: true })
     expect(await check()).toBeUndefined()
     await writeFile(statePath, JSON.stringify({ disabled: [] }))
@@ -117,7 +117,7 @@ describe('normal Profile boot preflight', () => {
     const entry = join(home, 'app', 'lib', 'bin.js')
     const hostPatch = name === 'test-startup-bundle'
       ? join(home, 'host.patch.yml')
-      : join(projectRoot, 'build', 'dsh-desktop.patch.yml')
+      : join(projectRoot, 'build', 'pengbao-desktop.patch.yml')
     if (name === 'test-startup-bundle') {
       await writeFile(hostPatch, '- insert:\n    - id: host-test\n      name: test-startup-bundle\n')
     } else {

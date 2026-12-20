@@ -27,7 +27,7 @@ export function apply(ctx) {
 }
 `)
     const patch = join(home, 'identity.patch.yml')
-    await writeFile(patch, `${await readFile(join(project, 'build/dsh-desktop-safe.patch.yml'), 'utf8')}
+    await writeFile(patch, `${await readFile(join(project, 'build/pengbao-desktop-safe.patch.yml'), 'utf8')}
 # The test profile has no product telemetry service; match the product patch.
 - id: desktop-product-telemetry
   disabled: true

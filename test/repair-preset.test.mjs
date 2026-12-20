@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { entryListProblem } from '@deepseek-ai/dsh-agent-preset-registry'
-import { repairPlaybooks } from '../packages/dsh-desktop-client-ui/repair-playbooks.js'
-import { apply } from '../packages/dsh-desktop-client-ui/index.js'
-import { repairPresetDefinition, REPAIR_MANUAL } from '../packages/dsh-desktop-client-ui/repair-preset.js'
+import { repairPlaybooks } from '../packages/pengbao-desktop-client-ui/repair-playbooks.js'
+import { apply } from '../packages/pengbao-desktop-client-ui/index.js'
+import { repairPresetDefinition, REPAIR_MANUAL } from '../packages/pengbao-desktop-client-ui/repair-preset.js'
 
 describe('bundled desktop repair mode', () => {
   it('retains all six detailed bilingual incident playbooks in the mode instructions', () => {

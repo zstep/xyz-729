@@ -1,5 +1,5 @@
 /**
- * Runtime logger output bridged by `dsh-desktop-log-bridge`. It is kept in
+ * Runtime logger output bridged by `pengbao-desktop-log-bridge`. It is kept in
  * harness.log for people and the Repair Agent, but it is not launch evidence:
  * a warning logged while running must not become recovery's failure cause or
  * the plugin it blames.

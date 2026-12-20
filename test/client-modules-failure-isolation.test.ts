@@ -91,7 +91,7 @@ function failingLoader(): FakeLoader {
 describe('client workbench failure isolation', () => {
   it('keeps client boot alive and records a failed workbench', async () => {
     const api = await loadClientModules()
-    const wire = boot(['dsh-desktop-workbenches'])
+    const wire = boot(['pengbao-desktop-workbenches'])
     const modules = api.createClientModuleSystem(
       { mode: 'queue', pendingQueue: [] },
       { id: '@deepseek-ai/dsh-client-modules', exports: api },

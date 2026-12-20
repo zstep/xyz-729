@@ -6,7 +6,7 @@ import * as ReactDOM from 'react-dom'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
 
-const source = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 
 describe('global Harness restart notice', () => {
   it('renders outside conversations, expands actual causes, prevents duplicate restart and retains failed changes', async () => {

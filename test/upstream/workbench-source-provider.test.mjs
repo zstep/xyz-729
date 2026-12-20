@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createWorkbenchSourceCard, createWorkbenchSourceRegistry } from '../../packages/dsh-desktop-workbenches/source-provider.mjs'
+import { createWorkbenchSourceCard, createWorkbenchSourceRegistry } from '../../packages/pengbao-desktop-workbenches/source-provider.mjs'
 
 const makeProvider = () => ({ sourceId: 'mock', list: vi.fn(async () => []), refresh: vi.fn(async () => []), open: vi.fn(), install: vi.fn(), remove: vi.fn(), availability: vi.fn(async () => 'available') })
 

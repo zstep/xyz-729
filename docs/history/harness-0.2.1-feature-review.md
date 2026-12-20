@@ -84,8 +84,8 @@ Unix 的额外路径支持缺失直接等同于我们默认安装包必然启动
 
 我们的以下路径仍读取 `header.cwd`：
 
-- `packages/dsh-desktop-office/lib/template-tool.js:workspacePolicy`：模板复制/编辑根目录。
-- `packages/dsh-desktop-office/lib/modes.js:registerOfficeContext`：基础及业务 skill 查找目录。
+- `packages/pengbao-desktop-office/lib/template-tool.js:workspacePolicy`：模板复制/编辑根目录。
+- `packages/pengbao-desktop-office/lib/modes.js:registerOfficeContext`：基础及业务 skill 查找目录。
 - `packages/ppt-runtime/core/lib/index.js:workspaceRoot` 与 `automaticSkill`：PPT 文件根目录及 skill 查找。
 
 本轮用两个临时目录调用真实 `workspacePolicy`，注入新的 current directory 和符合上游

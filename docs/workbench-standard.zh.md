@@ -96,7 +96,7 @@ README.md  LICENSE
 | `main` 与 `exports["."]` | 必须 | 指向服务端入口，`cordis.patch.yml` 导入的就是它 |
 | `dsh.bundle.patch` | 必须 | 例如 `"dsh": { "bundle": { "patch": "./cordis.patch.yml" } }`，路径相对包根目录。没有它，包只会被当作普通依赖安装，不会激活任何插件层 |
 | `dsh.client.platform` | 必须 | 固定为 `"web"`，否则客户端模块不会被加载 |
-| `dsh.client.inject` | 必须 | 字符串数组，**必须包含 `dsh-desktop-workbenches`**，保证工作台服务先于你的客户端加载；用到其他客户端包时一并列出。这里只决定加载顺序，不是 Cordis 服务注入 |
+| `dsh.client.inject` | 必须 | 字符串数组，**必须包含 `pengbao-desktop-workbenches`**，保证工作台服务先于你的客户端加载；用到其他客户端包时一并列出。这里只决定加载顺序，不是 Cordis 服务注入 |
 | `exports["./client"]` | 必须 | 声明了 `dsh.client` 就必须导出已构建的客户端文件，否则启动时报错 |
 | `dsh.client.external` | 可选 | 客户端需要 `require` 共享基线以外的模块（包括子路径）时列出；不能列自己 |
 | `exports["./package.json"]`、`exports["./cordis.patch.yml"]` | 建议 | 与官方包保持一致 |

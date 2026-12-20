@@ -7,7 +7,7 @@
 - 收起后由 Harness 隐藏整个侧栏并挂载 `shell.leading`；官方变量为主内容保留顶部和左侧空间。
 - main 在加载、进入/退出全屏时通知 preload，映射为 `data-fullscreen`，让官方 CSS 在全屏时回收按钮留白。
 
-平台标记同时影响 shortcuts 环境检测。DSH Desktop 没有官方 `keyboard`/快捷键设置原生桥，因此显式声明 `data-dsh-desktop-web-shortcuts=true`，通过 `dsh-client-shortcuts` 最小补丁继续使用已有 Web 键盘与存储适配器。没有该标记的官方宿主仍要求自己的原生桥；这不是通用的错误吞掉或自动降级。若未来接入完整原生快捷键桥，应同时删除标记与补丁。
+平台标记同时影响 shortcuts 环境检测。DSH Desktop 没有官方 `keyboard`/快捷键设置原生桥，因此显式声明 `data-pengbao-desktop-web-shortcuts=true`，通过 `dsh-client-shortcuts` 最小补丁继续使用已有 Web 键盘与存储适配器。没有该标记的官方宿主仍要求自己的原生桥；这不是通用的错误吞掉或自动降级。若未来接入完整原生快捷键桥，应同时删除标记与补丁。
 
 不额外复制官方侧栏/顶栏布局，不改变 Windows 的标题栏行为。行为回归覆盖 preload 首次标记、无 document root 时的全屏状态、退出全屏、监听清理和官方/自有宿主快捷键环境区分。
 

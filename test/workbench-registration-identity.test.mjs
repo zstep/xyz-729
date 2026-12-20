@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { emptyState } from '../packages/dsh-desktop-workbenches/state.mjs'
+import { emptyState } from '../packages/pengbao-desktop-workbenches/state.mjs'
 
-const code = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const code = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 let Workbenches
 vm.runInNewContext(code, { window: { __ModuleLoader__: { load({ factory }) {
   Workbenches = factory(name => name === '@deepseek-ai/cordis' ? { Service: { tracker: Symbol('tracker') } } : name === 'react' ? { Component: class {} } : {}).Workbenches

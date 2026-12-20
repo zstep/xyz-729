@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply } from '../packages/dsh-desktop-market-installer/index.js'
+import { apply } from '../packages/pengbao-desktop-market-installer/index.js'
 
 // The recommendation uses the authenticated Plugin Manager transport. There
 // must be no parallel HTTP mutation route with its own Origin/auth policy.

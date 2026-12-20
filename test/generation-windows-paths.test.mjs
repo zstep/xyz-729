@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm'
 import { expect, it } from 'vitest'
 
 it('finds a wildcard-export package root across Windows short and physical paths', async () => {
-  const source = readFileSync('packages/dsh-desktop-market-installer/generations/installer.mjs', 'utf8')
+  const source = readFileSync('packages/pengbao-desktop-market-installer/generations/installer.mjs', 'utf8')
   const code = source.slice(source.indexOf('function hasRuntimeExport('), source.indexOf('/** Verify every installed'))
   const short = String.raw`C:\Users\RUNNER~1\AppData\Local\Temp\generation\node_modules`
   const full = String.raw`C:\Users\runneradmin\AppData\Local\Temp\generation\node_modules`

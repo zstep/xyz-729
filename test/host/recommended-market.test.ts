@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { expect, it } from 'vitest'
-import { listGenerations, readDesired } from 'dsh-desktop-market-installer/generations/registry'
+import { listGenerations, readDesired } from 'pengbao-desktop-market-installer/generations/registry'
 import { prepareGenerationsForLaunch } from '../../src/main/profile/generation-launch'
 import { DesktopHostProcess } from '../../src/main/shell/backend/host-process'
 import { writeDesktopProductPatch } from '../../src/main/shell/product-patch'
@@ -37,7 +37,7 @@ it('installs recommended dshmarket through ordinary Remote RPC generations and p
     const productPatch = await writeDesktopProductPatch(home)
     // This suite exercises the optional market installer explicitly; the
     // default product composition no longer mounts it.
-    await writeFile(productPatch, `${await readFile(productPatch, 'utf8')}    - id: dsh-desktop-market-installer\n      name: dsh-desktop-market-installer\n`)
+    await writeFile(productPatch, `${await readFile(productPatch, 'utf8')}    - id: pengbao-desktop-market-installer\n      name: pengbao-desktop-market-installer\n`)
     host = new DesktopHostProcess({
       node: electron,
       entry: hostBundle,

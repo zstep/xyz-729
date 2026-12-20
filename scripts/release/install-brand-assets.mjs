@@ -13,9 +13,9 @@ const destinationDirectory = path.join(
   'dsh-web-frontend',
   'dist'
 )
-const destination = path.join(destinationDirectory, 'dsh-desktop-logo.png')
-const lightDestination = path.join(destinationDirectory, 'dsh-desktop-logo-light.png')
-const darkDestination = path.join(destinationDirectory, 'dsh-desktop-logo-dark.png')
+const destination = path.join(destinationDirectory, 'pengbao-desktop-logo.png')
+const lightDestination = path.join(destinationDirectory, 'pengbao-desktop-logo-light.png')
+const darkDestination = path.join(destinationDirectory, 'pengbao-desktop-logo-dark.png')
 const indexPath = path.join(destinationDirectory, 'index.html')
 const manifestPath = path.join(destinationDirectory, 'manifest.webmanifest')
 
@@ -30,7 +30,7 @@ const manifestPath = path.join(destinationDirectory, 'manifest.webmanifest')
  * @returns index.html with the desktop icon link.
  */
 function replaceIconLink(contents, file) {
-  const desktop = '<link rel="icon" type="image/png" href="/dsh-desktop-logo.png" />'
+  const desktop = '<link rel="icon" type="image/png" href="/pengbao-desktop-logo.png" />'
   if (contents.includes(desktop)) return contents
   const matches = contents.match(/<link rel="icon"[^>]*>/gu) ?? []
   const themedLinks = matches.length === 2
@@ -62,7 +62,7 @@ function replaceManifestIcon(contents, file) {
   const manifest = JSON.parse(contents)
   const icons = Array.isArray(manifest.icons) ? manifest.icons : []
   const isBrandIcon = (icon) => typeof icon?.src === 'string'
-    && (icon.src === '/dsh-desktop-logo.png'
+    && (icon.src === '/pengbao-desktop-logo.png'
       || /^(?:\.\/|\/)?(?:favicon\.svg|icon-(?:192|512|maskable-512)\.png)$/u.test(icon.src))
   const first = icons.findIndex(isBrandIcon)
   if (first === -1) {
@@ -71,7 +71,7 @@ function replaceManifestIcon(contents, file) {
 manifest.icons = icons.flatMap((icon, index) => {
     if (!isBrandIcon(icon)) return [icon]
     if (index !== first) return []
-    return [{ ...icon, src: '/dsh-desktop-logo.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }]
+    return [{ ...icon, src: '/pengbao-desktop-logo.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }]
   })
   return `${JSON.stringify(manifest, null, 2)}\n`
 }

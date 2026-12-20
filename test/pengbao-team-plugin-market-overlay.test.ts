@@ -23,7 +23,7 @@ describe('Pengbao team plugin market overlay', () => {
     const patches = parse(text, { logLevel: 'silent' }) as any[]
     expect(patches).toHaveLength(1)
     expect(patches[0]).toMatchObject({
-      id: 'dsh-desktop-team-plugins',
+      id: 'pengbao-desktop-team-plugins',
       config: {
         catalogUrl: 'http://127.0.0.1:43129/desktop-plugins/catalog',
         marketBaseUrl: 'http://127.0.0.1:43129/desktop-plugins/',
@@ -36,7 +36,7 @@ describe('Pengbao team plugin market overlay', () => {
 
   it('applies when the packaged host patch rewrites the row name to a file URL', () => {
     const patches = parse(pengbaoTeamPluginMarketOverlayText(lease), { logLevel: 'silent' }) as any[]
-    const packaged = { id: 'dsh-desktop-team-plugins', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/dsh-desktop-team-plugins/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-team-plugins')" } } }
+    const packaged = { id: 'pengbao-desktop-team-plugins', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/pengbao-desktop-team-plugins/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-team-plugins')" } } }
     const warnings: string[] = []
     let tree: any[] = []
     for (const layer of [[{ insert: [packaged] }], patches]) {

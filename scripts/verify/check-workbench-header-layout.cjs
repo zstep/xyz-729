@@ -8,7 +8,7 @@ const { join } = require('node:path')
 const interactive = process.argv.includes('--interactive')
 const profile = mkdtempSync(join(tmpdir(), 'dsh-header-layout-'))
 app.setPath('userData', profile)
-const source = readFileSync(join(__dirname, '../../packages/dsh-desktop-workbenches/client.js'), 'utf8')
+const source = readFileSync(join(__dirname, '../../packages/pengbao-desktop-workbenches/client.js'), 'utf8')
 const dragHelper = source.slice(source.indexOf('    function mountNativeDragRegions('), source.indexOf('    function Frame(', source.indexOf('    function mountNativeDragRegions(')))
 const css = source.match(/const css = `([\s\S]*?)`/)[1]
 app.whenReady().then(async () => {

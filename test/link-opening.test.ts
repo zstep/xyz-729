@@ -33,7 +33,7 @@ function loadPlugin(page: {
   open?: (url: string, target: string, features: string) => void
 }): LinkPlugin {
   let definition: { factory: (require: (id: string) => unknown) => LinkPlugin } | undefined
-  const source = readFileSync(path.join(projectRoot, 'packages', 'dsh-desktop-client-ui', 'client.js'), 'utf8')
+  const source = readFileSync(path.join(projectRoot, 'packages', 'pengbao-desktop-client-ui', 'client.js'), 'utf8')
   const window = {
     dshDesktop: {},
     __ModuleLoader__: { load: (value: typeof definition) => { definition = value } },

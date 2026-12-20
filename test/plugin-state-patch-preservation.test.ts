@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { recordPluginSwitch, removePatchRowOverrides, validatePluginSwitch } from 'dsh-desktop-market-installer/plugin-state'
+import { recordPluginSwitch, removePatchRowOverrides, validatePluginSwitch } from 'pengbao-desktop-market-installer/plugin-state'
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()

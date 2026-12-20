@@ -2,7 +2,7 @@
 
 Harness 0.2.3-alpha.3 迁移说明：本页保留 Office 布局与功能契约，原有资源体积和平台实测属于旧基线。新版本 Office 激活、ASAR 引擎解析、转换及安装包验收仍待完成；当前状态见[升级记录](history/harness-0.2.3-alpha.3-upgrade.md)。
 
-本改动属于 Profile 组合与后端激活阶段，不改客户端 bootstrap。普通 Profile 由官方组合挂载 `dsh-skill-office`、`dsh-tool-workspace-dependencies`、`dsh-tool-office` 和 `office-kit`。`dsh-desktop-office` 只保留业务技能、案例模板和模板写入。Host 在加载 profile 之前把安装包里的 `primary-runtime` 写入 `DSH_PRIMARY_RUNTIME`。profile 名是 `desktop` 时，官方组合用这份内置 Python；Safe Mode 的 profile 名不同，模型改用用户自己的 Python。Safe Mode 不加载 `dsh-desktop-office`。内置运行时损坏时只关闭模板写入。
+本改动属于 Profile 组合与后端激活阶段，不改客户端 bootstrap。普通 Profile 由官方组合挂载 `dsh-skill-office`、`dsh-tool-workspace-dependencies`、`dsh-tool-office` 和 `office-kit`。`pengbao-desktop-office` 只保留业务技能、案例模板和模板写入。Host 在加载 profile 之前把安装包里的 `primary-runtime` 写入 `DSH_PRIMARY_RUNTIME`。profile 名是 `desktop` 时，官方组合用这份内置 Python；Safe Mode 的 profile 名不同，模型改用用户自己的 Python。Safe Mode 不加载 `pengbao-desktop-office`。内置运行时损坏时只关闭模板写入。
 
 资源从当前 Desktop 的 `resources/office-runtime` 读取；开发时读取 `.build/office-runtime`。Python 必须在 ASAR 外，不能从中立 launch-root、Profile 或用户项目查找。官方 Office 技能留在 `@deepseek-ai/dsh-skill-office` 的包内资源里，安装包不再复制 `office-skills`。首次调用 `load_workspace_dependencies` 会把运行时复制到 `DSH_HOME/dsh-runtimes/dsh-primary-runtime`。Word 模板写入仍直接使用安装目录里的 Python。
 
@@ -18,7 +18,7 @@ LibreOffice Kit 0.2.3 的 API 和 CLI 在选择 Windows 原生转换引擎时，
 
 Windows 构建排除 WASM 包里的四个原始 `assets/dsoffice.*` 文件。`afterPack` 使用安装包内 `prebuilds.json` 的 SHA-256 验证构建输入，再逐个压缩到 `resources/office-wasm/*.zst`，随后生成运行时清单。0.2.3 四个文件的安装占用从 144.75 MiB 降至约 38 MiB。NSIS 会再压缩安装内容，下载体积须单独比较。
 
-仅打包的 Windows 转换器选中 WASM 后，才会在 `%LOCALAPPDATA%/dsh-desktop/office-wasm/<版本>-<内容摘要>/assets` 生成约 145 MiB 的用户缓存。API 与 CLI 共用该缓存。每次选择 WASM 都校验原始 SHA-256，缺失或损坏的文件从安装目录离线恢复，写入独立临时文件并校验通过后原子替换。恢复失败时保留原始错误。不同版本或内容使用独立目录，旧缓存不会自动删除。开发环境及 Linux 继续从原包读取。
+仅打包的 Windows 转换器选中 WASM 后，才会在 `%LOCALAPPDATA%/pengbao-desktop/office-wasm/<版本>-<内容摘要>/assets` 生成约 145 MiB 的用户缓存。API 与 CLI 共用该缓存。每次选择 WASM 都校验原始 SHA-256，缺失或损坏的文件从安装目录离线恢复，写入独立临时文件并校验通过后原子替换。恢复失败时保留原始错误。不同版本或内容使用独立目录，旧缓存不会自动删除。开发环境及 Linux 继续从原包读取。
 
 ## Linux x64 Office 引擎与验收
 

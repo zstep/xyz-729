@@ -44,7 +44,7 @@ export async function authenticateDesktopHost(ctx: Context, secret: string): Pro
       })
     }
   }).await()
-  const admission = ctx.connection.authentication.authenticate({ headers: { cookie: `dsh-desktop-session=${secret}` } })
+  const admission = ctx.connection.authentication.authenticate({ headers: { cookie: `pengbao-desktop-session=${secret}` } })
   if ('rejection' in admission) throw new Error('Desktop authentication provider did not accept its startup credential')
   return ctx.webServer.collectIndexInjections(admission.peer)
 }

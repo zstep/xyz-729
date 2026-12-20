@@ -30,7 +30,7 @@ describe('desktop navigation lifecycle', () => {
   })
 
   it('treats Electron numeric errno -3 with an empty code as an aborted reload', async () => {
-    const error = Object.assign(new Error(" (-3) loading 'dsh-desktop://harness/'"), { code: '', errno: -3 })
+    const error = Object.assign(new Error(" (-3) loading 'pengbao-desktop://harness/'"), { code: '', errno: -3 })
     const target = { isDestroyed: () => false, loadURL: vi.fn().mockRejectedValue(error) }
     await expect(navigateDesktopWindow(target, 'file:///splash.html', () => false)).resolves.toBe(false)
     expect(target.loadURL).toHaveBeenCalledTimes(1)

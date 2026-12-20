@@ -3,9 +3,9 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { afterEach, expect, it } from 'vitest'
-import { createPersonalOfficeLibrary, personalOfficeRenderer } from '../packages/dsh-desktop-office/lib/personal-templates.js'
-import { registerOfficeRoutes } from '../packages/dsh-desktop-office/lib/modes.js'
-import { digest } from '../packages/dsh-desktop-office/lib/templates.js'
+import { createPersonalOfficeLibrary, personalOfficeRenderer } from '../packages/pengbao-desktop-office/lib/personal-templates.js'
+import { registerOfficeRoutes } from '../packages/pengbao-desktop-office/lib/modes.js'
+import { digest } from '../packages/pengbao-desktop-office/lib/templates.js'
 
 const roots = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
@@ -112,7 +112,7 @@ it('admits bounded authenticated native uploads above the previous 16K request l
 
 it('inspects native packages while allowing ordinary links and rejecting active/external content', () => {
   const python = resolve('.build/office-runtime/primary-runtime/dependencies/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
-  const worker = resolve('packages/dsh-desktop-office/lib/personal-template.py')
+  const worker = resolve('packages/pengbao-desktop-office/lib/personal-template.py')
   const program = `import io, json, pathlib, runpy, tempfile, zipfile
 w=runpy.run_path(${JSON.stringify(worker)})
 def package(extra={}, body=b'<doc/>'):

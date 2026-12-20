@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const adapter = vi.hoisted(() => vi.fn())
 vi.mock('@dickpy/dsh-imagegen', () => ({ Config: {}, applyWithHost: adapter }))
-import { apply } from '../packages/dsh-desktop-imagegen/index.js'
+import { apply } from '../packages/pengbao-desktop-imagegen/index.js'
 
 beforeEach(() => adapter.mockReset())
 

@@ -9,7 +9,7 @@ import runtimeManifest from '../release/runtime-manifest.cjs'
 
 const { parseManifest } = runtimeManifest
 
-function releaseAssetManifest(artifactPrefix = 'dsh-desktop') {
+function releaseAssetManifest(artifactPrefix = 'pengbao-desktop') {
   if (typeof artifactPrefix !== 'string' || artifactPrefix.length > 64 ||
       artifactPrefix.trim() !== artifactPrefix || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(artifactPrefix) ||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(artifactPrefix)) {
@@ -38,7 +38,7 @@ function releaseAssetManifest(artifactPrefix = 'dsh-desktop') {
   }
 }
 
-export function releaseAssetNames(artifactPrefix = 'dsh-desktop') {
+export function releaseAssetNames(artifactPrefix = 'pengbao-desktop') {
   return releaseAssetManifest(artifactPrefix).all
 }
 
@@ -155,7 +155,7 @@ async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'artifact-prefix': { type: 'string' } } })
   const [releaseDir, version] = positionals
   if (positionals.length !== 2 || !releaseDir || !/^\d+\.\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?$/.test(version ?? '')) {
-    throw new Error('Usage: node scripts/verify/verify-release-assets.mjs <release-dir> <version> [--artifact-prefix dsh-desktop]')
+    throw new Error('Usage: node scripts/verify/verify-release-assets.mjs <release-dir> <version> [--artifact-prefix pengbao-desktop]')
   }
   await verifyReleaseAssets(releaseDir, version, { artifactPrefix: values['artifact-prefix'] })
   console.log(`Verified release assets for ${version}.`)

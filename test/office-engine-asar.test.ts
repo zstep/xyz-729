@@ -147,7 +147,7 @@ describe.each(['index.js', 'cli.js'] as const)('LibreOfficeKit %s selection thro
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('wasm ')
     const cache = result.stdout.trim().split('wasm ').at(-1) ?? ''
-    expect(cache.startsWith(join(dirname(archive), 'local', 'dsh-desktop', 'office-wasm', '0.2.4-'))).toBe(true)
+    expect(cache.startsWith(join(dirname(archive), 'local', 'pengbao-desktop', 'office-wasm', '0.2.4-'))).toBe(true)
     const loader = join(cache, 'assets', 'dsoffice.cjs')
     expect(await readFile(loader, 'utf8')).toBe('dsoffice.cjs')
     await unlink(join(dirname(archive), 'office-wasm', 'dsoffice.wasm.zst'))
@@ -164,7 +164,7 @@ describe.each(['index.js', 'cli.js'] as const)('LibreOfficeKit %s selection thro
     const failed = select(archive, 'win32')
     expect(failed.status).toBe(1)
     expect(failed.stderr).toContain('Office WASM checksum mismatch')
-    const base = join(dirname(archive), 'local', 'dsh-desktop', 'office-wasm')
+    const base = join(dirname(archive), 'local', 'pengbao-desktop', 'office-wasm')
     const [revision] = await readdir(base)
     expect(await readdir(join(base, revision ?? '', 'assets'))).toEqual([])
     await writeFile(source, original)

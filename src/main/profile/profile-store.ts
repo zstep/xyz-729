@@ -63,7 +63,7 @@ export function pinStoreDir(npmrc: string, storeDir: string): string | undefined
 }
 
 async function writeFileAtomically(path: string, contents: string): Promise<void> {
-  const temporary = `${path}.dsh-desktop-${process.pid}-${Date.now()}.tmp`
+  const temporary = `${path}.pengbao-desktop-${process.pid}-${Date.now()}.tmp`
   try {
     await writeFile(temporary, contents, 'utf8')
     await rename(temporary, path)

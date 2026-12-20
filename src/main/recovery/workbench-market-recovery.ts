@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { createMarketInstallStore } from '../../../packages/dsh-desktop-workbenches/market-install.mjs'
+import { createMarketInstallStore } from '../../../packages/pengbao-desktop-workbenches/market-install.mjs'
 
 /** Keep market ownership in step with a completed Profile removal. */
 export async function forgetRemovedWorkbenchMarketInstall(

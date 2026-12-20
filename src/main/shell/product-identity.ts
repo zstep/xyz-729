@@ -25,7 +25,7 @@ export function resolveDesktopIdentity(metadata: unknown, isPackaged: boolean, a
   const source = record(metadata) ? metadata : {}
   const configured = source.dshDesktopIdentity
   let identity: DesktopIdentityMetadata = {
-    productName: 'DSH Desktop', userDataDirectory: 'dsh-desktop', developmentUserDataDirectory: 'dsh-desktop-dev'
+    productName: 'DSH Desktop', userDataDirectory: 'pengbao-desktop', developmentUserDataDirectory: 'pengbao-desktop-dev'
   }
   if (configured !== undefined) {
     if (!record(configured)) throw new Error('dshDesktopIdentity must be an object.')

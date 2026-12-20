@@ -122,7 +122,7 @@ else return await import(name)              // ← 裸包名，baseUrl 被丢掉
 在 Electron 下报 `Unsupported/no-realm`，与 #146 记录一致。
 
 所以在**签名后的 macOS 包**里 `internal` 恒为 undefined，走的就是第三条分支——
-用户装在 profile 下的社区插件（裸包名）会解析不到。`dsh-desktop-hmr-fallback` 与这个补丁
+用户装在 profile 下的社区插件（裸包名）会解析不到。`pengbao-desktop-hmr-fallback` 与这个补丁
 是同一个根因的两个出口。Windows / Linux 用自带的真 Node，`internal` 可达，补丁属于死代码。
 
 结论：**保留**。它打在 `@deepseek-ai/cordis-plugin-loader@1.0.3` 上，与 dsh 版本解耦，
@@ -149,15 +149,15 @@ else return await import(name)              // ← 裸包名，baseUrl 被丢掉
 
 ### L2 — 收敛为「只开缝」的最小 patch，逻辑搬进桌面插件（4 个，共 1442 行 → 目标 <100 行）
 
-这是当前技术债最集中的地方。仓库里已经有可用的载体：`packages/dsh-desktop-client-ui`
+这是当前技术债最集中的地方。仓库里已经有可用的载体：`packages/pengbao-desktop-client-ui`
 （client 半，注册 slot + 注入样式）、`packages/dshmarket`（host 半直接起 HTTP 路由，
 不走 typert）。
 
 | patch | 体量 | 内容 | 重构目标 |
 | --- | --- | --- | --- |
-| `dsh-client-ui-agent-preset` | +516 | `.dshpreset` 导入 / 导出、预设搜索、最近使用 | 上游有 `settings.agentPreset` / `conversation.hero.agentPreset` slot，整包搬进 `dsh-desktop-preset-transfer` 的 client 半；patch 力争归零 |
+| `dsh-client-ui-agent-preset` | +516 | `.dshpreset` 导入 / 导出、预设搜索、最近使用 | 上游有 `settings.agentPreset` / `conversation.hero.agentPreset` slot，整包搬进 `pengbao-desktop-preset-transfer` 的 client 半；patch 力争归零 |
 | `dsh-client-ui-settings-models` | +467 | 模型目录搜索、reasoning effort 配置、图像输入开关、provider 卡片改版 | 上游有 `settings.models` / `settings.models.footer`；搜索与新增字段用插件注入；只有「改造已有列表行」这部分保留 patch，预计能砍掉一半以上 |
-| `dsh-client-ui-workspace` | +326 / -141（50 hunks，最脏） | 删除会话、未读标记、在 Finder 中打开、重命名 | 缩成「给 session row 菜单加一个 slot + 给 row 加 data 属性」，其余全部搬进 `dsh-desktop-client-ui`。上游 session 行菜单只有 `archiveSession` / `fork`，没有任何 slot——这个 slot 值得同时向上游提 PR |
+| `dsh-client-ui-workspace` | +326 / -141（50 hunks，最脏） | 删除会话、未读标记、在 Finder 中打开、重命名 | 缩成「给 session row 菜单加一个 slot + 给 row 加 data 属性」，其余全部搬进 `pengbao-desktop-client-ui`。上游 session 行菜单只有 `archiveSession` / `fork`，没有任何 slot——这个 slot 值得同时向上游提 PR |
 | `dsh-api-session-controller` | +342（含 typert schema、client、host 三处） | `session/delete` RPC | **不再 patch typert**。改由桌面插件自己起 HTTP 路由（`dshmarket` 已证明可行），host 侧直接调 `ctx.sessionPersistence` / `ctx.workspaceRegistry`。patch 可归零 |
 
 `dsh-client-ui-conversation`（+58）同属此类：它实际只做两件事——新增

@@ -42,7 +42,7 @@ function mountHarnessCover(options: Partial<BootCoverOptions> = {}) {
   const timers = createTimers()
   const unsubscribePageHide = vi.fn()
   let pageHide: (() => void) | undefined
-  const cover = mountBootCover('dsh-desktop://harness/', {
+  const cover = mountBootCover('pengbao-desktop://harness/', {
     document: doc,
     locale: 'en',
     schedule: timers.schedule,
@@ -58,13 +58,13 @@ function mountHarnessCover(options: Partial<BootCoverOptions> = {}) {
 
 describe('boot cover target', () => {
   it('covers the packaged shell and legacy loopback page, but not other documents', () => {
-    expect(isHarnessBootCoverTarget('dsh-desktop://harness/')).toBe(true)
+    expect(isHarnessBootCoverTarget('pengbao-desktop://harness/')).toBe(true)
     expect(isHarnessBootCoverTarget('http://127.0.0.1:43129/')).toBe(true)
-    expect(isHarnessBootCoverTarget('dsh-desktop://harness.evil/')).toBe(false)
-    expect(isHarnessBootCoverTarget('dsh-desktop://user@harness/')).toBe(false)
+    expect(isHarnessBootCoverTarget('pengbao-desktop://harness.evil/')).toBe(false)
+    expect(isHarnessBootCoverTarget('pengbao-desktop://user@harness/')).toBe(false)
     expect(isHarnessBootCoverTarget('https://example.com/')).toBe(false)
     expect(isHarnessBootCoverTarget('file:///tmp/plugin-recovery.html')).toBe(false)
-    expect(isHarnessBootCoverTarget('dsh-desktop://desktop/safe-mode.html')).toBe(false)
+    expect(isHarnessBootCoverTarget('pengbao-desktop://desktop/safe-mode.html')).toBe(false)
   })
 
   it('keeps the cover when a failure is still pending beside a ready shell', () => {
@@ -101,7 +101,7 @@ describe('boot cover lifecycle', () => {
   it('mounts one cover on a Harness document and none on a desktop page', () => {
     const harness = mountHarnessCover()
     const first = harness.doc.getElementById(BOOT_COVER_ID)
-    const repeat = mountBootCover('dsh-desktop://harness/', {
+    const repeat = mountBootCover('pengbao-desktop://harness/', {
       document: harness.doc,
       locale: 'en'
     })
@@ -112,7 +112,7 @@ describe('boot cover lifecycle', () => {
 expect(shadow?.querySelector('h1')?.textContent).toBe('Starting Pengbao AI')
     expect(shadow?.querySelector('img.mark')?.getAttribute('src')).toBe(BOOT_COVER_MARK_URL)
     expect(shadow?.querySelectorAll('img')).toHaveLength(1)
-    expect(shadow?.querySelector('img.mark')?.getAttribute('src')).toBe('dsh-desktop://desktop/pengbao-b2-mark.png')
+    expect(shadow?.querySelector('img.mark')?.getAttribute('src')).toBe('pengbao-desktop://desktop/pengbao-b2-mark.png')
     expect(shadow?.querySelector('img.mark')?.getAttribute('width')).toBe('480')
     expect(shadow?.querySelector('img.mark')?.getAttribute('height')).toBe('480')
     expect(shadow?.querySelector('.markFrame')?.getAttribute('aria-hidden')).toBe('true')
@@ -127,7 +127,7 @@ expect(shadow?.querySelector('h1')?.textContent).toBe('Starting Pengbao AI')
     const doc = document.implementation.createHTMLDocument()
     doc.body?.remove()
     const timers = createTimers()
-    const cover = mountBootCover('dsh-desktop://harness/', {
+    const cover = mountBootCover('pengbao-desktop://harness/', {
       document: doc,
       locale: 'zh',
       schedule: timers.schedule,
@@ -277,7 +277,7 @@ expect(painted?.shadowRoot?.querySelector('h1')?.textContent).toBe('正在启动
 
   it('clears the timer when the real page is hidden', () => {
     const timers = createTimers()
-    const cover = mountBootCover('dsh-desktop://harness/', {
+    const cover = mountBootCover('pengbao-desktop://harness/', {
       document,
       locale: 'en',
       schedule: timers.schedule,

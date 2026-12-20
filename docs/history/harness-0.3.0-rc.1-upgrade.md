@@ -1,6 +1,6 @@
 # Harness 0.3.0-rc.1 升级记录
 
-本轮将 dsh-desktop 的 Harness 依赖从 `0.2.3-alpha.4` 升级到 `0.3.0-rc.1`（上游标签 `dsh-v0.3.0-rc.1`，提交 `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`）。本文记录产品决定、补丁重放和实际验证。bisheng-work 没有改动，仍停留在既有版本。没有提交、打包安装包或发布。
+本轮将 pengbao-desktop 的 Harness 依赖从 `0.2.3-alpha.4` 升级到 `0.3.0-rc.1`（上游标签 `dsh-v0.3.0-rc.1`，提交 `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`）。本文记录产品决定、补丁重放和实际验证。bisheng-work 没有改动，仍停留在既有版本。没有提交、打包安装包或发布。
 
 ## 依赖与基线
 
@@ -13,7 +13,7 @@
 
 - 官方 `remote-connection` 在普通 Profile 和 Safe Mode 都写入 `{ id: 'remote-connection', disabled: true }`，与 `authentication-token` 同一层。`device-hub` 和 `ui-device-info` 仍由 `dsh-web-app` 挂载。侧栏二维码继续走 Desktop 自己的手机桥（打包端口 43127，开发端口 43128）。
 - Computer Use 不进入任何 shipped profile 或 Safe Mode。rc.1 把它从 More 挪到 Extension，仍然是可选实验能力；启用时还会带上 `frame-forwarding`、`app-cast`、`cua-animations`。本轮没有启用。
-- 会话自动续跑保持上游默认关闭。exec-host（原 Environment/SSH）保持默认关闭，不写入 `build/dsh-desktop.patch.yml`。
+- 会话自动续跑保持上游默认关闭。exec-host（原 Environment/SSH）保持默认关闭，不写入 `build/pengbao-desktop.patch.yml`。
 - 目录选择继续用 preload 的系统文件夹面板。
 - DeepSeek 聊天导入跟随上游：普通 Profile 由 `@deepseek-ai/dsh-web-app` 挂载，不写 `disabled`。只有 Safe Mode 追加 `{ id: 'deepseek-chat-import', disabled: true }`。
 - 遥测保持关闭。`@deepseek-ai/dsh-host-environment` 是库，不是服务。

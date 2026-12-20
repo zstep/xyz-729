@@ -146,7 +146,7 @@ export async function prepareOfficeRuntime({ target = officeTarget(), output = j
     await writeFile(join(runtime, 'runtime.json'), `${JSON.stringify(manifest, null, 2)}\n`)
     // Official Office skills stay in @deepseek-ai/dsh-skill-office. Word template
     // routing is injected by the composer, and PPT routing lives in PPT mode.
-    await cp(join(project, 'packages/dsh-desktop-office/business-skills'), join(staging, 'business-skills'), { recursive: true })
+    await cp(join(project, 'packages/pengbao-desktop-office/business-skills'), join(staging, 'business-skills'), { recursive: true })
     await rename(staging, output)
     console.log(`Office runtime prepared: ${manifest.platform}/${manifest.arch}, Python ${manifest.python}`)
   } finally {

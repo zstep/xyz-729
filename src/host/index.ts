@@ -9,7 +9,7 @@ import { authenticateDesktopHost, enabledPluginIds, pluginOperationHost, quitIns
 import { delimiter, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerOfficeEngineResolution } from '../../build/office-engine-resolution.mjs'
-import { HIDE_CONSOLE_BOOTSTRAP_ENV } from 'dsh-desktop-market-installer/windows-hide-console'
+import { HIDE_CONSOLE_BOOTSTRAP_ENV } from 'pengbao-desktop-market-installer/windows-hide-console'
 import { formatFatalDiagnostic } from './fatal-diagnostic'
 import { installDesktopQuitInspection, type DesktopQuitInspection } from './quit-inspection'
 export { formatFatalDiagnostic } from './fatal-diagnostic'
@@ -292,7 +292,7 @@ interface PrivateModelDelivery {
 
 const PRIVATE_HANDOFF_TIMEOUT_MS = 5_000
 const PRIVATE_HANDOFF_KEY = 'DSH_DESKTOP_PRIVATE_MODEL_HANDOFF'
-const PRIVATE_HANDOFF_KIND = 'dsh-desktop:private-model-delivery'
+const PRIVATE_HANDOFF_KIND = 'pengbao-desktop:private-model-delivery'
 const PRIVATE_TOKEN = /^[A-Za-z0-9_-]{32,512}$/u
 const PRIVATE_GATEWAY = /^http:\/\/127\.0\.0\.1:\d+$/u
 
@@ -394,7 +394,7 @@ async function receivePrivateModelHandoff(signal: AbortSignal): Promise<PrivateM
         (image !== undefined && !validImage(image)) ||
         !hasOnlyKeys(raw, ['kind', 'gatewayUrl', 'capabilityToken', 'modelService', 'consumers', 'image', 'pluginConfiguration'])) {
         cleanup()
-        send({ kind: 'dsh-desktop:private-model-rejected' })
+        send({ kind: 'pengbao-desktop:private-model-rejected' })
         reject(new Error('Invalid private model handoff'))
         return
       }
@@ -430,19 +430,19 @@ async function receivePrivateModelHandoff(signal: AbortSignal): Promise<PrivateM
         acknowledge() {
           if (acknowledged) return
           acknowledged = true
-          send({ kind: 'dsh-desktop:private-model-received' })
+          send({ kind: 'pengbao-desktop:private-model-received' })
         },
         reject() {
           if (acknowledged) return
           acknowledged = true
-          send({ kind: 'dsh-desktop:private-model-rejected' })
+          send({ kind: 'pengbao-desktop:private-model-rejected' })
         }
       }))
     }
     const onMessage = (message: unknown): void => { receive(message) }
     process.on('message', onMessage)
     signal.addEventListener('abort', onAbort, { once: true })
-    send({ kind: 'dsh-desktop:private-model-ready' })
+    send({ kind: 'pengbao-desktop:private-model-ready' })
   })
 }
 
@@ -476,7 +476,7 @@ async function registerPrivateModelService(
   handoff: PrivateModelHandoff
 ): Promise<((ctx: unknown) => Promise<void>) | undefined> {
   const requireHost = createRequire(anchor)
-  const serviceEntry = requireHost.resolve('dsh-desktop-model-service/private')
+  const serviceEntry = requireHost.resolve('pengbao-desktop-model-service/private')
   const service = await import(pathToFileURL(serviceEntry).href) as {
     registerModelService?: (packet: unknown) => void
     registerModelServiceConsumers?: (consumers: readonly unknown[]) => void
@@ -486,7 +486,7 @@ async function registerPrivateModelService(
   if (handoff.pluginConfiguration !== undefined) {
     if (typeof service.registerPrivatePluginConfiguration !== 'function') throw new Error('Private plugin configuration is unavailable')
     service.registerPrivatePluginConfiguration(handoff.pluginConfiguration)
-    const runtimeEntry = requireHost.resolve('dsh-desktop-model-service/plugin-configuration-runtime')
+    const runtimeEntry = requireHost.resolve('pengbao-desktop-model-service/plugin-configuration-runtime')
     prepare = async ctx => {
       const runtime = await import(pathToFileURL(runtimeEntry).href) as {
         installPluginConfigurationRuntime?: (ctx: unknown) => Promise<void>
@@ -528,7 +528,7 @@ async function registerPrivateImageCredential(anchor: string, image: PrivateImag
 async function registerPrivateModelImage(anchor: string): Promise<void> {
   const requireHost = createRequire(anchor)
   const bridge = await resolveImageDesktopBridge(anchor)
-  const serviceEntry = requireHost.resolve('dsh-desktop-model-service/private')
+  const serviceEntry = requireHost.resolve('pengbao-desktop-model-service/private')
   const service = await import(pathToFileURL(serviceEntry).href) as {
     registerModelServiceImage?: (operations: unknown) => void
   }

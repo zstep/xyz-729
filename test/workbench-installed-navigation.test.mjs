@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it } from 'vitest'
 
-const source = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>')
 let root
 let previousWindow, previousDocument, previousAct

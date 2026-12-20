@@ -18,21 +18,21 @@ async function writeFixture(root, name, content) {
 }
 
 async function createFixture(root) {
-  const armZip = await writeFixture(root, 'dsh-desktop-mac-arm64.zip', Buffer.from('PK-arm'))
-  const x64Zip = await writeFixture(root, 'dsh-desktop-mac-x64.zip', Buffer.from('PK-x64'))
-  const windows = await writeFixture(root, 'dsh-desktop-windows-x64-setup.exe', Buffer.from('MZ-win'))
+  const armZip = await writeFixture(root, 'pengbao-desktop-mac-arm64.zip', Buffer.from('PK-arm'))
+  const x64Zip = await writeFixture(root, 'pengbao-desktop-mac-x64.zip', Buffer.from('PK-x64'))
+  const windows = await writeFixture(root, 'pengbao-desktop-windows-x64-setup.exe', Buffer.from('MZ-win'))
   for (const [suffix, platform, arch] of [['mac-arm64', 'darwin', 'arm64'], ['mac-x64', 'darwin', 'x64'], ['windows-x64', 'win32', 'x64']]) {
-    await writeFile(path.join(root, 'dsh-desktop-' + suffix + '.runtime.json'), JSON.stringify({
+    await writeFile(path.join(root, 'pengbao-desktop-' + suffix + '.runtime.json'), JSON.stringify({
       schemaVersion: 1, release: '1.2.3', stage: 'signed', platform, arch,
       requirementsSha256: 'a'.repeat(64), files: [], packages: [], requiredPayloads: []
     }))
   }
   await Promise.all([
-    writeFile(path.join(root, 'dsh-desktop-mac-arm64.dmg'), Buffer.concat([Buffer.alloc(512), Buffer.from('koly')])),
-    writeFile(path.join(root, 'dsh-desktop-mac-x64.dmg'), Buffer.concat([Buffer.alloc(512), Buffer.from('koly')])),
-    writeFile(path.join(root, 'dsh-desktop-mac-arm64.zip.blockmap'), 'blockmap'),
-    writeFile(path.join(root, 'dsh-desktop-mac-x64.zip.blockmap'), 'blockmap'),
-    writeFile(path.join(root, 'dsh-desktop-windows-x64-setup.exe.blockmap'), 'blockmap'),
+    writeFile(path.join(root, 'pengbao-desktop-mac-arm64.dmg'), Buffer.concat([Buffer.alloc(512), Buffer.from('koly')])),
+    writeFile(path.join(root, 'pengbao-desktop-mac-x64.dmg'), Buffer.concat([Buffer.alloc(512), Buffer.from('koly')])),
+    writeFile(path.join(root, 'pengbao-desktop-mac-arm64.zip.blockmap'), 'blockmap'),
+    writeFile(path.join(root, 'pengbao-desktop-mac-x64.zip.blockmap'), 'blockmap'),
+    writeFile(path.join(root, 'pengbao-desktop-windows-x64-setup.exe.blockmap'), 'blockmap'),
     writeFile(path.join(root, 'latest-mac.yml'), stringify({ version: '1.2.3', files: [armZip, x64Zip] })),
     writeFile(path.join(root, 'latest.yml'), stringify({ version: '1.2.3', files: [windows] }))
   ])
@@ -53,7 +53,7 @@ describe('release asset verification', () => {
     const root = await mkdtemp(path.join(tmpdir(), 'dsh-release-assets-'))
     try {
       await createFixture(root)
-      const sidecar = path.join(root, 'dsh-desktop-windows-x64.runtime.json')
+      const sidecar = path.join(root, 'pengbao-desktop-windows-x64.runtime.json')
       const original = JSON.parse(await readFile(sidecar, 'utf8'))
       const feed = await readFile(path.join(root, 'latest.yml'), 'utf8')
       for (const mutation of [{ stage: 'assembled' }, { platform: 'darwin' }, { arch: 'arm64' }, { release: '1.2.4' }, { files: null }]) {
@@ -84,10 +84,10 @@ describe('release asset verification', () => {
     const root = await mkdtemp(path.join(tmpdir(), 'dsh-release-assets-'))
     try {
       await createFixture(root)
-      await rm(path.join(root, 'dsh-desktop-mac-x64.dmg'))
+      await rm(path.join(root, 'pengbao-desktop-mac-x64.dmg'))
       await expect(
         verifyReleaseAssets(root, '1.2.3', { minimumBytes })
-      ).rejects.toThrow('Missing required release asset: dsh-desktop-mac-x64.dmg')
+      ).rejects.toThrow('Missing required release asset: pengbao-desktop-mac-x64.dmg')
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -97,7 +97,7 @@ describe('release asset verification', () => {
     const root = await mkdtemp(path.join(tmpdir(), 'dsh-release-assets-'))
     try {
       await createFixture(root)
-      await writeFile(path.join(root, 'dsh-desktop-windows-x64-setup.exe'), 'not-an-exe')
+      await writeFile(path.join(root, 'pengbao-desktop-windows-x64-setup.exe'), 'not-an-exe')
       await expect(
         verifyReleaseAssets(root, '1.2.3', { minimumBytes })
       ).rejects.toThrow('is not a PE executable')
@@ -116,7 +116,7 @@ describe('release asset verification', () => {
           version: '1.2.3',
           files: [
             {
-              url: 'dsh-desktop-windows-x64-setup.exe',
+              url: 'pengbao-desktop-windows-x64-setup.exe',
               size: 6,
               sha512: 'wrong-digest'
             }

@@ -244,7 +244,7 @@ describe('DSH PPT built-in plugin', () => {
     const manifest = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8')) as {
       dependencies: Record<string, string>
     }
-    const profilePatch = await readFile(path.join(projectRoot, 'build', 'dsh-desktop.patch.yml'), 'utf8')
+    const profilePatch = await readFile(path.join(projectRoot, 'build', 'pengbao-desktop.patch.yml'), 'utf8')
 
     expect(manifest.dependencies['dsh-ppt']).toBe('file:packages/ppt-runtime/core')
     expect(manifest.dependencies['dsh-ppt-composer']).toBe('file:packages/ppt-runtime/adapter')

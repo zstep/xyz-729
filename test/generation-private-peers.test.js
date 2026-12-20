@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, cp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { installGeneration, installPnpmArguments } from '../packages/dsh-desktop-market-installer/generations/installer.mjs'
+import { installGeneration, installPnpmArguments } from '../packages/pengbao-desktop-market-installer/generations/installer.mjs'
 
 const roots = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })

@@ -25,7 +25,7 @@ function jsExpr(expression: string): Scalar<string> {
 function declaredHostPluginRows(metadata: unknown): DesktopInsertRow[] {
   // Pengbao's built-ins have their own composition and disable rules. The
   // Studio wrapper is installation-resolved but is mounted by the Profile.
-  const managed = new Set(['dsh-desktop-model-service', 'dsh-image-generation', 'dsh-desktop-imagegen'])
+  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen'])
   return (parseDeclaredHostPlugins(metadata) ?? [])
     .filter(name => !managed.has(name))
     .map(name => ({ id: name, name }))
@@ -52,23 +52,23 @@ const DESKTOP_PRODUCT_PATCH_BASE_ENTRIES: readonly DesktopPatchEntry[] = [
 ]
 
 const DESKTOP_CLIENT_UI_ROW: DesktopInsertRow = {
-  id: 'dsh-desktop-client-ui',
-  name: 'dsh-desktop-client-ui'
+  id: 'pengbao-desktop-client-ui',
+  name: 'pengbao-desktop-client-ui'
 }
 
 const PENGBAO_MODEL_SERVICE_ROW: DesktopInsertRow = {
-  id: 'dsh-desktop-model-service',
-  name: 'dsh-desktop-model-service'
+  id: 'pengbao-desktop-model-service',
+  name: 'pengbao-desktop-model-service'
 }
 
 function desktopNormalRows(): DesktopInsertRow[] {
   return [
     { id: 'dsh-image-generation', name: 'dsh-image-generation' },
-    { id: 'dsh-desktop-openui', name: 'dsh-desktop-openui' },
-    { id: 'dsh-desktop-package-services', name: 'dsh-desktop-package-services' },
+    { id: 'pengbao-desktop-openui', name: 'pengbao-desktop-openui' },
+    { id: 'pengbao-desktop-package-services', name: 'pengbao-desktop-package-services' },
     {
-      id: 'dsh-desktop-workbenches',
-      name: 'dsh-desktop-workbenches',
+      id: 'pengbao-desktop-workbenches',
+      name: 'pengbao-desktop-workbenches',
       config: {
         // The Pengbao workbench market overlay adds the authenticated catalog
         // URL and loopback capability after account activation.
@@ -76,8 +76,8 @@ function desktopNormalRows(): DesktopInsertRow[] {
       }
     },
     {
-      id: 'dsh-desktop-team-plugins',
-      name: 'dsh-desktop-team-plugins',
+      id: 'pengbao-desktop-team-plugins',
+      name: 'pengbao-desktop-team-plugins',
       config: {
         // The team plugin market overlay adds the authenticated catalog URL
         // and loopback capability after account activation.
@@ -85,8 +85,8 @@ function desktopNormalRows(): DesktopInsertRow[] {
       }
     },
     {
-      id: 'dsh-desktop-office',
-      name: 'dsh-desktop-office',
+      id: 'pengbao-desktop-office',
+      name: 'pengbao-desktop-office',
       config: {
         resources: jsExpr('process.env.DSH_DESKTOP_OFFICE_RESOURCES'),
         cli: jsExpr('process.env.DSH_DESKTOP_OFFICE_CLI')

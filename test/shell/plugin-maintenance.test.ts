@@ -16,11 +16,11 @@ const ready: PluginHealthReport = {
 describe('plugin maintenance', () => {
   it('resolves the runner from the selected installation with package exports', async () => {
     const app = join(tmpdir(), `dsh-runner-anchor-${Date.now()}`)
-    const installer = join(app, 'node_modules', 'dsh-desktop-market-installer')
+    const installer = join(app, 'node_modules', 'pengbao-desktop-market-installer')
     await mkdir(installer, { recursive: true })
     await writeFile(join(app, 'package.json'), '{}')
     await writeFile(join(installer, 'package.json'), JSON.stringify({
-      name: 'dsh-desktop-market-installer', exports: { './package.json': './package.json' }
+      name: 'pengbao-desktop-market-installer', exports: { './package.json': './package.json' }
     }))
     const runner = join(installer, 'pnpm-runner.mjs')
     await writeFile(runner, 'export const installation = "selected"')

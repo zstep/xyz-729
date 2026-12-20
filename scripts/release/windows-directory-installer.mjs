@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 
 const require = createRequire(import.meta.url)
 const templates = join(dirname(require.resolve('app-builder-lib/package.json')), 'templates', 'nsis')
-const patched = Symbol.for('dsh-desktop/windows-directory-installer')
+const patched = Symbol.for('pengbao-desktop/windows-directory-installer')
 const execFileAsync = promisify(execFile)
 const WINDOWS_7ZIP_ARCHIVE = '7zip-win-x64.tar.gz'
 const WINDOWS_7ZIP_SHA256 = 'be071f15bd6da2f78fe81c6ddef2009b0c4d8a51f36b780cb806c7e6df95e1b3'

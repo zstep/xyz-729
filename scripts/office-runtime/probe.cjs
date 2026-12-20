@@ -23,7 +23,7 @@ async function probe(appRoot, resources, fixtures) {
       const plugin = await load(name)
       fibers.push(await ctx.plugin(plugin.default ?? plugin))
     }
-    fibers.push(await ctx.plugin(await load('dsh-desktop-office'), {
+    fibers.push(await ctx.plugin(await load('pengbao-desktop-office'), {
       resources: join(resources, 'office-runtime')
     }))
     fibers.push(await ctx.plugin(await load('@deepseek-ai/dsh-skill-office'), {}))
@@ -36,7 +36,7 @@ async function probe(appRoot, resources, fixtures) {
       assert(skill, `Missing business skill ${name}`)
       assert.equal(resolve(skill.resourceBase.path), join(resources, 'office-runtime', 'business-skills', name), `Unexpected resources for ${name}`)
     }
-    const entry = pathToFileURL(host.resolve('dsh-desktop-office'))
+    const entry = pathToFileURL(host.resolve('pengbao-desktop-office'))
     const { createTemplateLibrary } = await import(new URL('./lib/templates.js', entry).href)
     const library = await createTemplateLibrary(join(resources, 'office-runtime', 'templates'))
     const templates = await library.list()
@@ -64,7 +64,7 @@ async function probe(appRoot, resources, fixtures) {
       assert.deepEqual(Buffer.from(workingCopy.data, 'base64'), original)
     }
     console.log('Packaged personal DOCX and XLSX import, preview and native working copy passed')
-    const client = await require('node:fs/promises').readFile(host.resolve('dsh-desktop-office/client'), 'utf8')
+    const client = await require('node:fs/promises').readFile(host.resolve('pengbao-desktop-office/client'), 'utf8')
     assert(client.includes('window.__ModuleLoader__.load'))
     assert(client.includes('conversation.hero.options'))
     const officialSkillRoot = dirname(host.resolve('@deepseek-ai/dsh-skill-office/package.json'))

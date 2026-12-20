@@ -12,8 +12,8 @@ import {
   isGenerationPlugin,
   resolveEnabledGenerations,
   sweepRegistry
-} from 'dsh-desktop-market-installer/generations/registry'
-import { projectGenerations } from 'dsh-desktop-market-installer/generations/projection'
+} from 'pengbao-desktop-market-installer/generations/registry'
+import { projectGenerations } from 'pengbao-desktop-market-installer/generations/projection'
 
 /**
  * The launch-process half of the generation model. The market plugin installs

@@ -8,7 +8,7 @@ const deps = vi.hoisted(() => ({
   inspect: vi.fn<typeof import('../../src/main/profile/profile-maintenance').inspectProfiles>(),
   repair: vi.fn<typeof import('../../src/main/profile/profile-maintenance').repairProfilesIncrementally>(),
   install: vi.fn<typeof import('../../src/main/profile/profile-plugin-command').installProfileDependenciesWithDsh>(),
-  project: vi.fn<typeof import('dsh-desktop-market-installer/generations/projection').projectGenerations>(),
+  project: vi.fn<typeof import('pengbao-desktop-market-installer/generations/projection').projectGenerations>(),
   entry: vi.fn<(runtimeDir: string) => string>()
 }))
 
@@ -16,7 +16,7 @@ vi.mock('../../src/main/profile/profile-maintenance', () => ({
   inspectProfiles: deps.inspect, repairProfilesIncrementally: deps.repair
 }))
 vi.mock('../../src/main/profile/profile-plugin-command', () => ({ installProfileDependenciesWithDsh: deps.install }))
-vi.mock('dsh-desktop-market-installer/generations/projection', () => ({ projectGenerations: deps.project }))
+vi.mock('pengbao-desktop-market-installer/generations/projection', () => ({ projectGenerations: deps.project }))
 vi.mock('../../src/main/shell/upstream-api', () => ({ installedDshEntryPath: deps.entry }))
 
 function fixture() {

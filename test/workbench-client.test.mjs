@@ -3,7 +3,7 @@ import vm from 'node:vm'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { emptyState } from '../packages/dsh-desktop-workbenches/state.mjs'
+import { emptyState } from '../packages/pengbao-desktop-workbenches/state.mjs'
 
 const Service = { tracker: Symbol('service-tracker') }
 let sidebarWide = false
@@ -50,7 +50,7 @@ const clientWindow = { sessionStorage, localStorage: {
 } } }
 
 // Windows checkout may rewrite this file to CRLF; source-contract assertions use LF.
-const code = (await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+const code = (await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
 let apply, clientInject, Workbenches, Market, submissionAgentPrompt, developmentWorkbenchAgentPrompt, submissionWorkbenchAgentPrompt, copySubmissionPrompt
 vm.runInNewContext(code, {
   window: clientWindow,
@@ -745,7 +745,7 @@ describe('desktop workbench client navigation', () => {
     service.showMarket()
     selectIn(list, 'old')
     service.selectionChanged()
-    expect(sessionStorage.getItem('dsh-desktop-workbenches.market-open.v1')).toBeNull()
+    expect(sessionStorage.getItem('pengbao-desktop-workbenches.market-open.v1')).toBeNull()
     expect(service.getSnapshot().marketOpen).toBe(false)
 
     const reloaded = new Workbenches(ctx, request)
@@ -789,7 +789,7 @@ describe('desktop workbench client navigation', () => {
     expect(first.ctx.layout.selectPanel).toHaveBeenLastCalledWith(null)
     expect(first.ctx.uiWorkspace.openSession).not.toHaveBeenCalled()
     expect(currentOf(first.list)).toBe('old')
-    expect(sessionStorage.getItem('dsh-desktop-workbenches.market-open.v1')).toBeNull()
+    expect(sessionStorage.getItem('pengbao-desktop-workbenches.market-open.v1')).toBeNull()
     expect(clientWindow.localStorage.getItem('dsh.desktop.repair-navigation.v1')).toBeNull()
     first.service.dispose()
     reloaded.dispose()
@@ -836,7 +836,7 @@ describe('desktop workbench client navigation', () => {
     const first = await fixture(boundState())
     first.service.showMarket()
     await first.service.catalogRefresh
-    expect(sessionStorage.getItem('dsh-desktop-workbenches.market-open.v1')).toBe('true')
+    expect(sessionStorage.getItem('pengbao-desktop-workbenches.market-open.v1')).toBe('true')
 
     const reloaded = new Workbenches(first.ctx, first.request)
     // The sidebar icon may briefly mount inactive before the async service load
@@ -851,7 +851,7 @@ describe('desktop workbench client navigation', () => {
     expect(first.ctx.layout.selectPanel).toHaveBeenLastCalledWith('desktop-workbenches')
 
     await reloaded.open('writer')
-    expect(sessionStorage.getItem('dsh-desktop-workbenches.market-open.v1')).toBeNull()
+    expect(sessionStorage.getItem('pengbao-desktop-workbenches.market-open.v1')).toBeNull()
     const afterLeaving = new Workbenches(first.ctx, first.request)
     expect(afterLeaving.getSnapshot().marketOpen).toBe(false)
     reloaded.dispose()
@@ -1065,7 +1065,7 @@ describe('desktop workbench client navigation', () => {
   it('keeps the workbench stylesheet when a client effect is retired while slots remain mounted', () => {
     const styles = []
     const testDocument = {
-      querySelector: () => styles.find(style => style.dataset.pluginCss === 'dsh-desktop-workbenches') || null,
+      querySelector: () => styles.find(style => style.dataset.pluginCss === 'pengbao-desktop-workbenches') || null,
       createElement: () => ({ dataset: {}, textContent: '', remove() { styles.splice(styles.indexOf(this), 1) } }),
       head: { appendChild: style => styles.push(style) }
     }
@@ -1078,7 +1078,7 @@ describe('desktop workbench client navigation', () => {
     const cleanup = styleEffect()
     cleanup?.()
     expect(styles).toHaveLength(1)
-    expect(styles[0].dataset.plugin).toBe('dsh-desktop-workbenches')
+    expect(styles[0].dataset.plugin).toBe('pengbao-desktop-workbenches')
     expect(styles[0].textContent).toContain('.dshWbWorkbenchHome')
     expect(styles[0].textContent).toContain('min-height:0;flex:1 1 0')
     expect(styles[0].textContent).toContain('-webkit-line-clamp:3')
@@ -1086,11 +1086,11 @@ describe('desktop workbench client navigation', () => {
     expect(styles).toHaveLength(1)
     styles[0].dataset.plugin = 'another-plugin'
     styleEffect()
-    expect(styles[0].dataset.plugin).toBe('dsh-desktop-workbenches')
+    expect(styles[0].dataset.plugin).toBe('pengbao-desktop-workbenches')
     styles[0].remove()
     styleEffect()
     expect(styles).toHaveLength(1)
-    expect(styles[0].dataset.plugin).toBe('dsh-desktop-workbenches')
+    expect(styles[0].dataset.plugin).toBe('pengbao-desktop-workbenches')
   })
 
   it('restores workbench styles after head changes without a React rerender and stops observing on disposal', async () => {
@@ -1103,7 +1103,7 @@ describe('desktop workbench client navigation', () => {
     let styleEffect
     applyLocal({ effect: (callback, label) => { if (label === 'workbenches: styles') styleEffect = callback }, slots: { inject: () => {} } })
     const cleanup = styleEffect()
-    const selector = 'style[data-plugin-css="dsh-desktop-workbenches"]'
+    const selector = 'style[data-plugin-css="pengbao-desktop-workbenches"]'
     expect(dom.window.document.querySelectorAll(selector)).toHaveLength(1)
 
     dom.window.document.querySelector(selector).remove()

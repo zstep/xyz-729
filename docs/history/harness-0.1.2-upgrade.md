@@ -148,7 +148,7 @@ POST /api/session/list                       ← <namespace>/<method>，不是�
 
 Sidebar 品牌原先直接改写构建后的组件和 CSS Module 映射。0.1.2 已正式提供
 `sidebar.brand.mark`、`sidebar.brand.name` 与 `conversation.hero.brand.mark`，现在由
-[`packages/dsh-desktop-client-ui/`](../packages/dsh-desktop-client-ui/) 接管这些 single slot：
+[`packages/pengbao-desktop-client-ui/`](../packages/pengbao-desktop-client-ui/) 接管这些 single slot：
 Desktop 图标与 `includeMark: false` 的原生字标分别注册，conversation hero 继续使用上游
 FishLogo。`sidebar.footer.action` 是设置入口上方的独立行，无法保持手机入口与设置平齐；
 因此手机入口继续由 preload 放进设置行，并固定在最右侧。
@@ -156,7 +156,7 @@ macOS 无边框窗口、traffic lights、拖动区和折叠栏 80px 仍属于宿
 
 预设导入导出（`/api/agent-preset.export` / `.import`）原本寄生在 apiproxy 补丁里。
 上游没有等价能力（`agentPresets` 只有 copy/delete/list/read/select），所以功能仍归桌面端，
-但改成了 [`packages/dsh-desktop-preset-transfer/`](../packages/dsh-desktop-preset-transfer/)：
+但改成了 [`packages/pengbao-desktop-preset-transfer/`](../packages/pengbao-desktop-preset-transfer/)：
 `dsh-client-connection` 提供了公开的精确 Fetch 路由注册接口，正是上游自己
 `/api/session.export` 用的那个接缝。以后不必每次 Harness 发版都对着重新构建的产物重推补丁。
 
@@ -173,11 +173,11 @@ macOS 无边框窗口、traffic lights、拖动区和折叠栏 80px 仍属于宿
 连带 Electron 二进制都没装。现在图标链接按标签匹配而非固定 `href`，manifest 改为按 JSON 编辑
 （键序不是契约），但两者在目标缺失时仍然响亮失败。
 
-**新桌面插件进不了 profile。** 加插件时只往 `build/dsh-desktop.patch.yml` 写了行，
+**新桌面插件进不了 profile。** 加插件时只往 `build/pengbao-desktop.patch.yml` 写了行，
 启动即报：
 
 ```
-Cannot find package 'dsh-desktop-preset-transfer' imported from .../profiles/web/
+Cannot find package 'pengbao-desktop-preset-transfer' imported from .../profiles/web/
 ```
 
 Harness 把 `@deepseek-ai/dsh` 的**依赖闭包**镜像进 `$DSH_HOME/profiles/node_modules`，
@@ -186,11 +186,11 @@ Harness 把 `@deepseek-ai/dsh` 的**依赖闭包**镜像进 `$DSH_HOME/profiles/
 `patches/@deepseek-ai+dsh+*.patch` 的作用。少了这一步会让**整棵插件树**失败，而不只是那一行。
 
 `test/desktop-plugin-closure.test.ts` 锁住了这个不变量：profile patch 里每个
-`dsh-desktop-*` 行，都必须同时出现在 dsh 依赖补丁和 `package.json` 的 dependencies 里。
+`pengbao-desktop-*` 行，都必须同时出现在 dsh 依赖补丁和 `package.json` 的 dependencies 里。
 
 ## 其他需要注意的
 
-- `packages/dsh-desktop-market-installer` 的 peer 范围放宽到 `^0.1.2-alpha.1`
+- `packages/pengbao-desktop-market-installer` 的 peer 范围放宽到 `^0.1.2-alpha.1`
   （预发布版的 caret 只在同一 major.minor.patch 内匹配）
 - 新增直接依赖 `ws`：流载体的 upgrade 需要发 `Cookie` 头，全局 `WebSocket` 做不到
 - `dsh-web-app` 新增 `--trusted-host`；desktop 固定 `--host 127.0.0.1` 不触发，

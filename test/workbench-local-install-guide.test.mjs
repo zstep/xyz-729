@@ -20,7 +20,7 @@ import * as zod from 'zod'
 import * as gateway from '../node_modules/@deepseek-ai/dsh-api-gateway/lib/types/client/index.js'
 import * as registry from '../node_modules/@deepseek-ai/dsh-typert-registry/lib/types/client/index.js'
 
-const source = await readFile(new URL('../packages/dsh-desktop-workbenches/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../packages/pengbao-desktop-workbenches/client.js', import.meta.url), 'utf8')
 let root, dom
 const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
 afterEach(async () => {

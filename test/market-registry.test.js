@@ -6,7 +6,7 @@ import {
   readMarketRegion,
   registryFromArguments,
   resolveMarketRegistry
-} from '../packages/dsh-desktop-market-installer/market-registry.mjs'
+} from '../packages/pengbao-desktop-market-installer/market-registry.mjs'
 
 /**
  * The market picks a version by reading metadata from its region's registry

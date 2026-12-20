@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ensureStoreDirPinned, inspectStoreConsistency } from '../src/main/profile/profile-store'
-import { readDesired } from '../packages/dsh-desktop-market-installer/generations/registry.mjs'
+import { readDesired } from '../packages/pengbao-desktop-market-installer/generations/registry.mjs'
 import {
   buildPnpmEnvironment,
   marketProfile,
@@ -19,7 +19,7 @@ import {
   resolvePnpmEntry,
   stagePnpmRunner,
   updateProfileNpmrc
-} from '../packages/dsh-desktop-market-installer/index.js'
+} from '../packages/pengbao-desktop-market-installer/index.js'
 
 describe('desktop plugin market installer', () => {
   it('ships a resolvable pnpm binary instead of relying on the user PATH', () => {
@@ -97,7 +97,7 @@ describe('desktop plugin market installer', () => {
     // A directory that cannot hold the staged copy still leaves pnpm reachable
     // through the packaged original rather than taking the shims down.
     await expect(stagePnpmRunner(join(binDir, 'missing', 'deeper'))).resolves.toMatch(
-      /packages[/\\]dsh-desktop-market-installer[/\\]pnpm-runner\.mjs$/u
+      /packages[/\\]pengbao-desktop-market-installer[/\\]pnpm-runner\.mjs$/u
     )
 
     if (process.platform === 'win32') {
@@ -213,7 +213,7 @@ describe('desktop plugin market installer', () => {
   })
 
   it('exposes the active Desktop profile without inferring it from argv', async () => {
-    const home = join('C:\\Users\\tester', 'AppData', 'Roaming', 'dsh-desktop', 'harness')
+    const home = join('C:\\Users\\tester', 'AppData', 'Roaming', 'pengbao-desktop', 'harness')
     const profiles = createDesktopProfilesService(home)
 
     expect(profiles.current).toEqual({
@@ -244,7 +244,7 @@ describe('desktop plugin market installer', () => {
   })
 
   it('runs plugin mutations through one packaged pnpm operation boundary', async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-desktop-pnpm-service-')))
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'pengbao-desktop-pnpm-service-')))
     const binDirectory = join(root, '.desktop-bin')
     const fakeDshEntry = join(root, 'fake-dsh.mjs')
     await mkdir(binDirectory, { recursive: true })
@@ -385,7 +385,7 @@ describe('desktop plugin market installer', () => {
   })
 
   it('rejects a package operation that was already aborted', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'dsh-desktop-pnpm-abort-'))
+    const root = await mkdtemp(join(tmpdir(), 'pengbao-desktop-pnpm-abort-'))
     const controller = new AbortController()
     controller.abort(new Error('cancelled before start'))
     const service = createDesktopPnpmService({

@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
     getAppPath: () => harness.appPath,
     get isPackaged() { return harness.packaged },
     getVersion: () => '0.12.1',
-    getPath: () => '/tmp/dsh-desktop-update-service',
+    getPath: () => '/tmp/pengbao-desktop-update-service',
     whenReady: () => Promise.resolve(),
     getGPUInfo: async () => ({}),
     isHardwareAccelerationEnabled: () => true,

@@ -22,21 +22,21 @@ import { renderDocumentPage } from './workbench-doc-page.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
 
-export const GUIDE_TARGET = 'packages/dsh-desktop-workbenches/development-guide.zh.md'
-export const GUIDE_EN_TARGET = 'packages/dsh-desktop-workbenches/development-guide.en.md'
+export const GUIDE_TARGET = 'packages/pengbao-desktop-workbenches/development-guide.zh.md'
+export const GUIDE_EN_TARGET = 'packages/pengbao-desktop-workbenches/development-guide.en.md'
 // The development spec is itself the document shipped to authors and Agents.
 export const GUIDE_SOURCE = 'docs/workbench-standard.zh.md'
 export const GUIDE_EN_SOURCE = 'docs/workbench-standard.en.md'
 // The market acceptance spec ships separately: developing for local use never
 // needs it, and listing in the market needs only it.
-export const ACCEPTANCE_TARGET = 'packages/dsh-desktop-workbenches/market-acceptance.zh.md'
-export const ACCEPTANCE_EN_TARGET = 'packages/dsh-desktop-workbenches/market-acceptance.en.md'
+export const ACCEPTANCE_TARGET = 'packages/pengbao-desktop-workbenches/market-acceptance.zh.md'
+export const ACCEPTANCE_EN_TARGET = 'packages/pengbao-desktop-workbenches/market-acceptance.en.md'
 export const ACCEPTANCE_SOURCE = 'docs/workbench-market-acceptance.zh.md'
 export const ACCEPTANCE_EN_SOURCE = 'docs/workbench-market-acceptance.en.md'
 export const QUICKSTART_SOURCE = 'docs/workbench-quickstart.zh.md'
 export const QUICKSTART_EN_SOURCE = 'docs/workbench-quickstart.en.md'
-export const QUICKSTART_TARGET = 'packages/dsh-desktop-workbenches/quickstart.zh.md'
-export const QUICKSTART_EN_TARGET = 'packages/dsh-desktop-workbenches/quickstart.en.md'
+export const QUICKSTART_TARGET = 'packages/pengbao-desktop-workbenches/quickstart.zh.md'
+export const QUICKSTART_EN_TARGET = 'packages/pengbao-desktop-workbenches/quickstart.en.md'
 // Each document has a reading page for people and the Markdown source for Agents.
 export const SITE_DOCUMENTS = {
   development: {

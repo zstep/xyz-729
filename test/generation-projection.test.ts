@@ -7,14 +7,14 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { projectGenerations, publishGenerationManifest, publishInstalledGeneration } from '../packages/dsh-desktop-market-installer/generations/projection'
-import { suspendGenerationProjectionForPnpm } from '../packages/dsh-desktop-market-installer/pnpm-runner.mjs'
+import { projectGenerations, publishGenerationManifest, publishInstalledGeneration } from '../packages/pengbao-desktop-market-installer/generations/projection'
+import { suspendGenerationProjectionForPnpm } from '../packages/pengbao-desktop-market-installer/pnpm-runner.mjs'
 import {
   ensureRegistryDirectories,
   registryLayout,
   writeDesired,
   writeGenerationMeta
-} from '../packages/dsh-desktop-market-installer/generations/registry'
+} from '../packages/pengbao-desktop-market-installer/generations/registry'
 
 const generationMetaReadFault: {
   matches?: (path: string) => boolean
@@ -71,7 +71,7 @@ describe('generation projection onto the app-boot contract', () => {
   const execFileAsync = promisify(execFile)
   const pnpmEntry = join(dirname(createRequire(import.meta.url).resolve('pnpm')), 'bin', 'pnpm.cjs')
   const pnpmRunner = fileURLToPath(
-    new URL('../packages/dsh-desktop-market-installer/pnpm-runner.mjs', import.meta.url)
+    new URL('../packages/pengbao-desktop-market-installer/pnpm-runner.mjs', import.meta.url)
   )
   const homes: string[] = []
 
@@ -224,7 +224,7 @@ describe('generation projection onto the app-boot contract', () => {
       name: 'dsh-profile-web', private: true, dependencies: {},
       dsh: { profile: { bundles: [official] } }
     }))
-    const projectionUrl = new URL('../packages/dsh-desktop-market-installer/generations/projection.mjs', import.meta.url).href
+    const projectionUrl = new URL('../packages/pengbao-desktop-market-installer/generations/projection.mjs', import.meta.url).href
     const anchor = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-app-boot')
     const script = [
       'import { projectGenerations } from ' + JSON.stringify(projectionUrl),

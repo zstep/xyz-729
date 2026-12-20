@@ -9,7 +9,7 @@ function failedSnapshot(logs: string[] = []): RuntimeSnapshot {
   return {
     phase: 'failed',
     message: 'Harness stopped unexpectedly. duplicate prefix route "/sidebar/api"',
-    launchDirectory: '/Users/ray/Library/Application Support/dsh-desktop/launch-root',
+    launchDirectory: '/Users/ray/Library/Application Support/pengbao-desktop/launch-root',
     logs
   }
 }

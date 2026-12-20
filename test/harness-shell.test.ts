@@ -69,21 +69,21 @@ describe('packaged Harness shell', () => {
   it('authenticates native sockets only for the owned backend and shell origin, then revokes them on reset', async () => {
     const host = await backend()
     const url = host.origin.replace('http:', 'ws:') + '/api/gateway'
-    expect(shell.authorizeWebSocket(url, { Origin: 'dsh-desktop://harness' })).toBeUndefined()
+    expect(shell.authorizeWebSocket(url, { Origin: 'pengbao-desktop://harness' })).toBeUndefined()
     await shell.connect(host.origin, 'secret')
-    expect(shell.authorizeWebSocket(url, { Origin: 'dsh-desktop://harness', Cookie: 'untrusted=bad' })).toEqual({
+    expect(shell.authorizeWebSocket(url, { Origin: 'pengbao-desktop://harness', Cookie: 'untrusted=bad' })).toEqual({
       requestHeaders: { origin: host.origin, cookie: 'session=owned', 'sec-fetch-site': 'same-origin' }
     })
     expect(shell.authorizeWebSocket(url, { Origin: 'https://evil.invalid' })).toEqual({ cancel: true })
     expect(shell.authorizeWebSocket(url, {})).toEqual({ cancel: true })
-    expect(shell.authorizeWebSocket('ws://127.0.0.1:1/api/gateway', { Origin: 'dsh-desktop://harness' })).toBeUndefined()
-    expect(shell.authorizeWebSocket('wss://' + new URL(host.origin).host, { Origin: 'dsh-desktop://harness' })).toBeUndefined()
+    expect(shell.authorizeWebSocket('ws://127.0.0.1:1/api/gateway', { Origin: 'pengbao-desktop://harness' })).toBeUndefined()
+    expect(shell.authorizeWebSocket('wss://' + new URL(host.origin).host, { Origin: 'pengbao-desktop://harness' })).toBeUndefined()
     shell.reset()
-    expect(shell.authorizeWebSocket(url, { Origin: 'dsh-desktop://harness' })).toBeUndefined()
+    expect(shell.authorizeWebSocket(url, { Origin: 'pengbao-desktop://harness' })).toBeUndefined()
   })
   it('recognizes its own origin without trusting desktop pages, credentials or ports', () => {
     expect(isHarnessShellUrl(HARNESS_SHELL_URL)).toBe(true)
-    for (const url of ['dsh-desktop://desktop/', 'dsh-desktop://harness:80/', 'dsh-desktop://user@harness/', 'https://harness/', 'garbage']) expect(isHarnessShellUrl(url)).toBe(false)
+    for (const url of ['pengbao-desktop://desktop/', 'pengbao-desktop://harness:80/', 'pengbao-desktop://user@harness/', 'https://harness/', 'garbage']) expect(isHarnessShellUrl(url)).toBe(false)
   })
 
   it('serves shell before backend readiness with deferred ahead of module and correct MIME/HEAD', async () => {
@@ -116,7 +116,7 @@ describe('packaged Harness shell', () => {
       expect(await response.text()).not.toContain('private')
     }
     expect(await (await shell.handle(request('assets/in-root.txt'))).text()).toBe('private')
-    expect((await shell.handle(new Request('dsh-desktop://desktop/index.html'))).status).toBe(404)
+    expect((await shell.handle(new Request('pengbao-desktop://desktop/index.html'))).status).toBe(404)
   })
 
   it('authenticates once, resolves early waiters, proxies body and confines credentials', async () => {
@@ -131,7 +131,7 @@ describe('packaged Harness shell', () => {
     await shell.connect(origin, 'secret')
     expect(seen.filter(req => req.url === '/?token=secret')).toHaveLength(1)
     const response = await shell.handle(request('api/echo?q=1', { method: 'POST', body: 'payload', headers: {
-      origin: 'dsh-desktop://harness', cookie: 'attacker=yes', host: 'evil.example', 'sec-fetch-site': 'cross-site', 'x-custom': 'kept'
+      origin: 'pengbao-desktop://harness', cookie: 'attacker=yes', host: 'evil.example', 'sec-fetch-site': 'cross-site', 'x-custom': 'kept'
     } }))
     const payload = await response.json()
     expect(payload.path).toBe('/api/echo?q=1')
@@ -145,10 +145,10 @@ describe('packaged Harness shell', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect((await shell.handle(request('api/echo', { headers: { origin: 'null' } }))).status).toBe(403)
     const redirect = await shell.handle(request('redirect'))
-    expect(redirect.headers.get('location')).toBe('dsh-desktop://harness/api/next?q=yes')
+    expect(redirect.headers.get('location')).toBe('pengbao-desktop://harness/api/next?q=yes')
     expect((await shell.handle(request('external'))).status).toBe(502)
     // A network-path reference must never change the backend receiving the cookie.
-    const unusual = await shell.handle(new Request('dsh-desktop://harness//example.com/api'))
+    const unusual = await shell.handle(new Request('pengbao-desktop://harness//example.com/api'))
     expect((await unusual.json()).path).toBe('//example.com/api')
     shell.reset()
     expect((await shell.handle(request('api/echo'))).status).toBe(503)
@@ -172,7 +172,7 @@ describe('packaged Harness shell', () => {
       await shell.connect(origin, 'secret')
       const redirect = await shell.handle(request('api/file?path=%2Fworkspace%2Fimage.png&load=1'))
       expect(redirect.status).toBe(302)
-      expect(redirect.headers.get('location')).toBe('dsh-desktop://harness/api/file?path=%2Fworkspace%2Fimage.png&v=fixture')
+      expect(redirect.headers.get('location')).toBe('pengbao-desktop://harness/api/file?path=%2Fworkspace%2Fimage.png&v=fixture')
       const image = await shell.handle(new Request(redirect.headers.get('location')!))
       expect(image.headers.get('content-type')).toBe('image/png')
       expect(Buffer.from(await image.arrayBuffer())).toEqual(png)
@@ -183,13 +183,13 @@ describe('packaged Harness shell', () => {
     const { origin, seen } = await backend()
     await shell.connect(origin, 'secret')
     for (const method of ['POST', 'PUT', 'DELETE']) {
-      const response = await shell.handle(request('api/market/install', { method, headers: { origin: 'dsh-desktop://harness' } }))
+      const response = await shell.handle(request('api/market/install', { method, headers: { origin: 'pengbao-desktop://harness' } }))
       expect((await response.json()).headers.origin).toBe(origin)
     }
     const absent = await shell.handle(request('api/market/install', { method: 'POST' }))
     expect((await absent.json()).headers.origin).toBeUndefined()
     const before = seen.length
-    for (const foreign of ['null', 'https://evil.invalid', origin, 'dsh-desktop://desktop']) {
+    for (const foreign of ['null', 'https://evil.invalid', origin, 'pengbao-desktop://desktop']) {
       expect((await shell.handle(request('api/market/install', { method: 'POST', headers: { origin: foreign } }))).status).toBe(403)
     }
     expect(seen).toHaveLength(before)

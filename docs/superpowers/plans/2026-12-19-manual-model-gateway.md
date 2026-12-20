@@ -70,10 +70,10 @@
 ### Task 3: broker/runtime/overview 下发 manual 信息
 
 **Files:**
-- Modify: `packages/dsh-desktop-model-service/private.js`
-- Modify: `packages/dsh-desktop-model-service/plugin-configuration-runtime.js`
-- Modify: `packages/dsh-desktop-model-service/connections.js`
-- Test: `packages/dsh-desktop-model-service/test/plugin-configuration-broker.test.mjs`, `test/model-service-connections.test.mjs`
+- Modify: `packages/pengbao-desktop-model-service/private.js`
+- Modify: `packages/pengbao-desktop-model-service/plugin-configuration-runtime.js`
+- Modify: `packages/pengbao-desktop-model-service/connections.js`
+- Test: `packages/pengbao-desktop-model-service/test/plugin-configuration-broker.test.mjs`, `test/model-service-connections.test.mjs`
 
 **Interfaces:**
 - broker adds `manual(options?) → Promise<{ baseUrl: string; apiKey: string }>`
@@ -87,12 +87,12 @@
 ### Task 4: 设置页替换助手为手动配置卡片，移除助手后端路由与特殊处理
 
 **Files:**
-- Modify: `packages/dsh-desktop-model-service/client.js`
-- Modify: `packages/dsh-desktop-model-service/index.js`
-- Modify: `packages/dsh-desktop-model-service/index.d.ts`
-- Delete: `packages/dsh-desktop-model-service/plugin-configuration.js`, `plugin-configuration.d.ts`, `test/plugin-configuration-controller.test.mjs`
+- Modify: `packages/pengbao-desktop-model-service/client.js`
+- Modify: `packages/pengbao-desktop-model-service/index.js`
+- Modify: `packages/pengbao-desktop-model-service/index.d.ts`
+- Delete: `packages/pengbao-desktop-model-service/plugin-configuration.js`, `plugin-configuration.d.ts`, `test/plugin-configuration-controller.test.mjs`
 - Modify: `src/main/harness-shell.ts`, `test/harness-shell.test.ts`
-- Test: `packages/dsh-desktop-model-service/test/model-service-client.test.mjs`
+- Test: `packages/pengbao-desktop-model-service/test/model-service-client.test.mjs`
 
 **Interfaces:**
 - Client no longer calls `configuration.*`; renders `data-testid="model-service-manual-config"` with address/key/model copy controls.
@@ -105,5 +105,5 @@
 ### Task 5: 全量验证
 
 - [ ] 运行 `npm run typecheck`。
-- [ ] 运行网关/vitest 相关文件与 `packages/dsh-desktop-model-service/test/*.test.mjs`。
+- [ ] 运行网关/vitest 相关文件与 `packages/pengbao-desktop-model-service/test/*.test.mjs`。
 - [ ] `git diff --check`；检查无凭据/临时文件进入 diff。

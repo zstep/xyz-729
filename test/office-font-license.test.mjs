@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 
 const exec = promisify(execFile)
-const sourceRelative = 'packages/dsh-desktop-office/sources/curated/government-notice'
+const sourceRelative = 'packages/pengbao-desktop-office/sources/curated/government-notice'
 const python = resolve('.build/office-runtime/primary-runtime/dependencies/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
 const audit = resolve('scripts/office-runtime/check-templates.py')
 

@@ -5,7 +5,7 @@ import {
   DEFAULT_MARKET_VERSION,
   prepareDefaultMarketIntent,
   readDefaultMarketIntent,
-} from '../packages/dsh-desktop-market-installer/default-market.mjs'
+} from '../packages/pengbao-desktop-market-installer/default-market.mjs'
 
 const homes = []
 afterEach(async () => { await Promise.all(homes.splice(0).map(home => rm(home, { recursive: true, force: true }))) })

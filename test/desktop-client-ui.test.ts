@@ -18,7 +18,7 @@ interface Registration {
 describe('DSH Desktop client slot occupants', () => {
   it('registers one occupant per brand seat and keeps the official name mark-free', async () => {
     const source = await readFile(
-      path.join(projectRoot, 'packages', 'dsh-desktop-client-ui', 'client.js'),
+      path.join(projectRoot, 'packages', 'pengbao-desktop-client-ui', 'client.js'),
       'utf8'
     )
     expect(source).not.toMatch(/Bisheng|enterprise\.work|dshEnterprise|desktop\.chatWork|remote\.skills|SharedCollection|WorkResource/)
@@ -113,7 +113,7 @@ describe('DSH Desktop client slot occupants', () => {
         return undefined
       }
     })
-    expect(overrideTokens).toHaveBeenCalledWith('dsh-desktop-client-ui', expect.objectContaining({
+    expect(overrideTokens).toHaveBeenCalledWith('pengbao-desktop-client-ui', expect.objectContaining({
       '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' }
     }))
 
@@ -183,7 +183,7 @@ expect(source).not.toContain('desktop-unread-session')
     const renderMark = sidebarMark.type as (props: Record<string, unknown>) => { type: unknown; props: Record<string, unknown> }
     const image = renderMark(sidebarMark.props)
     expect(image.type).toBe('img')
-    expect(image.props).toMatchObject({ src: 'dsh-desktop://desktop/pengbao-b2-mark.png', width: 24, height: 24 })
+    expect(image.props).toMatchObject({ src: 'pengbao-desktop://desktop/pengbao-b2-mark.png', width: 24, height: 24 })
 
     const heroMark = registrations.find(
       ({ config }) => config.name === 'conversation.hero.brand.mark'
@@ -259,7 +259,7 @@ expect(source).not.toContain('desktop-unread-session')
   }
 
   it('shares through the same session-scoped reader from the toolbar and file menu', async () => {
-    const source = await readFile(path.join(projectRoot, 'packages/dsh-desktop-client-ui/client.js'), 'utf8')
+    const source = await readFile(path.join(projectRoot, 'packages/pengbao-desktop-client-ui/client.js'), 'utf8')
     let factory: any, menu: any, toolbar: any
     const published: unknown[] = []
     const clipboard = vi.fn(async () => {})
@@ -322,7 +322,7 @@ expect(source).not.toContain('desktop-unread-session')
   })
 
   it('manages the password of an already-published HTML file', async () => {
-    const source = await readFile(path.join(projectRoot, 'packages/dsh-desktop-client-ui/client.js'), 'utf8')
+    const source = await readFile(path.join(projectRoot, 'packages/pengbao-desktop-client-ui/client.js'), 'utf8')
     let factory: any, toolbar: any
     const setPublishedPassword = vi.fn(async (_token: string, password: string | null) => ({ has_password: password !== null }))
     const document = fakeDocument()

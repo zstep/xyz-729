@@ -106,6 +106,6 @@ it('leaves the Harness caption seat owned by AppFrame in normal and safe repair 
   expect(document.body.hasAttribute('data-dsh-standalone-titlebar')).toBe(false)
   expect(getComputedStyle(document.body).paddingTop).toBe('0px')
   expect(host()).not.toBeNull()
-  expect(document.getElementById('dsh-desktop-windows-drag-region')).toBeNull()
+  expect(document.getElementById('pengbao-desktop-windows-drag-region')).toBeNull()
   vi.unstubAllGlobals()
 })

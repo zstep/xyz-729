@@ -62,7 +62,7 @@ macOS 不改。macOS 替换 `.app` 不要求文件没有被打开。本机观察
 
 - macOS arm64 开发包 `CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:dev:mac:arm64` 成功。`beforePack` 用 Swift 编出 `dsh-cua-animator`。`app.asar.unpacked` 下有 `dsh-cua-animations/native/bin/darwin-arm64/dsh-cua-animator` 和 `WindowBorder.metal`。`node -e` 调用 `verifyAsarUnpack` 通过。动画程序 `codesign --verify` 通过，签名是链接器 ad-hoc。整个 `.app` 没有重签：开发包关掉了签名身份发现，`codesign --verify` 报 resources 与签名不一致。这和 CI 的 development 模式一样，不是正式签名包。
 - 体积记在未跟踪的 [desktop-package-size.zh.md](../desktop-package-size.zh.md) 第 8 节。开发包 DMG 压缩字节 453,744,085，镜像非空字节 1,386,952,704。对照的是 2026-12-04 的 0.15.0 正式包，不是同一类产物。该文件仍不提交。
-- 独立 Profile `dsh-rc2-check` 启动了开发包，日志出现 `Harness is ready`，用户目录不是 `dsh-desktop` 或 `dsh-desktop-dev`。默认没有 `ui-cua` 用户补丁。把该 Profile 的开关写成开启后再次启动，Host 仍然 ready，期间出现过一个 `dsh-cua-native --serve`。没有看到边框动画进程，也没有打开预览。没有发送电脑操作。测完已删除这个临时 Profile。没有点开插件页「内置插件配置」，所以页面文案本身没有在窗口里核对。安全模式开关由 `test/shell/safe-mode-manager.test.ts` 和 `test/shell/startup-recovery.test.ts` 覆盖。
+- 独立 Profile `dsh-rc2-check` 启动了开发包，日志出现 `Harness is ready`，用户目录不是 `pengbao-desktop` 或 `pengbao-desktop-dev`。默认没有 `ui-cua` 用户补丁。把该 Profile 的开关写成开启后再次启动，Host 仍然 ready，期间出现过一个 `dsh-cua-native --serve`。没有看到边框动画进程，也没有打开预览。没有发送电脑操作。测完已删除这个临时 Profile。没有点开插件页「内置插件配置」，所以页面文案本身没有在窗口里核对。安全模式开关由 `test/shell/safe-mode-manager.test.ts` 和 `test/shell/startup-recovery.test.ts` 覆盖。
 
 未完成，不能写成通过：
 

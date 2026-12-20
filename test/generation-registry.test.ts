@@ -19,7 +19,7 @@ import {
   withRegistryLock,
   writeDesired,
   writeGenerationMeta
-} from '../packages/dsh-desktop-market-installer/generations/registry'
+} from '../packages/pengbao-desktop-market-installer/generations/registry'
 
 const removalFault = vi.hoisted(() => ({ trashPrefix: '', readPath: '', readdirPath: '' }))
 

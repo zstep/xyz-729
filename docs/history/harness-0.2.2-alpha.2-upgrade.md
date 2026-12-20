@@ -64,7 +64,7 @@
 
 ## 后续 Electron 启动修复
 
-独立开发 Profile 实际启动暴露了 Desktop 专用引导端点遗漏 Peer 的问题。修复 [boot.js](../packages/dsh-desktop-client-ui/boot.js) 后，[引导端点回归](../test/desktop-boot-payload.test.mjs) 新增用例先复现相同 principal 异常，再验证传递当前认证 Peer；[真实 Safe Mode 子进程](../test/safe-mode-runtime.test.ts) 增加该端点的 401／200 和 owner 权限快照检查。连同 [宿主 shell](../test/harness-shell.test.ts)，3 文件 34 项通过。
+独立开发 Profile 实际启动暴露了 Desktop 专用引导端点遗漏 Peer 的问题。修复 [boot.js](../packages/pengbao-desktop-client-ui/boot.js) 后，[引导端点回归](../test/desktop-boot-payload.test.mjs) 新增用例先复现相同 principal 异常，再验证传递当前认证 Peer；[真实 Safe Mode 子进程](../test/safe-mode-runtime.test.ts) 增加该端点的 401／200 和 owner 权限快照检查。连同 [宿主 shell](../test/harness-shell.test.ts)，3 文件 34 项通过。
 
 重启实际 Electron 开发实例后，日志由 `startup` 进入 `running`，Harness 为 `ready`，随后进程以 0 退出；未再出现此前的 boot payload HTTP 400。观察到 macOS GPU mailbox 诊断，尚未完成其视觉影响验证。测试实例已退出。此项验证为独立开发实例，仍不等同于正式安装包更新验收。
 

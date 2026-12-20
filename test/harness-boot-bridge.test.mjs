@@ -21,7 +21,7 @@ beforeEach(() => {
   })
   vi.stubGlobal('document', dom.window.document)
   vi.stubGlobal('window', dom.window)
-  vi.stubGlobal('location', { href: 'dsh-desktop://harness/' })
+  vi.stubGlobal('location', { href: 'pengbao-desktop://harness/' })
 })
 afterEach(() => {
   dom.window.close()
@@ -63,7 +63,7 @@ describe('local Harness boot bridge', () => {
     await second.failed('genuine new error')
     expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith('harness:boot-failed', 'genuine new error', secondId)
   })
-  it.each(['dsh-desktop://desktop/splash.html', 'https://example.com/', 'dsh-desktop://harness.evil/'])('does not expose backend boot to %s', href => {
+  it.each(['pengbao-desktop://desktop/splash.html', 'https://example.com/', 'pengbao-desktop://harness.evil/'])('does not expose backend boot to %s', href => {
     vi.stubGlobal('location', { href })
     installHarnessBootBridge()
     expect(electron.contextBridge.exposeInMainWorld).not.toHaveBeenCalled()
@@ -105,13 +105,13 @@ describe('local Harness boot bridge', () => {
 describe('local shell origin boundary', () => {
   it('preserves notification and clipboard-write grants only for the Harness main frame', () => {
     for (const permission of ['notifications', 'clipboard-sanitized-write']) {
-      expect(canGrantWindowPermission(permission, 'dsh-desktop://harness/', true)).toBe(true)
-      expect(canGrantWindowPermission(permission, 'dsh-desktop://harness/', false)).toBe(false)
-      expect(canGrantWindowPermission(permission, 'dsh-desktop://desktop/safe-mode.html', true)).toBe(false)
+      expect(canGrantWindowPermission(permission, 'pengbao-desktop://harness/', true)).toBe(true)
+      expect(canGrantWindowPermission(permission, 'pengbao-desktop://harness/', false)).toBe(false)
+      expect(canGrantWindowPermission(permission, 'pengbao-desktop://desktop/safe-mode.html', true)).toBe(false)
     }
-    expect(canGrantWindowPermission('clipboard-read', 'dsh-desktop://harness/', true)).toBe(false)
-    expect(isHarnessShellUrl('dsh-desktop://user:pass@harness/')).toBe(false)
-    expect(isHarnessShellUrl('dsh-desktop://harness:1234/')).toBe(false)
+    expect(canGrantWindowPermission('clipboard-read', 'pengbao-desktop://harness/', true)).toBe(false)
+    expect(isHarnessShellUrl('pengbao-desktop://user:pass@harness/')).toBe(false)
+    expect(isHarnessShellUrl('pengbao-desktop://harness:1234/')).toBe(false)
     // V0.14 app shell
     expect(isHarnessShellUrl('dsh-app://app/')).toBe(true)
     expect(isHarnessShellUrl('dsh-app://app/index.html')).toBe(true)

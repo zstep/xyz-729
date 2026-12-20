@@ -7,7 +7,7 @@ vi.mock('electron', () => ({ systemPreferences: {
   getMediaAccessStatus: os.status, askForMediaAccess: os.request
 } }))
 
-const shellUrl = 'dsh-desktop://harness/'
+const shellUrl = 'pengbao-desktop://harness/'
 
 function setup(url = shellUrl) {
   let check
@@ -78,8 +78,8 @@ describe('audio-only window permission policy', () => {
       { contents: null }, { contents: {} }, { isMainFrame: false },
       { requestingUrl: 'https://example.com/' },
       { requestingUrl: 'file:///app/index.html' },
-      { requestingUrl: 'dsh-desktop://desktop/safe-mode.html' },
-      { requestingUrl: 'dsh-desktop://user:pass@harness/' },
+      { requestingUrl: 'pengbao-desktop://desktop/safe-mode.html' },
+      { requestingUrl: 'pengbao-desktop://user:pass@harness/' },
       { requestingUrl: 'http://127.0.0.1:43127/' },
       { requestingUrl: 'invalid-url' }
     ]) {

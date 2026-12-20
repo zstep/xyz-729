@@ -5,12 +5,12 @@ import { promisify } from 'node:util'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { electronExecutable } from '../verify/electron-node-loader.mjs'
-import { createTemplateLibrary } from '../../packages/dsh-desktop-office/lib/templates.js'
+import { createTemplateLibrary } from '../../packages/pengbao-desktop-office/lib/templates.js'
 import { templateOfficeFontOptions } from '../../packages/ppt-runtime/core/lib/office-font-options.js'
 
 const exec = promisify(execFile)
 const project = resolve(import.meta.dirname, '../..')
-const sources = join(project, 'packages/dsh-desktop-office/sources')
+const sources = join(project, 'packages/pengbao-desktop-office/sources')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
 /**

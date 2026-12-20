@@ -48,7 +48,7 @@ export function workbenchInstallIsolation(platform, root, inherited) {
   return {
     root, appData, userHome, env,
     bootstrapUserData: win32.join(root, 'bootstrap userData'),
-    candidates: ['dsh-desktop', developmentProfile].map(profile => {
+    candidates: ['pengbao-desktop', developmentProfile].map(profile => {
       const userData = win32.join(appData, profile)
       return { userData, home: win32.join(userData, 'harness') }
     })

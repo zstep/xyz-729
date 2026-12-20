@@ -6,7 +6,7 @@ import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import { patchPath, projectRoot } from './patch-path'
 // @ts-expect-error Local host plugins are authored as ESM JavaScript.
-import { Config as HostConfig, apply as applyHost } from '../packages/dsh-desktop-onboarding/index.js'
+import { Config as HostConfig, apply as applyHost } from '../packages/pengbao-desktop-onboarding/index.js'
 
 interface Registration {
   config: {
@@ -106,7 +106,7 @@ function createPrimitiveStub() {
 
 function loadPlugin(fetchImpl?: typeof fetch, showNotice = false, productName?: string) {
   const source = readFileSync(
-    path.join(projectRoot, 'packages', 'dsh-desktop-onboarding', 'client.js'),
+    path.join(projectRoot, 'packages', 'pengbao-desktop-onboarding', 'client.js'),
     'utf8'
   )
   let definition: {
@@ -209,7 +209,7 @@ function createCtx(overrides: Partial<CtxHarness> = {}): { ctx: CtxHarness; regi
 describe('DSH Desktop onboarding wizard', () => {
   it('shows a single notice modal that links straight to the models settings', () => {
     const source = readFileSync(
-      path.join(projectRoot, 'packages', 'dsh-desktop-onboarding', 'client.js'),
+      path.join(projectRoot, 'packages', 'pengbao-desktop-onboarding', 'client.js'),
       'utf8'
     )
     expect(source).toContain("'/api/desktop-onboarding/acknowledge'")
@@ -233,13 +233,13 @@ describe('DSH Desktop onboarding wizard', () => {
     const [onboardingRegistration] = onboardingRegistrations
     expect(onboardingRegistration).toBeDefined()
     const { config } = onboardingRegistration as Registration
-    expect(config.id).toBe('dsh-desktop-onboarding')
+    expect(config.id).toBe('pengbao-desktop-onboarding')
     expect(config.order).toBe(0)
     expect(typeof config.inject).toBe('function')
 
     expect(appended).toHaveLength(1)
     const [styleTag] = appended
-    expect(styleTag?.id).toBe('dsh-desktop-onboarding-style')
+    expect(styleTag?.id).toBe('pengbao-desktop-onboarding-style')
   })
 
   it('uses components exported by the installed UI primitives', () => {
@@ -256,7 +256,7 @@ describe('DSH Desktop onboarding wizard', () => {
     const get = vi.fn(() => ({}))
     const { ctx, registrations } = createCtx({ configForms: { get, describe: () => ({}) } })
     plugin.apply(ctx)
-    expect(get).toHaveBeenCalledWith('dsh-desktop-onboarding')
+    expect(get).toHaveBeenCalledWith('pengbao-desktop-onboarding')
     expect(registrations).toHaveLength(1)
   })
 
@@ -310,7 +310,7 @@ describe('DSH Desktop onboarding wizard', () => {
   it('uses the Pengbao text mark without the upstream artwork or external links', () => {
     const { plugin } = loadPlugin()
     expect(plugin.apply).toBeTypeOf('function')
-    const source = readFileSync(path.join(projectRoot, 'packages', 'dsh-desktop-onboarding', 'client.js'), 'utf8')
+    const source = readFileSync(path.join(projectRoot, 'packages', 'pengbao-desktop-onboarding', 'client.js'), 'utf8')
     expect(source).toContain("'aria-hidden': 'true' }, '鹏'")
     expect(source).not.toContain('BRAND_MARK_PATH')
     expect(source).not.toContain('dshdesktop.com')
@@ -348,22 +348,22 @@ describe('DSH Desktop onboarding composition', () => {
 
   it('is mounted by the desktop profile patch yml', async () => {
     const patch = await readFile(
-      path.join(projectRoot, 'build', 'dsh-desktop.patch.yml'),
+      path.join(projectRoot, 'build', 'pengbao-desktop.patch.yml'),
       'utf8'
     )
     const normalized = patch.replaceAll('\r\n', '\n')
-    expect(normalized).toMatch(/- id: dsh-desktop-onboarding\n      name: dsh-desktop-onboarding/u)
+    expect(normalized).toMatch(/- id: pengbao-desktop-onboarding\n      name: pengbao-desktop-onboarding/u)
   })
 
   it('declares a file dependency from the root manifest', async () => {
     const manifest = await readFile(path.join(projectRoot, 'package.json'), 'utf8')
     const parsed = JSON.parse(manifest) as { dependencies?: Record<string, string> }
-    expect(parsed.dependencies?.['dsh-desktop-onboarding']).toBe('file:packages/dsh-desktop-onboarding')
+    expect(parsed.dependencies?.['pengbao-desktop-onboarding']).toBe('file:packages/pengbao-desktop-onboarding')
   })
 
   it('declares the renderer that provides its slots service as a direct client dependency', async () => {
     const manifest = await readFile(
-      path.join(projectRoot, 'packages', 'dsh-desktop-onboarding', 'package.json'),
+      path.join(projectRoot, 'packages', 'pengbao-desktop-onboarding', 'package.json'),
       'utf8'
     )
     const parsed = JSON.parse(manifest) as { dsh?: { client?: { inject?: string[] } } }
@@ -372,7 +372,7 @@ describe('DSH Desktop onboarding composition', () => {
 
   it('is reachable from the @deepseek-ai/dsh dependency closure', async () => {
     const dshPatch = await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')
-    expect(dshPatch).toContain('+    "dsh-desktop-onboarding": "0.1.0",')
+    expect(dshPatch).toContain('+    "pengbao-desktop-onboarding": "0.1.0",')
   })
 })
 

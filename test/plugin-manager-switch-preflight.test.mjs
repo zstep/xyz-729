@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 import { parse } from 'yaml'
 import { composeEntries, loadProfileDirectory } from '@deepseek-ai/dsh-app-boot'
-import { createGenerationPackageBackend } from '../packages/dsh-desktop-market-installer/generations/package-backend.mjs'
+import { createGenerationPackageBackend } from '../packages/pengbao-desktop-market-installer/generations/package-backend.mjs'
 
 const roots = []
 afterEach(async () => {

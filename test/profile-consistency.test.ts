@@ -207,7 +207,7 @@ describe('profile consistency', () => {
     const imagePatch = join(modules, 'dsh-image-generation', 'cordis.patch.yml')
     await writeFile(imagePatch, '- insert:\n    - id: market-image\n      name: dsh-image-generation\n')
     patches.set('dsh-image-generation', loadOverlayPatches('test', imagePatch))
-    const desktop = loadOverlayPatches('test', join(projectRoot, 'build', 'dsh-desktop.patch.yml'))
+    const desktop = loadOverlayPatches('test', join(projectRoot, 'build', 'pengbao-desktop.patch.yml'))
     const entries = composeEntries([
       ...after.dsh.profile.bundles.map((name: string) => patches.get(name) ?? []),
       desktop

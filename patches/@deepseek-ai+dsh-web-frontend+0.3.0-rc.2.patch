@@ -11,18 +11,18 @@ index 2d051c3..4ea8664 100644
  ${c.join(`
  `)}`)}const a=o.map(({name:c,reason:u})=>`${c}: ${u}`);r(`web boot: warning: ${String(o.length)} ${Dl(o.length)} did not activate
  ${a.join(`
-diff --git a/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo-dark.png b/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo-dark.png
+diff --git a/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo-dark.png b/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo-dark.png
 new file mode 100644
 index 0000000..7891583
-Binary files /dev/null and b/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo-dark.png differ
-diff --git a/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo-light.png b/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo-light.png
+Binary files /dev/null and b/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo-dark.png differ
+diff --git a/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo-light.png b/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo-light.png
 new file mode 100644
 index 0000000..5195857
-Binary files /dev/null and b/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo-light.png differ
-diff --git a/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo.png b/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo.png
+Binary files /dev/null and b/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo-light.png differ
+diff --git a/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo.png b/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo.png
 new file mode 100644
 index 0000000..dd78096
-Binary files /dev/null and b/node_modules/@deepseek-ai/dsh-web-frontend/dist/dsh-desktop-logo.png differ
+Binary files /dev/null and b/node_modules/@deepseek-ai/dsh-web-frontend/dist/pengbao-desktop-logo.png differ
 diff --git a/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html b/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html
 index 21a9d48..343aeef 100644
 --- a/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html
@@ -33,7 +33,7 @@ index 21a9d48..343aeef 100644
      <meta name="apple-mobile-web-app-title" content="DSH" />
 -    <link rel="icon" type="image/svg+xml" href="./favicon-dark.svg" media="(prefers-color-scheme: dark)" />
 -    <link rel="icon" type="image/svg+xml" href="./favicon.svg" media="(prefers-color-scheme: light)" />
-+    <link rel="icon" type="image/png" href="/dsh-desktop-logo.png" />
++    <link rel="icon" type="image/png" href="/pengbao-desktop-logo.png" />
 +    
      <title>DeepSeek Harness</title>
      <script type="module" crossorigin src="./assets/index-DhwETCdw.js"></script>
@@ -48,7 +48,7 @@ index bcd217d..e62a893 100644
      {
 -      "src": "icon-192.png",
 -      "sizes": "192x192",
-+      "src": "/dsh-desktop-logo.png",
++      "src": "/pengbao-desktop-logo.png",
 +      "sizes": "1254x1254",
        "type": "image/png",
        "purpose": "any"
