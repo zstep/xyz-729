@@ -39,7 +39,6 @@ describe('Pengbao workbench market overlay', () => {
     expect(patches).toHaveLength(1)
     expect(patches[0]).toMatchObject({
       id: 'dsh-desktop-workbenches',
-      name: 'dsh-desktop-workbenches',
       config: {
         catalogUrl: 'http://127.0.0.1:43129/desktop-workbenches/catalog',
         marketBaseUrl: 'http://127.0.0.1:43129/desktop-workbenches/',
@@ -53,6 +52,16 @@ describe('Pengbao workbench market overlay', () => {
     expect(warnings).toEqual([])
     expect(tree).toHaveLength(1)
     expect(tree[0].config).toMatchObject(patches[0].config)
+    expect('name' in patches[0]).toBe(false)
+  })
+
+  it('applies when the packaged host patch rewrites the row name to a file URL', () => {
+    const patches = parse(pengbaoWorkbenchMarketOverlayText(lease), { logLevel: 'silent' }) as any[]
+    const base = [{ id: 'dsh-desktop-workbenches', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/dsh-desktop-workbenches/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-workbenches')" } } }]
+    const { tree, warnings } = mount([[{ insert: base }], patches])
+    expect(warnings).toEqual([])
+    expect(tree[0].name).toBe(base[0].name)
+    expect(tree[0].config).toMatchObject(patches[0].config)
   })
 
   it('parses as a Harness overlay with the expected !!js root expression', async () => {
@@ -63,7 +72,6 @@ describe('Pengbao workbench market overlay', () => {
     expect(entries).toHaveLength(1)
     expect(entries[0]).toMatchObject({
       id: 'dsh-desktop-workbenches',
-      name: 'dsh-desktop-workbenches',
       config: {
         root: { __jsExpr: "dshHomePath('desktop-workbenches')" },
         catalogUrl: 'http://127.0.0.1:43129/desktop-workbenches/catalog',

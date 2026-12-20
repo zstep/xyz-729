@@ -5,7 +5,6 @@ import { Scalar, stringify } from 'yaml'
 
 export const TEAM_PLUGIN_MARKET_OVERLAY_NAME = 'pengbao-team-plugins.patch.yml'
 const ROW_ID = 'dsh-desktop-team-plugins'
-const ROW_NAME = 'dsh-desktop-team-plugins'
 const LOOPBACK_BASE = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/desktop-plugins$/u
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{32,512}$/u
 
@@ -34,7 +33,6 @@ export function pengbaoTeamPluginMarketOverlayText(lease: PengbaoTeamPluginMarke
   validLease(lease)
   const patches = [{
     id: ROW_ID,
-    name: ROW_NAME,
     config: {
       root: jsExpr("dshHomePath('desktop-team-plugins')"),
       catalogUrl: `${lease.baseUrl}/catalog`,

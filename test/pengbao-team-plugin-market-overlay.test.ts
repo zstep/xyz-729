@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'yaml'
+import { applyEntryPatches } from '@deepseek-ai/cordis-plugin-include'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   pengbaoTeamPluginMarketOverlayText,
@@ -23,7 +24,6 @@ describe('Pengbao team plugin market overlay', () => {
     expect(patches).toHaveLength(1)
     expect(patches[0]).toMatchObject({
       id: 'dsh-desktop-team-plugins',
-      name: 'dsh-desktop-team-plugins',
       config: {
         catalogUrl: 'http://127.0.0.1:43129/desktop-plugins/catalog',
         marketBaseUrl: 'http://127.0.0.1:43129/desktop-plugins/',
@@ -31,6 +31,23 @@ describe('Pengbao team plugin market overlay', () => {
       }
     })
     expect(patches[0].config.root).toBeDefined()
+    expect('name' in patches[0]).toBe(false)
+  })
+
+  it('applies when the packaged host patch rewrites the row name to a file URL', () => {
+    const patches = parse(pengbaoTeamPluginMarketOverlayText(lease), { logLevel: 'silent' }) as any[]
+    const base = [{ id: 'dsh-desktop-team-plugins', name: 'file:///Applications/Pengbao%20AI.app/Contents/Resources/app.asar/node_modules/dsh-desktop-team-plugins/index.js', config: { root: { __jsExpr: "dshHomePath('desktop-team-plugins')" } } }]
+    const warnings: string[] = []
+    let tree: any[] = []
+    for (const layer of [[{ insert: base }], patches]) {
+      tree = applyEntryPatches(tree, layer as any, (format, ...args) => {
+        let index = 0
+        warnings.push(format.replace(/%C/g, () => JSON.stringify(args[index++])))
+      }).data
+    }
+    expect(warnings).toEqual([])
+    expect(tree[0].name).toBe(base[0].name)
+    expect(tree[0].config).toMatchObject(patches[0].config)
   })
 
   it('writes a mode 0600 overlay and is idempotent', async () => {

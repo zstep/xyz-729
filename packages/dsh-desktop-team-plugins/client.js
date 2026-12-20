@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
         install: '安装', update: '更新', installed: '已安装', uninstall: '卸载', publishAction: '发布', published: '已发布',
         loading: '正在读取团队插件…', empty: '还没有团队插件', error: '团队插件市场暂时无法读取', retry: '重试', stale: '当前显示的是上次成功读取的目录。',
         confirmInstall: '更新会替换已安装的同名插件，是否继续？', restart: '安装完成，重启 DSH 后生效。', sharedSuccess: '已发布到团队插件市场',
-        visibilityPublic: '公开', visibilityPrivate: '私有', visibilitySelected: '指定范围', visibilityEveryone: '全部同事', visibilityGroups: '指定群组', visibilityOnlyMe: '仅自己可见',
+        visibilityPublic: '公共', visibilityPrivate: '私有', visibilitySelected: '指定范围', visibilityEveryone: '全部同事', visibilityGroups: '指定群组', visibilityOnlyMe: '仅自己可见',
         visibilityPublicHint: '所有同事都可以查看和安装。', visibilityPrivateHintNone: '未共享给他人，仅您可访问。', visibilityPrivateHintSome: '指定的团队、用户组和同事可以查看和安装。',
         accessList: '访问列表', addAccess: '添加访问', addAccessTitle: '添加访问', searchLabel: '搜索', searchAccessPlaceholder: '搜索团队、用户组或同事',
         sectionTeams: '团队', sectionGroups: '用户组', sectionUsers: '用户', noMatches: '没有找到匹配项',
@@ -49,7 +49,6 @@ window.__ModuleLoader__.load({
       { id: 'hr', name: { zh: '人力资源', en: 'People' } },
       { id: 'other', name: { zh: '其他', en: 'Other' } }
     ]
-    const LICENSE_OPTIONS = ['Internal', 'MIT', 'Apache-2.0', 'BSD-3-Clause', 'GPL-3.0', 'Proprietary']
 
     function isZh() {
       return typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '')
@@ -402,19 +401,18 @@ window.__ModuleLoader__.load({
           await load()
         } catch (caught) { setNotice(caught instanceof Error ? caught.message : t('failed')) } finally { setBusy('') }
       }
-      const openShare = (entry) => {
+      const fillFromPlugin = (name, fallbackEntry = null) => {
         const cats = resolveCategories(categories)
-        const pluginName = entry?.packageName || ''
-        const defaultPluginName = pluginName || (installed[0]?.name || '')
-        const installedEntry = installed.find(item => item.name === defaultPluginName)
-        const publishedEntry = published.find(item => item.packageName === defaultPluginName || (entry && item.id === entry.id))
-        setSharePlugin(defaultPluginName)
-        setShareTitle(publishedEntry?.name || entry?.name || installedEntry?.title || '')
-        setShareZh(publishedEntry?.description?.zh || entry?.description?.zh || installedEntry?.description || '')
-        setShareEn(publishedEntry?.description?.en || entry?.description?.en || '')
-        const preferredCategory = publishedEntry?.category || entry?.category || 'general'
-        setShareCategory(cats.some(item => item.id === preferredCategory) ? preferredCategory : (cats.find(item => item.id === 'general')?.id || cats[0]?.id || 'other'))
-        setShareLicense(publishedEntry?.license || entry?.license || installedEntry?.license || 'Internal')
+        const installedEntry = installed.find(item => item.name === name)
+        const publishedEntry = published.find(item => item.packageName === name || (fallbackEntry && item.id === fallbackEntry.id))
+        setSharePlugin(name)
+        setShareTitle(publishedEntry?.name || fallbackEntry?.name || installedEntry?.title || '')
+        setShareZh(publishedEntry?.description?.zh || fallbackEntry?.description?.zh || installedEntry?.description || '')
+        setShareEn(publishedEntry?.description?.en || fallbackEntry?.description?.en || '')
+        const preferredCategory = publishedEntry?.category || fallbackEntry?.category
+        if (preferredCategory && cats.some(item => item.id === preferredCategory)) setShareCategory(preferredCategory)
+        else if (!cats.some(item => item.id === shareCategory)) setShareCategory(cats.find(item => item.id === 'general')?.id || cats[0]?.id || 'other')
+        setShareLicense(publishedEntry?.license || fallbackEntry?.license || installedEntry?.license || 'Internal')
         let nextMode = supportsGrants ? 'private' : 'everyone'
         let nextUsers = []
         let nextGroups = []
@@ -437,6 +435,10 @@ window.__ModuleLoader__.load({
         }
         setShareMode(nextMode)
         setSelectedUsers(nextUsers); setSelectedTeams(nextTeams); setSelectedGroups(nextGroups)
+      }
+      const openShare = (entry) => {
+        const defaultPluginName = entry?.packageName || installed[0]?.name || ''
+        fillFromPlugin(defaultPluginName, entry)
         setShareError('')
         setAddAccessOpen(false)
         setAccessQuery(''); setAccessUsers([]); setAccessSelectedUsers([]); setAccessSelectedTeams([]); setAccessSelectedGroups([])
@@ -444,13 +446,9 @@ window.__ModuleLoader__.load({
         if (!audience) void loadAudience()
       }
       const choosePlugin = name => {
-        const entry = installed.find(item => item.name === name)
-        setSharePlugin(name)
-        if (entry) {
-          if (!shareTitle) setShareTitle(entry.title || name)
-          if (!shareZh) setShareZh(entry.description || '')
-          if (!shareLicense || shareLicense === 'Internal') setShareLicense(entry.license || 'Internal')
-        }
+        setShareError('')
+        fillFromPlugin(name)
+        if (!audience) void loadAudience()
       }
       const hasSelectedAccess = selectedUsers.length > 0 || selectedTeams.length > 0 || selectedGroups.length > 0
       const submitShare = async () => {
@@ -535,7 +533,6 @@ window.__ModuleLoader__.load({
         setAddAccessOpen(false)
         setAccessSelectedUsers([]); setAccessSelectedTeams([]); setAccessSelectedGroups([])
       }
-      const licenseOptions = LICENSE_OPTIONS.includes(shareLicense) ? LICENSE_OPTIONS : [...LICENSE_OPTIONS, shareLicense]
       const visibilityTitle = key => (key === 'public' ? t('visibilityPublic') : key === 'private' ? t('visibilityPrivate') : t(key))
 
       const renderAccessItem = item => h('div', { key: item.key, className: 'dshTpAccessItem' },
@@ -556,10 +553,16 @@ window.__ModuleLoader__.load({
             accessItems.length === 0
               ? h('div', { className: 'dshTpAccessEmpty' }, t('visibilityPrivateHintNone'))
               : h('div', { className: 'dshTpAccessList' }, ...accessItems.map(renderAccessItem))))
-        : h(React.Fragment, null,
-          h('select', { value: shareMode, onChange: event => setShareMode(event.target.value), disabled: sharing, 'aria-label': t('visibility') },
-            ...options.map(option => h('option', { key: option.value, value: option.value }, visibilityTitle(option.labelKey)))),
-          h('small', { className: 'dshTpMeta' }, t('legacyHint')))
+        : audience === null && audienceLoading
+          ? h('p', { className: 'dshTpVisibilityHint' }, t('loadingGroups'))
+          : audience === null && audienceError
+            ? h('div', { className: 'dshTpVisibilityHint dshTpHintError', role: 'alert' },
+              h('span', null, `${t('teamsFailed')} ${audienceError}`), ' ',
+              h('button', { type: 'button', className: 'dshTpBtn dshTpBtnSmall', onClick: () => { void loadAudience() } }, t('retry')))
+            : h(React.Fragment, null,
+              h('select', { value: shareMode, onChange: event => setShareMode(event.target.value), disabled: sharing, 'aria-label': t('visibility') },
+                ...options.map(option => h('option', { key: option.value, value: option.value }, visibilityTitle(option.labelKey)))),
+              h('small', { className: 'dshTpMeta' }, t('legacyHint')))
 
       const modal = shareOpen && h('div', { className: 'dshTpModalBackdrop', role: 'presentation', onClick: () => { if (!sharing && !addAccessOpen) setShareOpen(false) } },
         h('div', { className: 'dshTpModal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-tp-share-title', onClick: event => event.stopPropagation() },
@@ -572,13 +575,9 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dshTpField' }, h('label', null, t('name')), h('input', { value: shareTitle, onChange: event => setShareTitle(event.target.value), disabled: sharing })),
           h('div', { className: 'dshTpField' }, h('label', null, t('descZh')), h('textarea', { rows: 3, value: shareZh, onChange: event => setShareZh(event.target.value), disabled: sharing })),
           h('div', { className: 'dshTpField' }, h('label', null, t('descEn')), h('textarea', { rows: 2, value: shareEn, onChange: event => setShareEn(event.target.value), disabled: sharing })),
-          h('div', { className: 'dshTpFormGrid' },
-            h('div', { className: 'dshTpField' }, h('label', null, t('category')),
-              h('select', { value: shareCategory, onChange: event => setShareCategory(event.target.value), disabled: sharing },
-                ...activeCategories.map(item => h('option', { key: item.id, value: item.id }, categoryLabel(item))))),
-            h('div', { className: 'dshTpField' }, h('label', null, t('license')),
-              h('select', { value: shareLicense, onChange: event => setShareLicense(event.target.value), disabled: sharing },
-                ...licenseOptions.map(value => h('option', { key: value, value }, value))))),
+          h('div', { className: 'dshTpField' }, h('label', null, t('category')),
+            h('select', { value: shareCategory, onChange: event => setShareCategory(event.target.value), disabled: sharing },
+              ...activeCategories.map(item => h('option', { key: item.id, value: item.id }, categoryLabel(item))))),
           h('div', { className: 'dshTpField' }, h('label', null, t('visibility')), visibilityBody),
           shareMode === 'groups' && !supportsGrants && h('div', { className: 'dshTpField' }, h('label', null, t('groups')),
             ...auditGroups.map(item => h('label', { key: item.id, className: 'dshTpCheck' }, h('input', { type: 'checkbox', checked: selectedGroups.includes(item.id), onChange: () => toggle(selectedGroups, setSelectedGroups, item.id) }), item.name))),
