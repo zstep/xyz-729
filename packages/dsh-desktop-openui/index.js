@@ -46,8 +46,8 @@ Input(name, placeholder?, type?, rules?, value?)
 TextArea(name, placeholder?, rows?, rules?, value?)
 Select(name, items: SelectItem[], placeholder?, rules?, value?)
 SelectItem(value, label)
-DatePicker(name, mode?, rules?, value?)
-Slider(name, variant, min, max, step?, defaultValue?, label?, rules?, value?)
+DatePicker(name, mode? "single"|"range", rules?, value?) - do not put required:true in DatePicker rules (Date values are treated as empty by validation)
+Slider(name, variant "continuous"|"discrete", min, max, step?, defaultValue?: number[], label?, rules?, value?: number[])
 CheckBoxGroup(name, items: CheckBoxItem[], rules?, value?)
 CheckBoxItem(label, description, name, defaultChecked?)
 RadioGroup(name, items: RadioItem[], defaultValue?, rules?, value?)
@@ -104,7 +104,9 @@ btns = Buttons([Button("Submit", Action([@ToAssistant("Submit")]), "primary")])
 - Card is the only layout container. Do NOT use Stack.
 - Use FollowUpBlock at the END for next actions.
 - Carousel slides MUST all have the same structure.
-- Generate realistic data when asked about data.`
+- Generate realistic data when asked about data.
+- Call render_openui once per reply with one complete Card; do not emit multiple drafts.
+- Form inputs must use valid component signatures: Slider variant is "continuous" or "discrete" and defaultValue is an array; omit required:true on DatePicker fields.`
 
 function validateArgs(args) {
   const code = args?.openui_lang_code

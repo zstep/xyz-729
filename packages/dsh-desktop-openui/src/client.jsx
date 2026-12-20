@@ -53,15 +53,32 @@ function rawArgs(block) {
   return block.argsRaw || ''
 }
 
+const MOJIBAKE_MARKERS = 'ÃÂâæçèéåäã'
+
+function repairMojibake(value) {
+  if (typeof value !== 'string' || !value) return value
+  if (![...value].some(ch => ch.charCodeAt(0) > 127)) return value
+  if (![...value].some(ch => MOJIBAKE_MARKERS.includes(ch))) return value
+  try {
+    const bytes = new Uint8Array([...value].map(ch => ch.charCodeAt(0)))
+    if ([...bytes].some(byte => byte > 255)) return value
+    const repaired = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return repaired && repaired !== value ? repaired : value
+  } catch (_error) {
+    return value
+  }
+}
+
 function parseArgs(block) {
   const raw = rawArgs(block)
   if (!raw) return null
   try {
     const value = JSON.parse(raw)
     if (!value || typeof value !== 'object') return null
-    const code = typeof value.openui_lang_code === 'string' ? value.openui_lang_code : ''
+    const code = repairMojibake(typeof value.openui_lang_code === 'string' ? value.openui_lang_code : '')
     if (!code.trim()) return null
-    const title = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : ''
+    const rawTitle = typeof value.title === 'string' && value.title.trim() ? value.title.trim() : ''
+    const title = repairMojibake(rawTitle)
     return { code, title }
   } catch (_error) {
     return null
