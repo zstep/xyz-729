@@ -41,6 +41,7 @@ describe('controlled Pengbao account switch', () => {
     expect(f.options.signOut).toHaveBeenCalledOnce()
     expect(f.options.restart).toHaveBeenCalledOnce()
     expect(f.options.setSwitching.mock.calls).toEqual([[true], [false]])
+    expect(f.options.setSwitching.mock.invocationCallOrder[1]).toBeLessThan(f.options.restart.mock.invocationCallOrder[0] ?? 0)
   })
 
   it.each(['signed-in', 'storage'] as const)('blocks restart after %s cleanup failure and permits retry', async phase => {

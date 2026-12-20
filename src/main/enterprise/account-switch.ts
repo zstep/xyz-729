@@ -18,6 +18,7 @@ export function createAccountSwitch(options: AccountSwitchOptions): () => Promis
     pending = (async () => {
       if (!await options.confirm()) return
       options.setSwitching(true)
+      let restart = false
       try {
         const result = await options.signOut()
         if (options.snapshot().phase !== 'signed-out') {
@@ -25,10 +26,13 @@ export function createAccountSwitch(options: AccountSwitchOptions): () => Promis
           return
         }
         if (!result.remoteConfirmed) await options.warnRemoteLogout()
-        options.restart()
+        restart = true
       } finally {
+        // Restart is only allowed after switch ownership is released; app quit
+        // handlers treat an active switch transition as a reason to stay open.
         options.setSwitching(false)
       }
+      if (restart) options.restart()
     })().finally(() => { pending = undefined })
     return pending
   }
