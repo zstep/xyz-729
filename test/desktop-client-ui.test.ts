@@ -326,8 +326,8 @@ expect(source).not.toContain('desktop-unread-session')
       has_password: true
     }))
     expect(readBytes.mock.calls.filter(([, file]) => file === 'assets/hero.webp')).toEqual([
-      ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html', confineToBase: true }],
-      ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html', confineToBase: true }]
+      ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html' }],
+      ['session-one', 'assets/hero.webp', { baseFile: '/workspace/page.html' }]
     ])
   })
 

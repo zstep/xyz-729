@@ -298,6 +298,7 @@ window.__ModuleLoader__.load({
         newPassword: '输入新密码', publish: '发布', setPassword: '设置密码', removePassword: '移除密码',
         cancel: '取消', hint: '访问者必须输入此密码才能查看分享链接。', linkPassword: '链接密码',
         share: '分享', done: '已复制链接', openLink: '打开已发布页面',
+        shareFailedTitle: '分享失败',
         publishedTitle: '已发布为网页', passwordSetTitle: '链接密码已设置', passwordRemovedTitle: '链接密码已移除',
         shareLinkLabel: '分享链接', copyLink: '复制链接', close: '关闭',
         copyFailed: '未能自动复制，请选中链接后手动复制。',
@@ -312,6 +313,7 @@ window.__ModuleLoader__.load({
         removePassword: 'Remove password', cancel: 'Cancel',
         hint: 'Visitors must enter this password to view the shared link.', linkPassword: 'Link password',
         share: 'Share', done: 'Link copied', openLink: 'Open published page',
+        shareFailedTitle: 'Sharing failed',
         publishedTitle: 'Published as web page', passwordSetTitle: 'Link password set', passwordRemovedTitle: 'Link password removed',
         shareLinkLabel: 'Share link', copyLink: 'Copy link', close: 'Close',
         copyFailed: 'Could not copy automatically. Select the link and copy it manually.',
@@ -472,6 +474,47 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function openShareErrorDialog({ zh, message }) {
+      const text = SHARE_DIALOG_TEXT[zh ? 'zh' : 'en']
+      return new Promise(resolve => {
+        const dialog = document.createElement('dialog')
+        dialog.className = 'dsh-template-dialog dsh-share-dialog dsh-share-link-dialog'
+        dialog.setAttribute('aria-modal', 'true')
+        const header = document.createElement('header')
+        const heading = document.createElement('h2')
+        heading.textContent = text.shareFailedTitle
+        const closeButton = document.createElement('button')
+        closeButton.type = 'button'
+        closeButton.className = 'dsh-template-close'
+        closeButton.setAttribute('aria-label', text.close)
+        closeButton.textContent = '×'
+        header.append(heading, closeButton)
+        const body = document.createElement('p')
+        body.className = 'dsh-template-delete-copy'
+        body.setAttribute('role', 'alert')
+        body.textContent = typeof message === 'string' && message ? message : text.copyFailed
+        const footer = document.createElement('footer')
+        const closeAction = document.createElement('button')
+        closeAction.type = 'button'
+        closeAction.textContent = text.close
+        footer.append(closeAction)
+        dialog.append(header, body, footer)
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          try { dialog.close() } catch {}
+          try { dialog.remove() } catch {}
+          resolve()
+        }
+        closeButton.addEventListener('click', finish)
+        closeAction.addEventListener('click', finish)
+        dialog.addEventListener('cancel', event => { event.preventDefault(); finish() })
+        document.body.append(dialog)
+        dialog.showModal()
+      })
+    }
+
     function openShareLinkDialog({ zh, url, title, note, copied }) {
       const text = SHARE_DIALOG_TEXT[zh ? 'zh' : 'en']
       return new Promise(resolve => {
@@ -555,7 +598,9 @@ window.__ModuleLoader__.load({
 
     function publishWorkspaceHtml(remote, sessionId, path, password) {
       return window.dshDesktop.publishHtmlWorkspace(path, async (target, baseFile) => {
-        const result = await remote.workspaceFiles.readBytes(sessionId, target, baseFile ? { baseFile, confineToBase: true } : {})
+        // The current workspaceFiles schema accepts only baseFile/range; an
+        // unknown confinement flag is rejected before any read occurs.
+        const result = await remote.workspaceFiles.readBytes(sessionId, target, baseFile ? { baseFile } : {})
         if (!result.ok || !result.value.eof || result.value.offset !== 0) throw new Error('Could not read the workspace file')
         return { absolutePath: result.value.absolutePath, data: new Uint8Array(result.value.data) }
       }, typeof password === 'string' && password ? password : undefined)
@@ -591,7 +636,9 @@ window.__ModuleLoader__.load({
             copied
           })
         } catch (reason) {
-          setError(reason instanceof Error ? reason.message : String(reason))
+          const message = reason instanceof Error ? reason.message : String(reason)
+          setError(message)
+          void openShareErrorDialog({ zh, message })
         } finally {
           setBusy(false)
         }
@@ -614,7 +661,9 @@ window.__ModuleLoader__.load({
             copied
           })
         } catch (reason) {
-          setError(reason instanceof Error ? reason.message : String(reason))
+          const message = reason instanceof Error ? reason.message : String(reason)
+          setError(message)
+          void openShareErrorDialog({ zh, message })
         } finally {
           setBusy(false)
         }

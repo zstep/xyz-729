@@ -20,7 +20,7 @@ describe('Host share dependency reads', () => {
       ctx: { fs: { processPath: value => value.targetKey, readBytes } }
     }
     await expect(WorkspaceFiles.prototype.readBytes.call(service, {}, '../outside/image.webp', {
-      baseFile: '/workspace/outputs/page.html', confineToBase: true
+      baseFile: '/workspace/outputs/page.html'
     }, undefined)).rejects.toThrow(/outside/i)
     expect(readBytes).not.toHaveBeenCalled()
   })
