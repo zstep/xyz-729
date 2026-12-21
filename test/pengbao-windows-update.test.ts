@@ -71,6 +71,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  delete process.env.PENGBAO_DESKTOP_SILENT_UPDATE
   manager?.stopUpdateManager()
   vi.unstubAllGlobals()
   rmSync(remote.root, { recursive: true, force: true })
@@ -114,6 +115,7 @@ it('checks the Pengbao Windows feed, downloads on consent, and installs the enco
 
   await manager.installDownloadedUpdate()
   expect(prepare).toHaveBeenCalledTimes(1)
+  expect(process.env.PENGBAO_DESKTOP_SILENT_UPDATE).toBe('1')
   expect(remote.updater.quitAndInstall).toHaveBeenCalledWith(true, true)
 })
 

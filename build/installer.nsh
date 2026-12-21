@@ -7,6 +7,7 @@
     Var DshDirectoryPage
     Var DshDirectoryEdit
     Var DshDirectoryNormalizationActive
+    Var DshSilentUpdateMarker
 
     ; MUI invokes this after the assisted installer's directory page is ready.
     ; Normalize a selected drive root immediately so the page does not reject it
@@ -78,8 +79,15 @@
 
     ; Accept any directory path the user types, even if it does not exist yet.
     ; Without this override NSIS rejects non-existent paths before the user
-    ; can click Next.
+    ; can click Next. Updater-driven installs carry --updated and must stay
+    ; silent even if launch/elevation drops the /S argument, otherwise the
+    ; assisted installer pages appear during an in-app update.
     !macro preInit
+      ReadEnvStr $DshSilentUpdateMarker "PENGBAO_DESKTOP_SILENT_UPDATE"
+      ${If} ${isUpdated}
+      ${OrIf} $DshSilentUpdateMarker == "1"
+        SetSilent silent
+      ${EndIf}
     !macroend
     Function .onVerifyInstDir
       ; Always pass — we create the directory in DshEnsureInstDirExists.

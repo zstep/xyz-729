@@ -149,6 +149,57 @@ SectionEnd
   return executable
 }
 
+async function compileSilentUpdateInstaller (temp: string): Promise<string> {
+  const tool: { path: string, env?: Record<string, string> } = compiler
+    ? { path: compiler }
+    : await createRequire(import.meta.url)('app-builder-lib/out/toolsets/windows.js').getMakeNsisPath(undefined)
+  const executable = join(temp, 'silent-update.exe')
+  const payload = join(temp, 'not-an-executable.txt')
+  await writeFile(payload, 'fixture')
+  await writeFile(join(temp, 'LICENSE.txt'), 'fixture')
+  await writeFile(join(temp, 'COPYING'), 'fixture')
+  const script = join(temp, 'silent-update.nsi')
+  await writeFile(script, String.raw`
+Unicode true
+Name "DSH silent update fixture"
+OutFile "${executable}"
+RequestExecutionLevel user
+!define APP_FILENAME "dsh-fixture"
+!define APP_EXECUTABLE_FILENAME "dsh-fixture.exe"
+!define DSH_SEVENZIP_PATH "${payload}"
+!define DSH_SEVENZIP_LICENSE_DIR "${temp}"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
+!macro _isUpdated _a _b _t _f
+  ${'$'}{GetParameters} $R8
+  StrCpy $R6 ""
+  ClearErrors
+  ${'$'}{GetOptions} $R8 "--updated" $R7
+  IfErrors 0 +2
+    Goto +2
+    StrCpy $R6 "true"
+  StrCmp $R6 "true" ${'`'}${'$'}{_t}${'`'} ${'`'}${'$'}{_f}${'`'}
+!macroend
+!define isUpdated ${'`'}"" isUpdated ""${'`'}
+!include "${resolve('build/installer.nsh')}"
+Function .onInit
+  !insertmacro preInit
+FunctionEnd
+Section
+  FileOpen $0 "$EXEDIR\trace.txt" w
+  ${'$'}{If} ${'$'}{Silent}
+    FileWriteUTF16LE $0 "silent=1"
+  ${'$'}{Else}
+    FileWriteUTF16LE $0 "silent=0"
+  ${'$'}{EndIf}
+  FileClose $0
+  SetErrorLevel 0
+SectionEnd
+`)
+  execFileSync(tool.path, [process.platform === 'win32' ? '/V2' : '-V2', script], { timeout: 30_000, env: { ...process.env, ...tool.env } })
+  return executable
+}
+
 describe('Windows installation error dialogs', () => {
   it('localizes errors and defaults silent retry dialogs to cancellation', async () => {
     const helper = await readFile(resolve('build/installer-errors.nsh'), 'utf8')
@@ -183,6 +234,31 @@ describe('Windows installation error dialogs', () => {
     expect(source).toContain('!insertmacro dshRenameWithRetry $dshNewDirectory $dshFinalDirectory')
     expect(source).toContain('Call dshRollbackDirectories')
     expect(source).not.toContain('taskkill')
+  })
+
+  it.skipIf(!compiler && process.env.DSH_TEST_NSIS !== '1')('compiles installer hooks that keep updater installs silent without /S', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'dsh-nsis-silent-update-'))
+    try {
+      const executable = await compileSilentUpdateInstaller(temp)
+      expect((await readFile(executable)).subarray(0, 2).toString()).toBe('MZ')
+      if (process.platform !== 'win32') return
+
+      const updated = spawnSync(executable, ['--updated'], { timeout: 15_000 })
+      expect(updated.error).toBeUndefined()
+      expect(updated.status).toBe(0)
+      expect(await readInstallerTrace(join(temp, 'trace.txt'))).toBe('silent=1')
+
+      await rm(join(temp, 'trace.txt'))
+      const marked = spawnSync(executable, [], {
+        timeout: 15_000,
+        env: { ...process.env, PENGBAO_DESKTOP_SILENT_UPDATE: '1' }
+      })
+      expect(marked.error).toBeUndefined()
+      expect(marked.status).toBe(0)
+      expect(await readInstallerTrace(join(temp, 'trace.txt'))).toBe('silent=1')
+    } finally {
+      await rm(temp, { recursive: true, force: true })
+    }
   })
 
   it.skipIf(!compiler && process.env.DSH_TEST_NSIS !== '1')('compiles the real installer includes and preserves old files on silent failure', async () => {

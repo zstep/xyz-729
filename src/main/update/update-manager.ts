@@ -458,6 +458,8 @@ async function installDownloadedUpdateOwned(owner?: symbol): Promise<boolean> {
       throw new Error('downloaded-update-changed-during-install')
     }
     // Silent NSIS update with `--updated /S --force-run`: install in place and relaunch, no installer pages.
+    // The environment marker also keeps the installer silent if a launch or elevation path drops its arguments.
+    process.env.PENGBAO_DESKTOP_SILENT_UPDATE = '1'
     autoUpdater.quitAndInstall(true, true)
     return true
   } catch (error) {
