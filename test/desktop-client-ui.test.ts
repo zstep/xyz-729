@@ -117,7 +117,7 @@ describe('DSH Desktop client slot occupants', () => {
       '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' }
     }))
 
-    expect(plugin.inject).toEqual(['locale', 'slots', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme'])
+    expect(plugin.inject).toEqual(['locale', 'slots', 'remote', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme'])
     expect(registrations.map(({ config }) => config.name)).toEqual([
       'conversation.input.dock',
       'settings.launcher.action',

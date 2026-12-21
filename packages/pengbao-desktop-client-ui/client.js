@@ -848,7 +848,7 @@ window.__ModuleLoader__.load({
       })
     }
 
-    const inject = ['locale', 'slots', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme']
+    const inject = ['locale', 'slots', 'remote', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme']
     function apply(ctx) {
       // Shared page surfaces: keep the built-in light palette and lift dark greys together.
       ctx.effect(() => ctx.theme.overrideTokens('pengbao-desktop-client-ui', {
