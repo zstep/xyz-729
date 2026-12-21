@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_MARKET_VERSION,
+  LEGACY_MARKET_VERSION,
   MARKET_PACKAGE,
+  MARKET_SPEC,
   prepareDefaultMarketIntent,
   provisionDefaultMarket,
   readDefaultMarketIntent,
@@ -26,18 +28,18 @@ async function fixture(intent = true) {
   if (intent) await prepareDefaultMarketIntent(home, { fresh: true })
   const pluginManager = {
     listBundles: vi.fn(async () => []),
-    installBundle: vi.fn(async () => ({ application: 'restart-required', bundle: MARKET_PACKAGE, version: DEFAULT_MARKET_VERSION }))
+    installBundle: vi.fn(async () => ({ application: 'restart-required', bundle: MARKET_PACKAGE, version: '1.88.8' }))
   }
   return { home, directory, pluginManager }
 }
 
 describe('default dsh-market provisioning', () => {
-  it('installs the exact verified market through Plugin Manager and completes the intent', async () => {
+  it('installs the latest market through Plugin Manager and completes the intent', async () => {
     const f = await fixture()
     const state = await provisionDefaultMarket(f)
-    expect(f.pluginManager.installBundle).toHaveBeenCalledExactlyOnceWith(`${MARKET_PACKAGE}@${DEFAULT_MARKET_VERSION}`, {
+    expect(MARKET_SPEC).toBe('dshmarket@latest')
+    expect(f.pluginManager.installBundle).toHaveBeenCalledExactlyOnceWith('dshmarket@latest', {
       expectedName: MARKET_PACKAGE,
-      expectedVersion: DEFAULT_MARKET_VERSION,
       enabled: true
     })
     expect(state).toEqual({
@@ -54,7 +56,7 @@ describe('default dsh-market provisioning', () => {
 
   it('adopts an installed market without reinstalling even when its version differs', async () => {
     const f = await fixture()
-    f.pluginManager.listBundles.mockResolvedValue([{ name: MARKET_PACKAGE, installed: true, version: '1.88.4' }])
+    f.pluginManager.listBundles.mockResolvedValue([{ name: MARKET_PACKAGE, installed: true, version: '1.88.8' }])
     const state = await provisionDefaultMarket(f)
     expect(state).toMatchObject({ status: 'adopted', reason: 'fresh-profile' })
     expect(f.pluginManager.installBundle).not.toHaveBeenCalled()
@@ -105,10 +107,10 @@ describe('default dsh-market provisioning', () => {
     const f = await fixture(false)
     const legacy = join(f.home, 'profiles', 'web')
     await mkdir(legacy, { recursive: true })
-    const pending = { version: 1, status: 'pending', versionSpec: DEFAULT_MARKET_VERSION, reason: 'fresh-profile' }
+    const pending = { version: 1, status: 'pending', versionSpec: LEGACY_MARKET_VERSION, reason: 'fresh-profile' }
     await writeFile(join(legacy, 'desktop-default-market.json'), JSON.stringify(pending))
     const state = await provisionDefaultMarket(f)
-    expect(state.status).toBe('completed')
+    expect(state).toMatchObject({ status: 'completed', versionSpec: DEFAULT_MARKET_VERSION })
     expect(f.pluginManager.installBundle).toHaveBeenCalledOnce()
   })
 

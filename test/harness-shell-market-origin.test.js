@@ -50,7 +50,7 @@ describe('recommended market host integration', () => {
     }))
     await writeFile(join(profile, 'cordis.patch.yml'), '[]\n')
     await writeFile(join(profile, 'desktop-default-market.json'), JSON.stringify({
-      version: 1, status: 'pending', versionSpec: '1.66.47', reason: 'fresh-profile'
+      version: 1, status: 'pending', versionSpec: 'latest', reason: 'fresh-profile'
     }))
     let pluginInject
     await apply({
@@ -63,7 +63,7 @@ describe('recommended market host integration', () => {
     })
     expect(pluginInject).toBeTypeOf('function')
     const installBundle = vi.fn(async () => ({
-      application: 'restart-required', bundle: 'dshmarket', version: '1.66.47'
+      application: 'restart-required', bundle: 'dshmarket', version: '1.88.8'
     }))
     pluginInject({
       pluginManager: {
@@ -75,9 +75,8 @@ describe('recommended market host integration', () => {
       effect(callback) { const dispose = callback(); if (typeof dispose === 'function') disposers.push(dispose) }
     })
     await vi.waitFor(() => {
-      expect(installBundle).toHaveBeenCalledExactlyOnceWith('dshmarket@1.66.47', {
+      expect(installBundle).toHaveBeenCalledExactlyOnceWith('dshmarket@latest', {
         expectedName: 'dshmarket',
-        expectedVersion: '1.66.47',
         enabled: true
       })
     })

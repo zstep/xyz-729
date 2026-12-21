@@ -12,8 +12,10 @@ export interface DefaultMarketIntent {
   application?: string
   lastFailure?: DefaultMarketFailure
 }
-export const DEFAULT_MARKET_VERSION: '1.66.47'
+export const DEFAULT_MARKET_VERSION: 'latest'
+export const LEGACY_MARKET_VERSION: '1.66.47'
 export const MARKET_PACKAGE: 'dshmarket'
+export const MARKET_SPEC: 'dshmarket@latest'
 export const DEFAULT_MARKET_PROFILE: 'desktop'
 export function readDefaultMarketIntent(directory: string): Promise<DefaultMarketIntent | undefined>
 export function prepareDefaultMarketIntent(home: string, options?: { fresh?: boolean; removed?: boolean; profile?: string }): Promise<DefaultMarketIntent>

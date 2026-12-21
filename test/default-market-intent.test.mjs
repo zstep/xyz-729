@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_MARKET_VERSION,
+  LEGACY_MARKET_VERSION,
   prepareDefaultMarketIntent,
   readDefaultMarketIntent,
 } from '../packages/pengbao-desktop-market-installer/default-market.mjs'
@@ -102,5 +103,18 @@ describe('default dsh-market intent', () => {
     const intent = await prepareDefaultMarketIntent(f.home, { fresh: false })
     expect(intent).toEqual({ version: 1, status: 'pending', versionSpec: DEFAULT_MARKET_VERSION, reason: 'default-migration' })
     expect(JSON.parse(await readFile(join(f.profile, 'desktop-default-market.json'), 'utf8'))).toEqual(intent)
+  })
+  it('accepts a legacy 1.66.47 intent and preserves its tombstone', async () => {
+    const f = await fixture()
+    const legacy = { version: 1, status: 'skipped', versionSpec: LEGACY_MARKET_VERSION, reason: 'user-removed' }
+    await writeFile(join(f.profile, 'desktop-default-market.json'), JSON.stringify(legacy))
+    expect(await readDefaultMarketIntent(f.profile)).toEqual(legacy)
+    expect(await prepareDefaultMarketIntent(f.home, { fresh: true })).toEqual(legacy)
+  })
+
+  it('writes new pending intents for the latest channel', async () => {
+    const f = await fixture({ dependencies: {}, dsh: { profile: { bundles: [] } } })
+    expect(DEFAULT_MARKET_VERSION).toBe('latest')
+    expect((await prepareDefaultMarketIntent(f.home, { fresh: true })).versionSpec).toBe('latest')
   })
 })

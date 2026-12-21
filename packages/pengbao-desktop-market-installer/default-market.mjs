@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { isMap, isSeq, parseDocument } from 'yaml'
 
-export const DEFAULT_MARKET_VERSION = '1.66.47'
+export const DEFAULT_MARKET_VERSION = 'latest'
+export const LEGACY_MARKET_VERSION = '1.66.47'
 export const MARKET_PACKAGE = 'dshmarket'
+export const MARKET_SPEC = `${MARKET_PACKAGE}@${DEFAULT_MARKET_VERSION}`
 export const DEFAULT_MARKET_PROFILE = 'desktop'
+const SUPPORTED_VERSION_SPECS = new Set([DEFAULT_MARKET_VERSION, LEGACY_MARKET_VERSION])
 const STATE_FILE = 'desktop-default-market.json'
 const MARKET_ID = 'plugin-market'
 const LEGACY_PROFILE = 'web'
@@ -32,7 +35,7 @@ export async function readDefaultMarketIntent(directory) {
   if (source === undefined) return undefined
   const state = JSON.parse(source)
   if (state?.version !== 1 || !['pending', 'completed', 'adopted', 'skipped'].includes(state.status) ||
-    state.versionSpec !== DEFAULT_MARKET_VERSION) throw new Error('Unsupported default market intent; preserving it for recovery')
+    !SUPPORTED_VERSION_SPECS.has(state.versionSpec)) throw new Error('Unsupported default market intent; preserving it for recovery')
   return state
 }
 
@@ -227,16 +230,15 @@ export async function provisionDefaultMarket({
       : undefined
     if (installed !== undefined) return await markDefaultMarketAdopted(directory)
     if (signal?.aborted) return state
-    const result = await pluginManager.installBundle(`${MARKET_PACKAGE}@${DEFAULT_MARKET_VERSION}`, {
+    const result = await pluginManager.installBundle(MARKET_SPEC, {
       expectedName: MARKET_PACKAGE,
-      expectedVersion: DEFAULT_MARKET_VERSION,
       enabled: true
     })
     if (signal?.aborted) return state
     const succeeded = result !== null && typeof result === 'object' &&
       (result.application === 'applied' || result.application === 'restart-required') &&
       (result.bundle === undefined || result.bundle === MARKET_PACKAGE) &&
-      (result.version === undefined || result.version === DEFAULT_MARKET_VERSION)
+      (result.version === undefined || (typeof result.version === 'string' && result.version !== ''))
     if (succeeded) return await markDefaultMarketInstalled(directory, result.application)
     const message = result?.error?.diagnostic || result?.error?.message || result?.error?.code ||
       `Plugin Manager returned ${String(result?.application ?? 'no result')} for ${MARKET_PACKAGE}`

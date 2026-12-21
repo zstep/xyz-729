@@ -18,7 +18,8 @@ import {
   pluginCommandArguments,
   resolvePnpmEntry,
   stagePnpmRunner,
-  updateProfileNpmrc
+  updateProfileNpmrc,
+  verifyInstalledMarket
 } from '../packages/pengbao-desktop-market-installer/index.js'
 
 describe('desktop plugin market installer', () => {
@@ -400,4 +401,23 @@ describe('desktop plugin market installer', () => {
     await service.dispose()
   })
 
+
+  it('accepts any readable installed semver while verifying the bundle patch', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-market-verify-latest-'))
+    const profile = join(home, 'profiles', 'desktop')
+    const pkg = join(profile, 'node_modules', 'dshmarket')
+    await mkdir(pkg, { recursive: true })
+    await writeFile(join(pkg, 'package.json'), JSON.stringify({
+      name: 'dshmarket', version: '1.88.8', dsh: { bundle: { patch: 'cordis.patch.yml' } }
+    }))
+    await writeFile(join(pkg, 'cordis.patch.yml'), '[]\n')
+    const previous = process.env.DSH_DESKTOP_PROFILE
+    process.env.DSH_DESKTOP_PROFILE = 'desktop'
+    try {
+      await expect(verifyInstalledMarket(home)).resolves.toBeUndefined()
+    } finally {
+      if (previous === undefined) delete process.env.DSH_DESKTOP_PROFILE
+      else process.env.DSH_DESKTOP_PROFILE = previous
+    }
+  })
 })

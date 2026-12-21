@@ -202,8 +202,9 @@ export async function restoreFailedMarketOperation(manifestPath, manifestSnapsho
 export async function verifyInstalledMarket(home) {
   const directory = profileDirectory(home)
   const installed = JSON.parse(await readFile(join(directory, 'node_modules', MARKET_PACKAGE, 'package.json'), 'utf8'))
-  if (installed?.name !== MARKET_PACKAGE || installed?.version !== RECOMMENDED_MARKET_VERSION) {
-    throw new Error(`Installed ${MARKET_PACKAGE} is ${installed?.name}@${installed?.version}, expected ${MARKET_PACKAGE}@${RECOMMENDED_MARKET_VERSION}.`)
+  if (installed?.name !== MARKET_PACKAGE || typeof installed?.version !== 'string' ||
+    !/^\d+\.\d+\.\d+(?:[-+].*)?$/u.test(installed.version)) {
+    throw new Error(`Installed ${MARKET_PACKAGE} is ${installed?.name}@${installed?.version}, expected a readable ${MARKET_PACKAGE} version.`)
   }
   const patch = installed?.dsh?.bundle?.patch
   if (typeof patch !== 'string' || !existsSync(join(directory, 'node_modules', MARKET_PACKAGE, patch))) {

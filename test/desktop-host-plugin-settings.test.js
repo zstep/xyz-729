@@ -27,12 +27,9 @@ describe('Desktop plugin market settings', () => {
       }
     })
     expect(registrations.some(entry => entry.id === 'desktop-host-plugins')).toBe(false)
-    expect(registrations).toEqual(marketComposed
-      ? [
-          expect.objectContaining({ name: 'plugins.tab', id: 'desktop-market-management' }),
-          expect.objectContaining({ name: 'settings.section', id: 'desktop-market-settings' })
-        ]
-      : [expect.objectContaining({ name: 'settings.section', id: 'market' })])
+    expect(registrations).toEqual([
+      expect.objectContaining({ name: 'settings.section', id: 'desktop-market-settings' })
+    ])
 
   })
 })
