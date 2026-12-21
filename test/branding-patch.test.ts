@@ -29,6 +29,26 @@ describe('DSH Desktop sidebar branding', () => {
     expect(client).toContain('"chat.deepDivingFor": "Pengbao AI is thinking for {duration} ···"')
   })
 
+  it('ships the Pengbao homepage slogan with localized translations', async () => {
+    const patch = await readFile(
+      path.join(projectRoot, 'patches/@deepseek-ai+dsh-client-ui-conversation+0.3.0-rc.2.patch'),
+      'utf8'
+    )
+    const added = patch.split(/\r?\n/).filter(line => line.startsWith('+') && line.includes('hero.headline":'))
+    expect(added).toHaveLength(1)
+    const headlines = [...added[0]!.matchAll(/hero\.headline":`([^`]*)`/g)].map(match => match[1])
+    expect(headlines).toEqual([
+      '乘风而起 事有所成',
+      'Ride the Wind, Make It Happen',
+      '風に乗り、事を成す',
+      'Cabalga el viento, hazlo realidad',
+      'Porté par le vent, réalisez vos envies',
+      'Reite den Wind, mach es wahr',
+      'Оседлай ветер — и всё получится',
+      'Cavalga o vento, faça acontecer'
+    ])
+  })
+
   it('uses upstream platform-aware collapsed titlebar spacing', async () => {
     const client = await readFile(
       path.join(projectRoot, 'node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js'),
