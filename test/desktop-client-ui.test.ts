@@ -206,6 +206,7 @@ expect(source).not.toContain('desktop-unread-session')
         type: '',
         placeholder: '',
         autocomplete: '',
+        style: {} as Record<string, string>,
         children: [] as any[],
         attributes: {} as Record<string, string>,
         listeners: new Map<string, Array<(event: any) => void>>(),
@@ -222,7 +223,8 @@ expect(source).not.toContain('desktop-unread-session')
         showModal() { this.open = true },
         close() { this.open = false },
         remove() { this.removed = true },
-        focus() { this.focused = true }
+        focus() { this.focused = true },
+        select() { this.selected = true }
       }
       created.push(el)
       return el
@@ -246,6 +248,10 @@ expect(source).not.toContain('desktop-unread-session')
     input.value = password
     input.fire('input')
     form.fire('submit', { preventDefault: () => {} })
+  }
+
+  function linkDialogs(document: any) {
+    return document.bodyChildren.filter((node: any) => String(node.className).includes('dsh-share-link-dialog') && !node.removed)
   }
 
   function fakeStorage(initial: Record<string, string> = {}) {
@@ -301,12 +307,16 @@ expect(source).not.toContain('desktop-unread-session')
     toolbarAction.type(toolbarAction.props).children[0].props.onClick()
     fillAndSubmit(document.bodyChildren.at(-1), 'secret')
     await vi.waitFor(() => expect(clipboard).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(linkDialogs(document)).toHaveLength(1))
+    expect(descendants(linkDialogs(document)[0]).find(node => node.tagName === 'INPUT')?.value)
+      .toBe('https://link.pengbao.ecombus.net/p/abcdef0123456789')
 
     const item = menu.resolve({ sessionId: 'session-one', path: '/workspace/page.html' })[0]
     const running = item.run()
     fillAndSubmit(document.bodyChildren.at(-1), 'secret')
     await running
     await vi.waitFor(() => expect(clipboard).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(linkDialogs(document)).toHaveLength(2))
 
     expect(published).toHaveLength(2)
     expect(published[0]).toEqual(published[1])
@@ -325,6 +335,7 @@ expect(source).not.toContain('desktop-unread-session')
     const source = await readFile(path.join(projectRoot, 'packages/pengbao-desktop-client-ui/client.js'), 'utf8')
     let factory: any, toolbar: any
     const setPublishedPassword = vi.fn(async (_token: string, password: string | null) => ({ has_password: password !== null }))
+    const clipboard = vi.fn(async () => {})
     const document = fakeDocument()
     const localStorage = fakeStorage({
       'pb:desktop-published-html:/workspace/page.html': JSON.stringify({
@@ -335,7 +346,7 @@ expect(source).not.toContain('desktop-unread-session')
     vm.runInNewContext(source, {
       document,
       localStorage,
-      navigator: { clipboard: { writeText: vi.fn() } },
+      navigator: { clipboard: { writeText: clipboard } },
       window: {
         __ModuleLoader__: { load: (definition: any) => { factory = definition.factory } },
         dshDesktop: {
@@ -366,9 +377,63 @@ expect(source).not.toContain('desktop-unread-session')
       url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789',
       has_password: false
     }))
+    await vi.waitFor(() => expect(linkDialogs(document)).toHaveLength(1))
+    expect(clipboard).toHaveBeenCalledWith('https://link.pengbao.ecombus.net/p/abcdef0123456789')
+    expect(descendants(linkDialogs(document)[0]).find(node => node.tagName === 'H2')?.textContent).toBe('Link password removed')
 
     rendered.children[1].props.onClick()
     fillAndSubmit(document.bodyChildren.at(-1), 'new-secret')
     await vi.waitFor(() => expect(setPublishedPassword).toHaveBeenCalledWith('abcdef0123456789', 'new-secret'))
+    await vi.waitFor(() => expect(linkDialogs(document)).toHaveLength(2))
+    expect(clipboard).toHaveBeenCalledTimes(2)
+    expect(descendants(linkDialogs(document)[1]).find(node => node.tagName === 'H2')?.textContent).toBe('Link password set')
+  })
+
+  it('shows the published address and uses the selection fallback when clipboard access is denied', async () => {
+    const source = await readFile(path.join(projectRoot, 'packages/pengbao-desktop-client-ui/client.js'), 'utf8')
+    let factory: any, toolbar: any
+    const clipboard = vi.fn(async () => { throw new Error('clipboard denied') })
+    const execCommand = vi.fn(() => true)
+    const document = Object.assign(fakeDocument('en'), { execCommand })
+    const localStorage = fakeStorage()
+    vm.runInNewContext(source, {
+      document,
+      localStorage,
+      navigator: { clipboard: { writeText: clipboard } },
+      window: {
+        __ModuleLoader__: { load: (definition: any) => { factory = definition.factory } },
+        dshDesktop: {
+          publishHtmlWorkspace: async (_file: string, _read: unknown, password?: string) => ({
+            url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789', expires_at: null, has_password: !!password
+          }),
+          setPublishedPassword: vi.fn(async () => ({ has_password: true }))
+        }
+      }
+    })
+    const React = { Fragment: Symbol(), useState: (v: unknown) => [v, vi.fn()], createElement: (type: any, props: any, ...children: any[]) => ({ type, props, children }) }
+    const plugin = factory((id: string) => id === 'react' ? React : {})
+    const remote = { workspaceFiles: { readBytes: vi.fn() } }
+    const ctx = {
+      remote, locale: { register: () => {}, bind: () => (key: string) => key }, effect: () => {},
+      slots: { inject: (_: string, register: () => unknown) => register(), register: (config: any, component: any) => {
+        if (config.id === 'desktop-publish-html-preview') toolbar = { config, component }
+      } },
+      inject: (_: string[], use: (child: any) => void) => use({ remote, effect: (fn: () => void) => fn(), contextMenus: { register: () => {}, notify: () => {} } })
+    }
+    plugin.apply(ctx)
+    const toolbarAction = toolbar.component({ absolutePath: '/workspace/page.html', ...toolbar.config.inject('session-one') })
+    toolbarAction.type(toolbarAction.props).children[0].props.onClick()
+    fillAndSubmit(document.bodyChildren.at(-1), 'secret')
+    await vi.waitFor(() => expect(clipboard).toHaveBeenCalledWith('https://link.pengbao.ecombus.net/p/abcdef0123456789'))
+    await vi.waitFor(() => expect(linkDialogs(document)).toHaveLength(1))
+    expect(execCommand).toHaveBeenCalledWith('copy')
+    const dialog = linkDialogs(document)[0]
+    expect(descendants(dialog).find(node => node.tagName === 'INPUT')?.value)
+      .toBe('https://link.pengbao.ecombus.net/p/abcdef0123456789')
+    expect(descendants(dialog).find(node => node.attributes.role === 'status')?.textContent).toBe('Link copied')
+    expect(localStorage.store.get('pb:desktop-published-html:/workspace/page.html')).toBe(JSON.stringify({
+      url: 'https://link.pengbao.ecombus.net/p/abcdef0123456789',
+      has_password: true
+    }))
   })
 })

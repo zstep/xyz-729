@@ -297,14 +297,54 @@ window.__ModuleLoader__.load({
         publishTitle: '发布为网页', passwordTitle: '链接密码', optionalPassword: '密码（可选）',
         newPassword: '输入新密码', publish: '发布', setPassword: '设置密码', removePassword: '移除密码',
         cancel: '取消', hint: '访问者必须输入此密码才能查看分享链接。', linkPassword: '链接密码',
-        share: '分享', done: '已复制链接', openLink: '打开已发布页面'
+        share: '分享', done: '已复制链接', openLink: '打开已发布页面',
+        publishedTitle: '已发布为网页', passwordSetTitle: '链接密码已设置', passwordRemovedTitle: '链接密码已移除',
+        shareLinkLabel: '分享链接', copyLink: '复制链接', close: '关闭',
+        copyFailed: '未能自动复制，请选中链接后手动复制。',
+        publishedNote: '任何拿到链接的人都可以打开此页面。',
+        publishedPasswordNote: '访问者需要输入你设置的密码才能查看此页面。',
+        passwordSetNote: '访问者需要使用新密码才能查看此页面；分享链接保持不变。',
+        passwordRemovedNote: '访问者现在可以直接打开此页面；分享链接保持不变。'
       },
       en: {
         publishTitle: 'Publish as web page', passwordTitle: 'Link password', optionalPassword: 'Optional password',
         newPassword: 'Enter a new password', publish: 'Publish', setPassword: 'Set password',
         removePassword: 'Remove password', cancel: 'Cancel',
         hint: 'Visitors must enter this password to view the shared link.', linkPassword: 'Link password',
-        share: 'Share', done: 'Link copied', openLink: 'Open published page'
+        share: 'Share', done: 'Link copied', openLink: 'Open published page',
+        publishedTitle: 'Published as web page', passwordSetTitle: 'Link password set', passwordRemovedTitle: 'Link password removed',
+        shareLinkLabel: 'Share link', copyLink: 'Copy link', close: 'Close',
+        copyFailed: 'Could not copy automatically. Select the link and copy it manually.',
+        publishedNote: 'Anyone with this link can open the page.',
+        publishedPasswordNote: 'Visitors must enter the password you set to open this page.',
+        passwordSetNote: 'Visitors must use the new password to open this page; the share link is unchanged.',
+        passwordRemovedNote: 'Visitors can open this page directly now; the share link is unchanged.'
+      }
+    }
+
+    async function copyShareText(text) {
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+          await navigator.clipboard.writeText(text)
+          return true
+        }
+      } catch {
+        // Electron can reject clipboard writes when focus is in a preview frame;
+        // fall through to the selection fallback below.
+      }
+      let area
+      try {
+        area = document.createElement('textarea')
+        area.value = text
+        area.setAttribute('readonly', '')
+        Object.assign(area.style, { position: 'fixed', top: '-1000px', opacity: '0' })
+        document.body.append(area)
+        area.select?.()
+        return typeof document.execCommand === 'function' && !!document.execCommand('copy')
+      } catch {
+        return false
+      } finally {
+        try { area?.remove?.() } catch {}
       }
     }
 
@@ -432,6 +472,87 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function openShareLinkDialog({ zh, url, title, note, copied }) {
+      const text = SHARE_DIALOG_TEXT[zh ? 'zh' : 'en']
+      return new Promise(resolve => {
+        const dialog = document.createElement('dialog')
+        dialog.className = 'dsh-template-dialog dsh-share-dialog dsh-share-link-dialog'
+        dialog.setAttribute('aria-modal', 'true')
+
+        const header = document.createElement('header')
+        const heading = document.createElement('h2')
+        heading.textContent = title || text.shareLinkLabel
+        const closeButton = document.createElement('button')
+        closeButton.type = 'button'
+        closeButton.className = 'dsh-template-close'
+        closeButton.setAttribute('aria-label', text.close)
+        closeButton.textContent = '×'
+        header.append(heading, closeButton)
+
+        const form = document.createElement('form')
+        const label = document.createElement('label')
+        label.textContent = text.shareLinkLabel
+        const input = document.createElement('input')
+        input.type = 'text'
+        input.readOnly = true
+        input.spellcheck = false
+        input.value = url
+        input.addEventListener('focus', () => input.select?.())
+        label.append(input)
+        form.append(label)
+
+        const noteNode = document.createElement('p')
+        noteNode.className = 'dsh-template-delete-copy'
+        noteNode.textContent = note || ''
+        const status = document.createElement('p')
+        status.className = 'dsh-template-delete-copy dsh-share-copy-status'
+        status.setAttribute('role', 'status')
+        status.setAttribute('aria-live', 'polite')
+        status.textContent = copied ? text.done : text.copyFailed
+
+        const footer = document.createElement('footer')
+        const closeAction = document.createElement('button')
+        closeAction.type = 'button'
+        closeAction.textContent = text.close
+        const openButton = document.createElement('button')
+        openButton.type = 'button'
+        openButton.textContent = text.openLink
+        const copyButton = document.createElement('button')
+        copyButton.type = 'button'
+        copyButton.textContent = copied ? text.done : text.copyLink
+        footer.append(closeAction, openButton, copyButton)
+        form.append(noteNode, status, footer)
+        dialog.append(header, form)
+
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          try { dialog.close() } catch {}
+          try { dialog.remove() } catch {}
+          resolve()
+        }
+        closeButton.addEventListener('click', finish)
+        closeAction.addEventListener('click', finish)
+        form.addEventListener('submit', event => { event.preventDefault(); finish() })
+        dialog.addEventListener('cancel', event => { event.preventDefault(); finish() })
+        copyButton.addEventListener('click', () => {
+          void copyShareText(url).then(ok => {
+            copyButton.textContent = ok ? text.done : text.copyLink
+            status.textContent = ok ? text.done : text.copyFailed
+          })
+        })
+        openButton.addEventListener('click', () => {
+          window.open(url, '_blank', 'noopener,noreferrer')
+        })
+
+        document.body.append(dialog)
+        dialog.showModal()
+        input.focus?.()
+        input.select?.()
+      })
+    }
+
     function publishWorkspaceHtml(remote, sessionId, path, password) {
       return window.dshDesktop.publishHtmlWorkspace(path, async (target, baseFile) => {
         const result = await remote.workspaceFiles.readBytes(sessionId, target, baseFile ? { baseFile, confineToBase: true } : {})
@@ -456,11 +577,19 @@ window.__ModuleLoader__.load({
         setError('')
         try {
           const result = await publish(absolutePath, password)
-          const next = { url: result.url, has_password: !!result.has_password }
+          const next = {
+            url: result.url,
+            has_password: typeof result?.has_password === 'boolean' ? result.has_password : typeof password === 'string' && password.length > 0
+          }
           setUrl(next.url)
           setHasPassword(next.has_password)
           writePublishedShare(absolutePath, next)
-          await navigator.clipboard?.writeText(next.url)
+          const copied = await copyShareText(next.url)
+          void openShareLinkDialog({
+            zh, url: next.url, title: text.publishedTitle,
+            note: next.has_password ? text.publishedPasswordNote : text.publishedNote,
+            copied
+          })
         } catch (reason) {
           setError(reason instanceof Error ? reason.message : String(reason))
         } finally {
@@ -478,6 +607,12 @@ window.__ModuleLoader__.load({
           const nextHasPassword = typeof result?.has_password === 'boolean' ? result.has_password : password !== null
           setHasPassword(nextHasPassword)
           writePublishedShare(absolutePath, { url, has_password: nextHasPassword })
+          const copied = await copyShareText(url)
+          void openShareLinkDialog({
+            zh, url, title: password === null ? text.passwordRemovedTitle : text.passwordSetTitle,
+            note: password === null ? text.passwordRemovedNote : text.passwordSetNote,
+            copied
+          })
         } catch (reason) {
           setError(reason instanceof Error ? reason.message : String(reason))
         } finally {
@@ -488,7 +623,11 @@ window.__ModuleLoader__.load({
       const onShareClick = () => {
         if (busy) return
         if (url) {
-          window.open(url, '_blank', 'noopener,noreferrer')
+          void copyShareText(url).then(copied => openShareLinkDialog({
+            zh, url, title: text.shareLinkLabel,
+            note: hasPassword ? text.publishedPasswordNote : text.publishedNote,
+            copied
+          }))
           return
         }
         void openShareDialog({ zh, mode: 'publish', hasPassword: false }).then(choice => {
@@ -509,8 +648,8 @@ window.__ModuleLoader__.load({
         React.createElement('button', {
           type: 'button',
           className: 'dshDesktopShareHtml',
-          title: url ? text.done : text.share,
-          'aria-label': url ? text.openLink : text.share,
+          title: url ? text.shareLinkLabel : text.share,
+          'aria-label': url ? text.shareLinkLabel : text.share,
           disabled: busy,
           onClick: onShareClick
         }, url ? React.createElement(IconCheckOutlineRegular, {}) : React.createElement(IconShareOutlineRegular, {})),
@@ -552,9 +691,17 @@ window.__ModuleLoader__.load({
                 const choice = await openShareDialog({ zh: zh(), mode: 'publish', hasPassword: false })
                 if (!choice) return
                 const published = await publishWorkspaceHtml(child.remote, sessionId, path, choice.password)
-                writePublishedShare(path, { url: published.url, has_password: !!published.has_password })
-                await navigator.clipboard?.writeText(published.url)
-                child.contextMenus.notify(zh() ? '公开链接已复制' : 'Public link copied', true)
+                const hasPassword = typeof published?.has_password === 'boolean' ? published.has_password : typeof choice.password === 'string' && choice.password.length > 0
+                writePublishedShare(path, { url: published.url, has_password: hasPassword })
+                const copied = await copyShareText(published.url)
+                child.contextMenus.notify(copied
+                  ? (zh() ? '公开链接已复制' : 'Public link copied')
+                  : (zh() ? '页面已发布，请手动复制链接' : 'Published. Copy the link to share.'), true)
+                void openShareLinkDialog({
+                  zh: zh(), url: published.url, title: SHARE_DIALOG_TEXT[zh() ? 'zh' : 'en'].publishedTitle,
+                  note: hasPassword ? SHARE_DIALOG_TEXT[zh() ? 'zh' : 'en'].publishedPasswordNote : SHARE_DIALOG_TEXT[zh() ? 'zh' : 'en'].publishedNote,
+                  copied
+                })
               }
             }]
           }
@@ -752,6 +899,9 @@ window.__ModuleLoader__.load({
           .dshDesktopShareError { position:absolute; right:0; top:100%; max-width:280px; padding:6px 10px; border-radius:8px; background:var(--dsw-alias-toast-bg); color:var(--dsw-alias-toast-label); font-size:12px; z-index:5; }
           .dshDesktopShareLock { margin-left:4px; }
           .dsh-share-dialog { width:min(420px,calc(100vw - 40px)); }
+          .dsh-share-link-dialog { width:min(520px,calc(100vw - 40px)); }
+          .dsh-share-link-dialog footer { flex-wrap:wrap; }
+          .dsh-share-link-dialog input { cursor:text; }
 [data-dsh-preset-search] input[type=search]:focus-visible {
             outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:2px;
             background:var(--dsw-alias-bg-base);
