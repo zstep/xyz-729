@@ -35,7 +35,7 @@ type Note = (line: string) => void
  */
 // Desktop's first manifest contains only the two in-box core bundles. Optional
 // market provisioning must not participate in the first-launch boot graph.
-const DESKTOP_PROFILE_BUNDLES = [
+export const DESKTOP_PROFILE_BUNDLES = [
   '@deepseek-ai/dsh-base',
   '@deepseek-ai/dsh-web-app'
 ] as const

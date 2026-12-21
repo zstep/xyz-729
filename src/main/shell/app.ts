@@ -1570,14 +1570,16 @@ async function main(): Promise<void> {
     }
     additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath, teamPluginMarketPatchPath]
       .filter((path): path is string => path !== undefined)
-    try {
-      const discovered = await ensurePluginMarketDefaults(
-        accountHome(),
-        join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
-      )
-      if (discovered) console.info('[desktop] initialized bundled plugin discovery')
-    } catch (error) {
-      console.info(`[desktop] plugin discovery initialization deferred: ${error instanceof Error ? error.message : String(error)}`)
+    if (!safeMode) {
+      try {
+        const discovered = await ensurePluginMarketDefaults(
+          accountHome(),
+          join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+        )
+        if (discovered) console.info('[desktop] initialized bundled plugin discovery')
+      } catch (error) {
+        console.info(`[desktop] plugin discovery initialization deferred: ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
   }
   mark('Host starting')

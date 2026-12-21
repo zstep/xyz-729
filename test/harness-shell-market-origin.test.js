@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +15,7 @@ describe('recommended market host integration', () => {
     if (home) await rm(home, { recursive: true, force: true })
   })
 
-  it('provides plugin services and loopback-only market routes', async () => {
+  it('provides plugin services and uses only the authenticated Plugin Manager transport', async () => {
     home = await mkdtemp(join(tmpdir(), 'recommended-market-'))
     vi.stubEnv('DSH_HOME', home)
     vi.stubEnv('DSH_DESKTOP_PROFILE', 'desktop')
@@ -32,12 +32,59 @@ describe('recommended market host integration', () => {
     expect(services.get('desktopProfiles').current.name).toBe('desktop')
     expect(services.get('profileBundlePackageBackend').install).toBeTypeOf('function')
     expect(services.get('profileBundlePackageBackend').remove).toBeTypeOf('function')
-    // The Desktop keeps its own status/install/uninstall routes behind the
-    // webServer injection; each rejects non-loopback/forwarded requests.
-    expect(inject.mock.calls.map(([deps]) => deps)).toEqual([
-      ['pluginMarket', 'pluginManager'],
-      ['webServer']
-    ])
+    // Default market provisioning depends only on the ordinary Plugin Manager
+    // Remote contract and never awaits the optional experimental pluginMarket.
+    expect(inject.mock.calls.map(([deps]) => deps)).toEqual([['pluginManager']])
+    expect(register).not.toHaveBeenCalled()
+  })
+
+  it('provisions a pending default market through Plugin Manager without waiting for pluginMarket', async () => {
+    home = await mkdtemp(join(tmpdir(), 'recommended-market-'))
+    vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_DESKTOP_PROFILE', 'desktop')
+    const profile = join(home, 'profiles', 'desktop')
+    await mkdir(profile, { recursive: true })
+    await writeFile(join(profile, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop', private: true, dependencies: {},
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } }
+    }))
+    await writeFile(join(profile, 'cordis.patch.yml'), '[]\n')
+    await writeFile(join(profile, 'desktop-default-market.json'), JSON.stringify({
+      version: 1, status: 'pending', versionSpec: '1.66.47', reason: 'fresh-profile'
+    }))
+    let pluginInject
+    await apply({
+      provide() {},
+      get() { return undefined },
+      effect(callback) { const dispose = callback(); if (typeof dispose === 'function') disposers.push(dispose) },
+      inject(deps, callback) {
+        if (deps.length === 1 && deps[0] === 'pluginManager') pluginInject = callback
+      }
+    })
+    expect(pluginInject).toBeTypeOf('function')
+    const installBundle = vi.fn(async () => ({
+      application: 'restart-required', bundle: 'dshmarket', version: '1.66.47'
+    }))
+    pluginInject({
+      pluginManager: {
+        profile: { dir: profile },
+        listBundles: vi.fn(async () => []),
+        installBundle
+      },
+      get() { return undefined },
+      effect(callback) { const dispose = callback(); if (typeof dispose === 'function') disposers.push(dispose) }
+    })
+    await vi.waitFor(() => {
+      expect(installBundle).toHaveBeenCalledExactlyOnceWith('dshmarket@1.66.47', {
+        expectedName: 'dshmarket',
+        expectedVersion: '1.66.47',
+        enabled: true
+      })
+    })
+    await vi.waitFor(async () => {
+      expect(JSON.parse(await readFile(join(profile, 'desktop-default-market.json'), 'utf8')))
+        .toMatchObject({ status: 'completed', application: 'restart-required' })
+    })
   })
 
   it('does not register duplicate package services when the always-mounted provider already owns them', async () => {
