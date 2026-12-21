@@ -296,6 +296,7 @@ function showAccountWindow(): void {
 async function activateAccount(signedIn: PengbaoSession): Promise<void> {
   if (accountCleanupBlocked || activeAccount !== undefined) throw new Error('Account switch requires a clean restart')
   if (accountClient === undefined) throw new Error('Account client is unavailable')
+  const initialActivation = accountGateResolve !== undefined
   activeAccount = pengbaoAccountPaths(app.getPath('userData'), signedIn.user.id)
   const endpointStore = createManualEndpointStore(
     join(dirname(activeAccount.home), 'gateway-endpoint.json'),
@@ -321,8 +322,17 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
   accountModels = await accountClient.models()
   assertServableModels(accountModels)
   await removePengbaoProviderOverlay(accountHome())
-  accountGateResolve?.()
-  accountGateResolve = undefined
+  if (initialActivation) {
+    accountGateResolve?.()
+    accountGateResolve = undefined
+    return
+  }
+  // Signing in again after a runtime sign-out cannot restart the closed
+  // DesktopBackendController in this process; relaunch so the new account gets
+  // a fresh Host instead of leaving the workspace disconnected.
+  skipQuitConfirmation = true
+  app.relaunch()
+  app.quit()
 }
 
 function revokeWorkbenchMarketLease(): void {

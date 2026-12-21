@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PengbaoAccountController } from '../src/main/enterprise/account-controller'
-import { PengbaoClient } from '../src/main/enterprise/client'
+import { PengbaoClient, type PengbaoSession } from '../src/main/enterprise/client'
 import type { SessionStore } from '../src/main/enterprise/session-store'
 
 afterEach(() => { vi.useRealTimers() })
@@ -13,7 +13,7 @@ function setup() {
   const store: SessionStore = {
     load: vi.fn(async () => undefined), save: vi.fn(async () => {}), clear: vi.fn(async () => {})
   }
-  const activate = vi.fn(async () => {})
+  const activate = vi.fn(async (_session: PengbaoSession) => {})
   const deactivate = vi.fn(async () => {})
   const updateSession = vi.fn(async () => {})
   const controller = new PengbaoAccountController({ client, store, activate, deactivate, updateSession })
@@ -267,6 +267,51 @@ describe('Pengbao account lifecycle', () => {
     expect(calls[1]).toEqual({ path: '/api/v1/auths/', auth: 'Bearer fresh-access' })
     expect(activate).toHaveBeenCalledWith(expect.objectContaining({ token: 'fresh-access', refreshToken: 'refresh-2' }))
     expect(store.save).toHaveBeenCalledWith('https://pengbao.ecombus.net', expect.objectContaining({ token: 'fresh-access', refreshToken: 'refresh-2' }))
+  })
+
+  it('upgrades a still-valid legacy short session to a renewable session on restore', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const { controller, store, fetcher, activate } = setup()
+    vi.mocked(store.load).mockResolvedValue({ token: 'legacy-access', expiresAt: now + 300 })
+    const calls: { path: string; method: string; auth: string | null }[] = []
+    fetcher.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname
+      calls.push({ path, method: init?.method ?? 'GET', auth: new Headers(init?.headers).get('authorization') })
+      if (path === '/api/v1/auths/') return Response.json({ id: 'account-a', email: 'person@example.test', role: 'user', name: 'Person', expires_at: now + 300 })
+      if (path === '/api/v1/auths/sessions') {
+        expect(JSON.parse(String(init?.body))).toEqual({ name: 'Pengbao AI Desktop' })
+        return Response.json({ token: 'renewed-access', token_type: 'Bearer', expires_at: now + 900,
+          refresh_token: 'refresh-1', refresh_expires_at: now + 86_400 })
+      }
+      throw new Error(`unexpected ${path}`)
+    })
+    expect(await controller.restore()).toMatchObject({ phase: 'signed-in' })
+    expect(calls).toEqual([
+      { path: '/api/v1/auths/', method: 'GET', auth: 'Bearer legacy-access' },
+      { path: '/api/v1/auths/sessions', method: 'POST', auth: 'Bearer legacy-access' }
+    ])
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({
+      token: 'renewed-access', refreshToken: 'refresh-1', refreshExpiresAt: now + 86_400
+    }))
+    expect(store.save).toHaveBeenCalledWith('https://pengbao.ecombus.net', expect.objectContaining({
+      token: 'renewed-access', expiresAt: now + 900, refreshToken: 'refresh-1', refreshExpiresAt: now + 86_400
+    }))
+  })
+
+  it('keeps the validated legacy short token when the renewable upgrade is unavailable', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const { controller, store, fetcher, activate } = setup()
+    vi.mocked(store.load).mockResolvedValue({ token: 'legacy-access', expiresAt: now + 300 })
+    fetcher.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname
+      if (path === '/api/v1/auths/') return Response.json({ id: 'account-a', role: 'user', name: 'Person', expires_at: now + 300 })
+      if (path === '/api/v1/auths/sessions') return Response.json({ detail: 'not found' }, { status: 404 })
+      throw new Error(`unexpected ${path}`)
+    })
+    expect(await controller.restore()).toMatchObject({ phase: 'signed-in' })
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ token: 'legacy-access' }))
+    expect(activate.mock.calls[0]?.[0]?.refreshToken).toBeUndefined()
+    expect(store.save).not.toHaveBeenCalled()
   })
 
   it('signs out when the server rejects a refresh token', async () => {

@@ -30,7 +30,8 @@ function fixture({ stored, port = 1234 }: { stored?: { port: number; token: stri
     accountModels: [],
     accountGateResolve: resolvedGate,
     accountClient: { models },
-    app: { getPath: () => 'isolated-test-profile' },
+    app: { getPath: () => 'isolated-test-profile', relaunch: vi.fn(), quit: vi.fn() },
+    skipQuitConfirmation: false,
     pengbaoAccountPaths: () => ({ home: 'isolated-test-home/account', partition: 'test' }),
     startPengbaoGateway: startGateway,
     assertServableModels: assertModels,
@@ -56,7 +57,7 @@ function fixture({ stored, port = 1234 }: { stored?: { port: number; token: stri
     activate,
     deactivate: async () => {}
   })
-  return { controller, context, gateway, resolvedGate, models, removeOverlay, assertModels, startGateway, endpointStore, manualToken }
+  return { controller, context, gateway, resolvedGate, models, removeOverlay, assertModels, startGateway, endpointStore, manualToken, app: context.app }
 }
 
 describe('Pengbao account activation', () => {
@@ -78,6 +79,18 @@ describe('Pengbao account activation', () => {
     expect(call).toMatchObject({ manualToken: f.manualToken })
     expect(call?.listenPort).toBeUndefined()
     expect(f.endpointStore.save).toHaveBeenCalledWith({ port: 1234, token: f.manualToken })
+  })
+
+  it('relaunches after signing in again so a runtime sign-out gets a fresh Host', async () => {
+    const f = fixture()
+    ;(f.context as { accountGateResolve?: () => void }).accountGateResolve = undefined
+    const state = await f.controller.restore()
+    expect(state.phase).toBe('signed-in')
+    expect(f.resolvedGate).not.toHaveBeenCalled()
+    expect(f.startGateway).toHaveBeenCalledOnce()
+    expect(f.context.skipQuitConfirmation).toBe(true)
+    expect(f.app.relaunch).toHaveBeenCalledOnce()
+    expect(f.app.quit).toHaveBeenCalledOnce()
   })
 
   it('reuses a stored manual gateway endpoint across restarts', async () => {

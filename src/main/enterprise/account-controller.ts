@@ -87,14 +87,41 @@ export class PengbaoAccountController {
             throw error
           }
         }
-        const merged: PengbaoSession = {
+        let merged: PengbaoSession = {
           ...session,
+          token: credential.token,
           ...(credential.expiresAt === undefined ? {} : { expiresAt: credential.expiresAt }),
           ...(credential.refreshToken === undefined ? {} : { refreshToken: credential.refreshToken }),
           ...(credential.refreshExpiresAt === undefined ? {} : { refreshExpiresAt: credential.refreshExpiresAt })
         }
+        let renewed = refreshed
+        if (credential.refreshToken === undefined) {
+          // Upgrade a still-valid legacy short session (for example one saved
+          // by a build before renewable sessions existed) before its expiry
+          // would log the user out. Never replace the validated bearer token
+          // unless the server actually issued a refresh token.
+          const previousToken = credential.token
+          try {
+            const renewable = await this.options.client.createSession('Pengbao AI Desktop')
+            if (renewable.refreshToken !== undefined) {
+              credential = { ...credential, ...renewable }
+              merged = {
+                ...merged,
+                token: credential.token,
+                ...(credential.expiresAt === undefined ? {} : { expiresAt: credential.expiresAt }),
+                refreshToken: credential.refreshToken,
+                ...(credential.refreshExpiresAt === undefined ? {} : { refreshExpiresAt: credential.refreshExpiresAt })
+              }
+              renewed = true
+            } else {
+              this.options.client.setToken(previousToken)
+            }
+          } catch {
+            this.options.client.setToken(previousToken)
+          }
+        }
         let persistent = true
-        if (refreshed) {
+        if (renewed) {
           try { await this.options.store.save(this.options.client.serverUrl, storedSession(merged)) }
           catch { persistent = false }
         }
