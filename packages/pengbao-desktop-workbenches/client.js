@@ -312,6 +312,7 @@ Start by asking for the first piece of information still missing.`,
         Object.defineProperty(this, Service.tracker, { value: { property: 'ctx' } })
         this.request = request
         this.state = EMPTY()
+        this.evidenceLoaded = false
         this.revision = 0
         this.ready = false
         this.error = ''
@@ -779,7 +780,7 @@ Start by asking for the first piece of information still missing.`,
             const evidence = this.packageEvidence?.[provider.sourcePackage]
             const metadata = { ...provider }
             for (const [key, value] of Object.entries(evidence?.metadata || {})) if (value !== undefined) metadata[key] = value
-            remote.push({ ...provider, catalogId: provider.id, installedMetadata: metadata, listed: false, local: provider.id.startsWith('local:') || evidence?.origin === 'local', installed: !this.marketInstallUnconfirmed(provider) })
+            remote.push({ ...provider, catalogId: provider.id, installedMetadata: metadata, listed: false, local: (typeof provider.id === 'string' && provider.id.startsWith('local:')) || evidence?.origin === 'local', installed: !this.marketInstallUnconfirmed(provider) })
           }
         }
         const visible = new Set(remote.map((entry) => entry.catalogId || entry.id))
@@ -815,6 +816,11 @@ Start by asking for the first piece of information still missing.`,
         return `local:${source}`
       }
       registrationFailure(source, stage, error) {
+        // A provider can activate before the first local state/catalog/install
+        // snapshot arrives. Its remembered market identity is resolved again by
+        // rebuildProviders() after that snapshot loads, so do not surface a
+        // transient identity failure during boot.
+        if (stage === 'identity' && this.evidenceLoaded === false) return
         const failure = { sourcePackage: source, stage, message: error instanceof Error ? error.message : String(error) }
         const key = `${source}:${stage}`
         if (JSON.stringify(this.registrationFailures.get(key)) !== JSON.stringify(failure)) console.warn('[desktop-plugin] ' + JSON.stringify(failure))
@@ -959,7 +965,15 @@ Start by asking for the first piece of information still missing.`,
         }, migrations))
       }
       publish() {
-        const catalog = this.marketCatalog()
+        let catalog
+        try {
+          catalog = this.marketCatalog()
+        } catch (error) {
+          // Keep the last usable catalog and still publish ready/error state
+          // instead of leaving the UI on a stale loading snapshot.
+          catalog = Array.isArray(this.snapshot?.catalog) ? this.snapshot.catalog : []
+          if (typeof console !== 'undefined' && typeof console.error === 'function') console.error('[workbenches] catalog projection failed:', error)
+        }
         if (this.error instanceof UnavailableWorkbenchError) {
           const id = this.error.workbenchId
           const entry = catalog.find(item => item.id === id || item.catalogId === id)
@@ -975,11 +989,20 @@ Start by asking for the first piece of information still missing.`,
 
           catalogLoaded: this.catalogLoaded, catalogError: this.catalogError, catalogStale: this.catalogStale, catalogRefreshing: this.catalogRefreshing, checkingUpdates: this.checkingUpdates, pending: this.pending, marketOpen: this.marketOpen,
           registrationFailures: [...this.registrationFailures.values()], catalog, categories: this.marketCategories, installs: this.installs, installing: this.installing || this.firstMarketInstall, native: this.native, togglingPlugin: this.togglingPlugin, removingPlugin: this.removingPlugin, removedWorkbenchIds: [...this.removedWorkbenchIds], restartNeeded: this.restartNeeded, restartReasons: this.restartReasons(), installationDrift: this.installationDrift, reloadNeeded: this.reloadNeeded, switcherHint: this.switcherHint === true }
-        for (const listener of this.listeners) listener()
+        for (const listener of [...this.listeners]) {
+          try { listener() } catch (error) {
+            if (typeof console !== 'undefined' && typeof console.error === 'function') console.error('[workbenches] subscriber failed:', error)
+          }
+        }
       }
       report(error) {
         if (this.disposed) return
-        this.error = error instanceof UnavailableWorkbenchError ? error : error instanceof Error ? error.message : String(error)
+        const message = error instanceof UnavailableWorkbenchError
+          ? error
+          : error && typeof error === 'object' && 'message' in error
+            ? (typeof error.message === 'string' && error.message ? error.message : '工作台操作失败，请重试。')
+            : (String(error ?? '') || '工作台操作失败，请重试。')
+        this.error = message
         this.errorDiagnostic = downloadDiagnostic({ code: 'download_failed', params: { diagnostic: error?.diagnostic } })
         this.errorDismissed = false
         this.publish()
@@ -988,7 +1011,7 @@ Start by asking for the first piece of information still missing.`,
         this.errorDismissed = true
         this.publish()
       }
-      run(promise) { void promise.catch((error) => this.report(error)) }
+      run(promise) { void Promise.resolve(promise).catch((error) => this.report(error)) }
       async read() {
         const response = await this.request(API, { credentials: 'same-origin', cache: 'no-store' })
         const data = await readWorkbenchJson(response)
@@ -1264,16 +1287,32 @@ Start by asking for the first piece of information still missing.`,
         this.ready = false
         this.error = ''
         this.publish()
+        const timeout = (promise, message) => {
+          if (typeof setTimeout !== 'function') return Promise.resolve(promise)
+          let timer
+          const timed = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(message)), 15000)
+          })
+          return Promise.race([Promise.resolve(promise), timed]).finally(() => clearTimeout(timer))
+        }
         try {
           const [data, catalog] = await Promise.all([
-            this.read(),
-            this.readCatalog().catch(error => ({ error })),
-            this.refreshNative()
+            timeout(this.read(), '读取本地工作台状态超时，请重试。'),
+            timeout(this.readCatalog(), '读取工作台目录超时，请重试。').catch(error => ({ error })),
+            timeout(this.refreshNative(), '读取本地插件状态超时，请重试。')
           ])
-          await this.ctx.sessions.refresh()
+          // Session refresh is supplementary to local workbench readiness: a
+          // failed or slow session RPC must not keep the workbench UI loading.
+          try { await timeout(this.ctx.sessions.refresh(), '刷新会话列表超时。') } catch { if (this.disposed) return }
           if (this.disposed || ticket !== this.navigation) return
+          if (!data || typeof data !== 'object' || !data.state || typeof data.state !== 'object' || Array.isArray(data.state)
+            || !Array.isArray(data.state.added) || !Array.isArray(data.state.pinned) || !Array.isArray(data.state.favorites)
+            || !data.state.sessionBindings || typeof data.state.sessionBindings !== 'object'
+            || (data.state.active !== null && data.state.active !== undefined && typeof data.state.active !== 'string')) {
+            throw new Error('本地工作台状态响应无效，请重试。')
+          }
           this.state = data.state
-          this.revision = data.revision
+          this.revision = Number.isSafeInteger(data.revision) ? data.revision : 0
           if (catalog?.error && catalogRevision === this.catalogRevision) this.catalogError = catalog.error instanceof Error ? catalog.error.message : String(catalog.error)
           else if (catalog && catalogRevision === this.catalogRevision) {
             this.catalogLoaded = true
@@ -1282,14 +1321,18 @@ Start by asking for the first piece of information still missing.`,
             this.catalogError = ''
             this.catalogStale = false
           }
+          // The initial local evidence snapshot is complete: identity failures
+          // from this rebuild are real and worth reporting.
+          this.evidenceLoaded = true
           this.rebuildProviders()
           this.blocked = false
           this.ready = true
-          // Online discovery must not block local workbenches or cached cards.
-          this.run(this.refreshCatalog())
           this.lastSession = this.currentSession()
           if (!this.state.active) this.rememberNativeSession(this.lastSession)
           this.publish()
+          // Online discovery must not block local workbenches or cached cards,
+          // and it starts after the ready snapshot is published.
+          this.run(this.refreshCatalog())
           this.migrateLegacyWorkbenchIds()
           this.reconcileMarketInstalls()
           this.reconcileLocalProviders()
@@ -1625,8 +1668,9 @@ Start by asking for the first piece of information still missing.`,
       }
       sessionVisible(sessionId) {
         if (!workbenchPreference.getSnapshot()) return true
-        const owner = this.state.sessionBindings[sessionId]
-        return this.state.active ? owner === this.state.active : !owner
+        const state = this.state || EMPTY()
+        const owner = state.sessionBindings?.[sessionId]
+        return state.active ? owner === state.active : !owner
       }
       setNote(id, value) { return this.commit((state) => { state.notes[id] = value }) }
       editNote(id, value) {
@@ -1645,14 +1689,15 @@ Start by asking for the first piece of information still missing.`,
       workspaceFor(sessionId) {
         return this.ctx.workspaces.list.getSnapshot().items.find((item) => item.sessionIds.includes(sessionId))
       }
-      workspaceVisible(workspaceId, owner = this.state.active) {
+      workspaceVisible(workspaceId, owner = this.state?.active) {
+        const state = this.state || EMPTY()
         return !workbenchPreference.getSnapshot() || !owner
-          || !(this.state.hiddenWorkspaces?.[owner] || []).includes(workspaceId)
+          || !(state.hiddenWorkspaces?.[owner] || []).includes(workspaceId)
       }
       subscribeWorkspaceVisibility(listener) {
         const signature = () => JSON.stringify([
-          workbenchPreference.getSnapshot(), this.state.active,
-          this.state.hiddenWorkspaces?.[this.state.active] || []
+          workbenchPreference.getSnapshot(), this.state?.active,
+          this.state?.hiddenWorkspaces?.[this.state?.active] || []
         ])
         let previous = signature()
         return this.subscribe(() => {

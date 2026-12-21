@@ -4855,3 +4855,96 @@ describe('desktop workbench team market', () => {
     expect(service.catalog.get('pengbao/team-helper-12345678')?.sourcePackage).toBe('research')
   })
 })
+
+
+describe('workbench local loading resilience', () => {
+  it('defers remembered-identity diagnostics until local evidence loads and resolves the provider afterwards', async () => {
+    const base = await fixture()
+    base.service.dispose()
+    const entry = {
+      id: 'pengbao/pentai-dashboard-c7addcd8', source: 'pengbao', owner: 'zstep', repository: 'pentai-dashboard-c7addcd8',
+      url: 'https://pengbao.ecombus.net', name: '鹏泰电商', category: 'general',
+      description: { zh: '鹏泰电商经营看板', en: 'Pengtai dashboard' }, screenshots: [], version: '1.5.0', license: 'Internal',
+      distribution: { type: 'pengbao', name: 'pentai-dashboard', version: '1.5.0', url: 'download/pentai-dashboard-c7addcd8/1.5.0', sha256: 'a'.repeat(64), bytes: 1 }
+    }
+    const catalog = { schemaVersion: 2, kind: 'catalog', categories: [{ id: 'general', name: { zh: '通用', en: 'General' } }], workbenches: [entry] }
+    const request = vi.fn(async (url, options = {}) => {
+      if (url.startsWith('/api/desktop-workbenches/catalog')) return Response.json({ catalog, stale: false })
+      if (url.startsWith('/api/desktop-workbenches/market-installs')) return Response.json({
+        installs: { [entry.id]: { catalogId: entry.id, pluginName: 'pentai-dashboard', version: '1.5.0' } },
+        packages: { 'pentai-dashboard': { version: '1.5.0', origin: 'market', contentVerified: true, metadata: {} } },
+        lifecycle: { bundles: [{ name: 'pentai-dashboard', installed: true, enabled: true, version: '1.5.0', removable: true }], plugins: [], applications: [] }
+      })
+      return base.request(url, options)
+    })
+    const service = new Workbenches(base.ctx, request)
+    service.knownProviders = { [entry.id]: { id: entry.id, sourcePackage: 'pentai-dashboard', title: '鹏泰电商' } }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      setFiberPackage(base.ctx, 'pentai-dashboard')
+      service.register({ title: '鹏泰电商' }, () => null)
+      expect(service.getSnapshot().registrationFailures).toEqual([])
+      expect(warn).not.toHaveBeenCalled()
+      await service.load()
+      expect(service.ready).toBe(true)
+      expect(service.catalog.has(entry.id)).toBe(true)
+      expect(service.getSnapshot().registrationFailures).toEqual([])
+    } finally {
+      warn.mockRestore()
+      service.dispose()
+    }
+  })
+
+  it('reports an explicit error instead of staying on the loading snapshot for an invalid state response', async () => {
+    const base = await fixture()
+    base.service.dispose()
+    const request = vi.fn(async (url, options = {}) => {
+      if (url === '/api/desktop-workbenches/state') return Response.json({ revision: 1 })
+      if (url.startsWith('/api/desktop-workbenches/catalog')) return Response.json({ catalog: null, stale: false })
+      if (url.startsWith('/api/desktop-workbenches/market-installs')) return Response.json({ installs: {}, packages: {}, lifecycle: { bundles: [], plugins: [], applications: [] } })
+      return base.request(url, options)
+    })
+    const service = new Workbenches(base.ctx, request)
+    try {
+      await service.load()
+      expect(service.ready).toBe(false)
+      expect(service.state.added).toEqual([])
+      expect(service.getSnapshot().error).toBe('本地工作台状态响应无效，请重试。')
+    } finally { service.dispose() }
+  })
+
+  it('keeps local workbenches ready when session refresh fails', async () => {
+    const base = await fixture()
+    base.service.dispose()
+    base.ctx.sessions.refresh.mockRejectedValueOnce(new Error('session RPC failed'))
+    const service = new Workbenches(base.ctx, base.request)
+    try {
+      setFiberPackage(base.ctx, 'writer')
+      service.register({ title: 'Writer' }, () => null)
+      await service.load()
+      expect(service.ready).toBe(true)
+      expect(service.getSnapshot().ready).toBe(true)
+      expect(service.getSnapshot().error).toBe('')
+    } finally { service.dispose() }
+  })
+
+  it('publishes snapshots despite a failing subscriber or a malformed catalog row and reports blank failures', async () => {
+    const { service } = await fixture()
+    const seen = []
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      service.subscribe(() => { throw new Error('subscriber failed') })
+      service.subscribe(() => seen.push(service.getSnapshot().ready))
+      service.remoteCatalog = [null]
+      expect(() => service.publish()).not.toThrow()
+      expect(seen).toEqual([true])
+      expect(service.getSnapshot().ready).toBe(true)
+      expect(error).toHaveBeenCalled()
+      service.report(new Error(''))
+      expect(service.getSnapshot().error).toBe('工作台操作失败，请重试。')
+    } finally {
+      error.mockRestore()
+      service.dispose()
+    }
+  })
+})
