@@ -10,7 +10,7 @@ afterEach(async () => { await Promise.all(homes.splice(0).map(home => rm(home, {
 async function fixture() {
   const home = await mkdtemp(join(tmpdir(), 'desktop-default-plugin-'))
   homes.push(home)
-  const directory = join(home, 'profiles', 'web')
+  const directory = join(home, 'profiles', 'desktop')
   await mkdir(directory, { recursive: true })
   const manifest = { dependencies: {}, dsh: { profile: { bundles: [] } } }
   const pluginMarket = {
@@ -126,6 +126,42 @@ describe('once-only default market plugin intent', () => {
     expect(await readFile(join(f.home, 'dsh-imagegen', 'history.json'), 'utf8')).toBe('preserve')
     expect(await retireLegacyImagePlugin(f.home, next)).toEqual(next)
     expect((await readDefaultPluginIntent(f.directory)).imagegen.status).toBe('pending')
+  })
+
+  it('migrates legacy web intent tombstones and legacy web disable switches to the desktop profile', async () => {
+    const f = await fixture()
+    const legacy = join(f.home, 'profiles', 'web')
+    await mkdir(legacy, { recursive: true })
+    await writeFile(join(legacy, 'desktop-default-plugins.json'), JSON.stringify({
+      version: 1,
+      imagegen: { status: 'skipped', reason: 'disabled' }
+    }))
+    expect(await prepareDefaultPluginIntent(f.home, f.manifest, { fresh: true }))
+      .toEqual({ version: 1, imagegen: { status: 'skipped', reason: 'disabled' } })
+    expect(await readDefaultPluginIntent(f.directory)).toEqual({ version: 1, imagegen: { status: 'skipped', reason: 'disabled' } })
+    await provisionDefaultPlugins(f)
+    expect(f.pluginManager.installBundle).not.toHaveBeenCalled()
+
+    const other = await fixture()
+    const otherLegacy = join(other.home, 'profiles', 'web')
+    await mkdir(join(otherLegacy, '.dsh-market'), { recursive: true })
+    await writeFile(join(otherLegacy, '.dsh-market', 'state.json'), JSON.stringify({ disabled: [name] }))
+    expect((await prepareDefaultPluginIntent(other.home, other.manifest, { fresh: true })).imagegen)
+      .toEqual({ status: 'skipped', reason: 'disabled' })
+  })
+
+  it('migrates a legacy web pending intent and provisions the desktop profile', async () => {
+    const f = await fixture()
+    const legacy = join(f.home, 'profiles', 'web')
+    await mkdir(legacy, { recursive: true })
+    await writeFile(join(legacy, 'desktop-default-plugins.json'), JSON.stringify({
+      version: 1,
+      imagegen: { status: 'pending', reason: 'fresh-profile' }
+    }))
+    expect((await prepareDefaultPluginIntent(f.home, f.manifest, { fresh: false })).imagegen)
+      .toEqual({ status: 'pending', reason: 'fresh-profile' })
+    expect((await provisionDefaultPlugins(f)).imagegen.status).toBe('completed')
+    expect(f.pluginManager.installBundle).toHaveBeenCalledOnce()
   })
 
   it('does nothing without intent (including Safe Mode)', async () => {

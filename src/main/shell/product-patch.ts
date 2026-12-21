@@ -67,6 +67,10 @@ function desktopNormalRows(): DesktopInsertRow[] {
     { id: 'pengbao-desktop-openui', name: 'pengbao-desktop-openui' },
     { id: 'pengbao-desktop-package-services', name: 'pengbao-desktop-package-services' },
     {
+      id: 'pengbao-desktop-market-installer',
+      name: 'pengbao-desktop-market-installer'
+    },
+    {
       id: 'pengbao-desktop-workbenches',
       name: 'pengbao-desktop-workbenches',
       config: {

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { loadOverlayPatches, resolveBundleDir } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { isMap, isSeq, parseDocument } from 'yaml'
+import { DESKTOP_PROFILE_BUNDLES } from './generation-launch'
 import { writeTextAtomically } from './persona-prefix-migration'
 
 export const PLUGIN_MARKET_BUNDLE = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
@@ -45,13 +46,15 @@ function hasMarketConfig(document: ReturnType<typeof patchDocument>): boolean {
   return isSeq(document.contents) && visit(document.contents.items)
 }
 
+export const PLUGIN_MARKET_PROFILE = 'desktop'
+
 /**
  * Seed only the normal Profile, while Harness is stopped and maintenance has
  * allowed writes. The Profile owns subsequent Settings edits and bundle switches;
  * this is not a per-launch overlay that can silently re-enable a disabled market.
  */
-export async function ensurePluginMarketDefaults(dshHome: string, dshEntryPath: string): Promise<boolean> {
-  const directory = join(dshHome, 'profiles', 'web')
+export async function ensurePluginMarketDefaults(dshHome: string, dshEntryPath: string, profile = PLUGIN_MARKET_PROFILE): Promise<boolean> {
+  const directory = join(dshHome, 'profiles', profile)
   const manifestPath = join(directory, 'package.json')
   const source = await readIfPresent(manifestPath)
   // Capture evidence before the discovery initializer creates any files.
@@ -59,25 +62,28 @@ export async function ensurePluginMarketDefaults(dshHome: string, dshEntryPath: 
     if (error.code === 'ENOENT') return []
     throw error
   }) : undefined
+  const defaultBundles = profile === 'desktop'
+    ? [...DESKTOP_PROFILE_BUNDLES]
+    : profile === 'web' ? [...(PROFILE_TEMPLATES.web?.bundles ?? [])] : []
   const manifest = source === undefined
-    ? { name: 'dsh-profile-web', private: true, dependencies: {}, dsh: { profile: { bundles: PROFILE_TEMPLATES.web?.bundles } } }
+    ? { name: `dsh-profile-${profile}`, private: true, dependencies: {}, dsh: { profile: { bundles: defaultBundles } } }
     : record(JSON.parse(source))
   const dsh = record(manifest.dsh)
   const desktop = record(dsh.pengbao)
   const fresh = source === undefined && profileEntries?.length === 0
-  await prepareDefaultMarketIntent(dshHome, { fresh })
+  await prepareDefaultMarketIntent(dshHome, { fresh, profile })
   if (desktop.pluginMarketInitialized === true) {
     // Intent initialization also covers profiles whose discovery was seeded by
     // an earlier Desktop build; absence alone is not permission to install.
-    await prepareDefaultPluginIntent(dshHome, manifest)
-    const retired = await retireLegacyImagePlugin(dshHome, manifest)
+    await prepareDefaultPluginIntent(dshHome, manifest, { profile })
+    const retired = await retireLegacyImagePlugin(dshHome, manifest, { profile })
     if (JSON.stringify(retired) !== JSON.stringify(manifest)) {
       await writeTextAtomically(manifestPath, `${JSON.stringify(retired, null, 2)}\n`)
     }
     return false
   }
-  const profile = record(dsh.profile)
-  const bundles = profile.bundles
+  const profileData = record(dsh.profile)
+  const bundles = profileData.bundles
   if (!Array.isArray(bundles) || !bundles.every(name => typeof name === 'string')) {
     throw new Error('Plugin market initialization requires a valid Profile bundle list')
   }
@@ -88,8 +94,20 @@ export async function ensurePluginMarketDefaults(dshHome: string, dshEntryPath: 
   const patch = patchDocument(await readIfPresent(patchPath) ?? '[]\n')
   const homeText = await readIfPresent(join(dshHome, 'cordis.patch.yml'))
   const home = homeText === undefined ? undefined : patchDocument(homeText)
+  // Preserve a custom/empty discovery-index decision from the legacy web
+  // profile instead of overwriting it with the default index in the new
+  // desktop profile.
+  let legacy: ReturnType<typeof patchDocument> | undefined
+  if (profile !== 'web') {
+    try {
+      const legacyText = await readIfPresent(join(dshHome, 'profiles', 'web', 'cordis.patch.yml'))
+      if (legacyText !== undefined) legacy = patchDocument(legacyText)
+    } catch {
+      legacy = undefined
+    }
+  }
   // Any user-supplied config wins, including an explicit empty indexes array.
-  const seedIndex = !hasMarketConfig(patch) && !(home && hasMarketConfig(home))
+  const seedIndex = !hasMarketConfig(patch) && !(home && hasMarketConfig(home)) && !(legacy && hasMarketConfig(legacy))
   if (seedIndex) {
     patch.add({ id: 'plugin-market', config: { indexes: [DEFAULT_PLUGIN_MARKET_INDEX] } })
     if (isSeq(patch.contents)) patch.contents.flow = false
@@ -99,12 +117,12 @@ export async function ensurePluginMarketDefaults(dshHome: string, dshEntryPath: 
     dsh: {
       ...dsh,
       pengbao: { ...desktop, pluginMarketInitialized: true },
-      profile: { ...profile, bundles: bundles.includes(PLUGIN_MARKET_BUNDLE) ? bundles : [...bundles, PLUGIN_MARKET_BUNDLE] }
+      profile: { ...profileData, bundles: bundles.includes(PLUGIN_MARKET_BUNDLE) ? bundles : [...bundles, PLUGIN_MARKET_BUNDLE] }
     }
   }
-  await prepareDefaultPluginIntent(dshHome, manifest, { fresh: source === undefined && profileEntries?.length === 0 })
+  await prepareDefaultPluginIntent(dshHome, manifest, { fresh: source === undefined && profileEntries?.length === 0, profile })
   if (seedIndex) await writeTextAtomically(patchPath, String(patch))
-  const retired = await retireLegacyImagePlugin(dshHome, updated)
+  const retired = await retireLegacyImagePlugin(dshHome, updated, { profile })
   await mkdir(directory, { recursive: true })
   // Publish the marker last. A crash after the patch write is retryable without
   // overwriting it; each replacement preserves the previous complete file.

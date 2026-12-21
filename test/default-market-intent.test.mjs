@@ -13,15 +13,23 @@ afterEach(async () => { await Promise.all(homes.splice(0).map(home => rm(home, {
 async function fixture(manifest = {}, patch = '[]\n') {
   const home = await mkdtemp(join(process.cwd(), '.tmp-default-market-'))
   homes.push(home)
-  const profile = join(home, 'profiles', 'web')
+  const profile = join(home, 'profiles', 'desktop')
   await mkdir(profile, { recursive: true })
   await writeFile(join(profile, 'package.json'), JSON.stringify(manifest))
   await writeFile(join(profile, 'cordis.patch.yml'), patch)
   return { home, profile }
 }
 
+async function legacyFixture(manifest = {}, patch = '[]\n') {
+  const f = await fixture()
+  await mkdir(join(f.home, 'profiles', 'web'), { recursive: true })
+  await writeFile(join(f.home, 'profiles', 'web', 'package.json'), JSON.stringify(manifest))
+  await writeFile(join(f.home, 'profiles', 'web', 'cordis.patch.yml'), patch)
+  return { ...f, legacy: join(f.home, 'profiles', 'web') }
+}
+
 describe('default dsh-market intent', () => {
-  it('queues a fresh profile at the exact verified market version', async () => {
+  it('queues a fresh desktop profile at the exact verified market version', async () => {
     const f = await fixture({ dependencies: {}, dsh: { profile: { bundles: [] } } })
     const intent = await prepareDefaultMarketIntent(f.home, { fresh: true })
     expect(intent).toEqual({ version: 1, status: 'pending', versionSpec: DEFAULT_MARKET_VERSION, reason: 'fresh-profile' })
@@ -57,5 +65,42 @@ describe('default dsh-market intent', () => {
     const second = await prepareDefaultMarketIntent(f.home, { fresh: true })
     expect(second.status).toBe('skipped')
     expect(second.reason).toBe('user-removed')
+  })
+
+  it('migrates a legacy web uninstall tombstone into the desktop profile', async () => {
+    const f = await legacyFixture()
+    const tombstone = { version: 1, status: 'skipped', versionSpec: DEFAULT_MARKET_VERSION, reason: 'user-removed' }
+    await writeFile(join(f.legacy, 'desktop-default-market.json'), JSON.stringify(tombstone))
+    const intent = await prepareDefaultMarketIntent(f.home, { fresh: true })
+    expect(intent).toEqual(tombstone)
+    expect(await readDefaultMarketIntent(f.profile)).toEqual(tombstone)
+  })
+
+  it('preserves legacy web disabled and explicit empty-index decisions', async () => {
+    const disabled = await legacyFixture()
+    await mkdir(join(disabled.legacy, '.dsh-market'), { recursive: true })
+    await writeFile(join(disabled.legacy, '.dsh-market', 'state.json'), JSON.stringify({ disabled: ['dshmarket'] }))
+    expect(await prepareDefaultMarketIntent(disabled.home, { fresh: true }))
+      .toMatchObject({ status: 'skipped', reason: 'disabled' })
+
+    const empty = await legacyFixture({}, '- id: plugin-market\n  config:\n    indexes: []\n')
+    expect(await prepareDefaultMarketIntent(empty.home, { fresh: true }))
+      .toMatchObject({ status: 'skipped', reason: 'user-configured-indexes' })
+  })
+
+  it('re-runs a legacy pending intent in the desktop profile while preserving its reason', async () => {
+    const f = await legacyFixture()
+    const pending = { version: 1, status: 'pending', versionSpec: DEFAULT_MARKET_VERSION, reason: 'fresh-profile' }
+    await writeFile(join(f.legacy, 'desktop-default-market.json'), JSON.stringify(pending))
+    const intent = await prepareDefaultMarketIntent(f.home, { fresh: false })
+    expect(intent).toEqual(pending)
+    expect(await readDefaultMarketIntent(f.profile)).toEqual(pending)
+  })
+
+  it('requires installation evidence in the active desktop profile', async () => {
+    const f = await legacyFixture({ dependencies: { dshmarket: '1.66.47' }, dsh: { profile: { bundles: ['dshmarket'] } } })
+    const intent = await prepareDefaultMarketIntent(f.home, { fresh: false })
+    expect(intent).toEqual({ version: 1, status: 'pending', versionSpec: DEFAULT_MARKET_VERSION, reason: 'default-migration' })
+    expect(JSON.parse(await readFile(join(f.profile, 'desktop-default-market.json'), 'utf8'))).toEqual(intent)
   })
 })

@@ -132,7 +132,7 @@ describe('desktop plugin market installer', () => {
     const entry = join(dir, 'bin.js')
     await writeFile(bootstrap, '')
     const env = { DSH_DESKTOP_HIDE_CONSOLE_BOOTSTRAP: bootstrap }
-    expect(pluginCommandArguments(entry, ['add', 'dshmarket@^1.66.47'], env, 'win32')).toEqual([
+    expect(pluginCommandArguments(entry, ['add', 'dshmarket@1.66.47'], env, 'win32')).toEqual([
       '--import',
       pathToFileURL(bootstrap).href,
       entry,
@@ -140,7 +140,7 @@ describe('desktop plugin market installer', () => {
       '--profile',
       'web',
       'add',
-      'dshmarket@^1.66.47'
+      'dshmarket@1.66.47'
     ])
     expect(pluginCommandArguments(entry, ['add', 'demo'], env, 'darwin')[0]).toBe(entry)
   })

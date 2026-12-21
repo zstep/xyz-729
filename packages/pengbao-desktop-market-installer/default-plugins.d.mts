@@ -10,9 +10,10 @@ export interface DefaultPluginIntent {
 type ProfileManifest = Record<string, unknown>
 export const DEFAULT_IMAGE_PLUGIN: '@dickpy/dsh-imagegen' = '@dickpy/dsh-imagegen'
 export const LEGACY_IMAGE_PLUGIN: 'pengbao-desktop-imagegen' = 'pengbao-desktop-imagegen'
+export const DEFAULT_PLUGIN_PROFILE: 'desktop'
 export function readDefaultPluginIntent(directory: string): Promise<DefaultPluginIntent | undefined>
-export function prepareDefaultPluginIntent(home: string, manifest: ProfileManifest, options?: { fresh?: boolean }): Promise<DefaultPluginIntent>
-export function retireLegacyImagePlugin<T extends ProfileManifest>(home: string, manifest: T): Promise<T>
+export function prepareDefaultPluginIntent(home: string, manifest: ProfileManifest, options?: { fresh?: boolean; profile?: string }): Promise<DefaultPluginIntent>
+export function retireLegacyImagePlugin<T extends ProfileManifest>(home: string, manifest: T, options?: { profile?: string }): Promise<T>
 export function provisionDefaultPlugins(options: {
   home: string
   pluginMarket: {
@@ -26,4 +27,5 @@ export function provisionDefaultPlugins(options: {
   }
   signal?: AbortSignal
   report?: (error: unknown) => void
+  profile?: string
 }): Promise<DefaultPluginIntent | undefined>

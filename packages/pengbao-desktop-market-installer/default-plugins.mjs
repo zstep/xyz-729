@@ -6,9 +6,19 @@ import { readMarketState } from './plugin-state.mjs'
 
 export const DEFAULT_IMAGE_PLUGIN = '@dickpy/dsh-imagegen'
 export const LEGACY_IMAGE_PLUGIN = 'pengbao-desktop-imagegen'
+export const DEFAULT_PLUGIN_PROFILE = 'desktop'
+const LEGACY_PROFILE = 'web'
 const STATE_FILE = 'desktop-default-plugins.json'
 const ALIASES = [DEFAULT_IMAGE_PLUGIN, LEGACY_IMAGE_PLUGIN, 'imagegen']
 const TERMINAL = new Set(['completed', 'adopted', 'skipped'])
+
+function profileDirectory(home, profile = DEFAULT_PLUGIN_PROFILE) {
+  return join(home, 'profiles', profile)
+}
+
+function legacyProfileDirectory(home, profile = DEFAULT_PLUGIN_PROFILE) {
+  return profile === LEGACY_PROFILE ? undefined : join(home, 'profiles', LEGACY_PROFILE)
+}
 
 async function optional(path) {
   try { return await readFile(path, 'utf8') } catch (error) {
@@ -52,39 +62,61 @@ function rows(document) {
   visit(document.contents.items)
   return all
 }
-async function choices(home, directory) {
+async function choices(home, directory, legacyDirectory) {
   const hostSource = await optional(join(home, 'desktop-host-plugins.json'))
   const host = hostSource === undefined ? { version: 1, disabled: [] } : JSON.parse(hostSource)
   if (host?.version !== 1 || !Array.isArray(host.disabled) || !host.disabled.every(name => typeof name === 'string')) {
     throw new Error('Invalid host plugin preferences; refusing default install')
   }
   const market = await readMarketState(directory)
-  const documents = await Promise.all([join(directory, 'cordis.patch.yml'), join(home, 'cordis.patch.yml')].map(async path => patch(await optional(path))))
+  const legacyMarket = legacyDirectory === undefined ? { disabled: [] } : await readMarketState(legacyDirectory)
+  const patchPaths = [...new Set([
+    join(directory, 'cordis.patch.yml'),
+    ...(legacyDirectory === undefined ? [] : [join(legacyDirectory, 'cordis.patch.yml')]),
+    join(home, 'cordis.patch.yml')
+  ])]
+  const documents = await Promise.all(patchPaths.map(async path => patch(await optional(path))))
   const all = documents.flatMap(rows)
   return {
-    disabled: [...host.disabled, ...market.disabled].some(name => ALIASES.includes(name)) || all.some(row =>
+    disabled: [...host.disabled, ...market.disabled, ...legacyMarket.disabled].some(name => ALIASES.includes(name)) || all.some(row =>
       ALIASES.includes(row.get('id')) && row.has('disabled') && row.get('disabled') !== false),
     legacy: all.some(row => row.get('name') === LEGACY_IMAGE_PLUGIN),
     legacyDisabled: all.some(row => row.get('name') === LEGACY_IMAGE_PLUGIN && row.has('disabled') && row.get('disabled') !== false)
   }
 }
 
+async function legacyIntent(home, profile) {
+  const directory = legacyProfileDirectory(home, profile)
+  if (directory === undefined) return undefined
+  return await readDefaultPluginIntent(directory)
+}
+
 /** Persist the once-only intent before discovery creates its first manifest.
  * Existing absent profiles are deliberately not evidence of a fresh profile.
  * This file is not generation desired state: completed/adopted survives uninstall.
  */
-export async function prepareDefaultPluginIntent(home, manifest, { fresh = false } = {}) {
-  const directory = join(home, 'profiles', 'web')
+export async function prepareDefaultPluginIntent(home, manifest, { fresh = false, profile = DEFAULT_PLUGIN_PROFILE } = {}) {
+  const directory = profileDirectory(home, profile)
   const previous = await readDefaultPluginIntent(directory)
   if (previous) return previous
-  const decision = await choices(home, directory)
+  const legacyDirectory = legacyProfileDirectory(home, profile)
+  const legacy = await legacyIntent(home, profile)
+  if (legacy !== undefined && legacy.imagegen.status !== 'pending') {
+    // Keep terminal decisions from the legacy web profile, including an
+    // explicit opt-out or an install that already completed.
+    await save(directory, legacy)
+    return legacy
+  }
+  const decision = await choices(home, directory, legacyDirectory)
   const bundles = manifest.dsh?.profile?.bundles ?? []
   const installed = bundles.includes(DEFAULT_IMAGE_PLUGIN) || Object.hasOwn(manifest.dependencies ?? {}, DEFAULT_IMAGE_PLUGIN)
-  const legacy = bundles.includes(LEGACY_IMAGE_PLUGIN) || decision.legacy
-  const legacyEnabled = legacy && !decision.disabled && !decision.legacyDisabled
+  const legacyWrapper = bundles.includes(LEGACY_IMAGE_PLUGIN) || decision.legacy
+  const legacyEnabled = legacyWrapper && !decision.disabled && !decision.legacyDisabled
+  const legacyPending = legacy?.imagegen.status === 'pending'
+  const reason = legacy?.imagegen.reason ?? (legacyWrapper ? 'legacy-wrapper' : fresh ? 'fresh-profile' : 'default-migration')
   const imagegen = decision.disabled || decision.legacyDisabled ? { status: 'skipped', reason: 'disabled' }
     : installed ? { status: 'adopted' }
-      : fresh || legacyEnabled ? { status: 'pending', reason: legacy ? 'legacy-wrapper' : 'fresh-profile' }
+      : fresh || legacyEnabled || legacyPending ? { status: 'pending', reason }
         : { status: 'skipped', reason: 'existing-profile-without-install-evidence' }
   const state = { version: 1, imagegen }
   await save(directory, state)
@@ -95,8 +127,8 @@ export async function prepareDefaultPluginIntent(home, manifest, { fresh = false
  * configuration and data directory. Disabled wrappers remain opted out via intent.
  * The caller publishes the returned manifest after persisting the intent.
  */
-export async function retireLegacyImagePlugin(home, manifest) {
-  const directory = join(home, 'profiles', 'web')
+export async function retireLegacyImagePlugin(home, manifest, { profile = DEFAULT_PLUGIN_PROFILE } = {}) {
+  const directory = profileDirectory(home, profile)
   for (const path of [join(directory, 'cordis.patch.yml'), join(home, 'cordis.patch.yml')]) {
     const source = await optional(path)
     if (source === undefined) continue
@@ -135,20 +167,30 @@ export async function retireLegacyImagePlugin(home, manifest) {
   }
 }
 
+async function intentForProvisioning(home, profile) {
+  const directory = profileDirectory(home, profile)
+  const saved = await readDefaultPluginIntent(directory)
+  if (saved !== undefined) return { directory, state: saved }
+  const legacy = await legacyIntent(home, profile)
+  if (legacy === undefined) return { directory, state: undefined }
+  await save(directory, legacy)
+  return { directory, state: legacy }
+}
+
 /** Consume pending intent through normal market + plugin-manager services.
  * Called in a background lifecycle effect, never awaited by desktop startup.
  * Failures stay pending for a later launch; no unpinned/latest installs occur.
  */
-export async function provisionDefaultPlugins({ home, pluginMarket, pluginManager, signal, report = () => {} }) {
-  const directory = join(home, 'profiles', 'web')
-  const state = await readDefaultPluginIntent(directory)
+export async function provisionDefaultPlugins({ home, pluginMarket, pluginManager, signal, report = () => {}, profile = DEFAULT_PLUGIN_PROFILE }) {
+  const { directory, state } = await intentForProvisioning(home, profile)
   if (!state || TERMINAL.has(state.imagegen.status) || signal?.aborted) return state
+  const legacyDirectory = legacyProfileDirectory(home, profile)
   const persist = async imagegen => {
     const next = { ...state, imagegen }
     await save(directory, next)
     return next
   }
-  const decision = await choices(home, directory)
+  const decision = await choices(home, directory, legacyDirectory)
   if (decision.disabled) return persist({ status: 'skipped', reason: 'disabled' })
   const bundles = await pluginManager.listBundles()
   if (bundles.some(bundle => bundle.name === DEFAULT_IMAGE_PLUGIN && bundle.installed)) return persist({ status: 'adopted' })
@@ -161,7 +203,7 @@ export async function provisionDefaultPlugins({ home, pluginMarket, pluginManage
       const selected = entry?.versions.find(version => version.version === entry.defaultVersion && version.compatibility.compatible)
       if (!selected) continue
       // Recheck preferences after the asynchronous market read, before mutation.
-      if ((await choices(home, directory)).disabled) return persist({ status: 'skipped', reason: 'disabled' })
+      if ((await choices(home, directory, legacyDirectory)).disabled) return persist({ status: 'skipped', reason: 'disabled' })
       if (signal?.aborted) return state
       const requestId = randomUUID()
       const cancel = () => { void Promise.resolve(pluginManager.cancelInstall(requestId)).catch(report) }

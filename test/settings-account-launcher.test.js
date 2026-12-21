@@ -48,7 +48,7 @@ describe('Desktop account UI composition', () => {
           root: { __jsExpr: "dshHomePath('desktop-workbenches')" }
         }
       })
-      expect(entries.find((entry) => entry.id === 'pengbao-desktop-market-installer')).toBeUndefined()
+      expect(entries.find((entry) => entry.id === 'pengbao-desktop-market-installer')).toMatchObject({ name: 'pengbao-desktop-market-installer' })
       expect(entries.find((entry) => entry.id === 'pengbao-desktop-office')).toMatchObject({
         name: 'pengbao-desktop-office',
         config: {

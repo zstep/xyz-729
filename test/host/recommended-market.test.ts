@@ -35,9 +35,6 @@ it('installs recommended dshmarket through ordinary Remote RPC generations and p
     // Exercise the same stopped-Host sweep and projection as the desktop shell.
     await prepareGenerationsForLaunch(home, () => undefined, 'desktop')
     const productPatch = await writeDesktopProductPatch(home)
-    // This suite exercises the optional market installer explicitly; the
-    // default product composition no longer mounts it.
-    await writeFile(productPatch, `${await readFile(productPatch, 'utf8')}    - id: pengbao-desktop-market-installer\n      name: pengbao-desktop-market-installer\n`)
     host = new DesktopHostProcess({
       node: electron,
       entry: hostBundle,

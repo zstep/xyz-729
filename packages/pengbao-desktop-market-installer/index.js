@@ -19,12 +19,12 @@ import {
 import { DEFAULT_NPM_REGISTRY, resolveMarketRegistry } from './market-registry.mjs'
 import { forgetPlugin } from './plugin-state.mjs'
 import { provisionDefaultPlugins } from './default-plugins.mjs'
-import { markDefaultMarketInstalled, markDefaultMarketRemoved, readDefaultMarketIntent } from './default-market.mjs'
+import { DEFAULT_MARKET_VERSION, provisionDefaultMarket } from './default-market.mjs'
 import { SIDELINE_MARKER } from './pnpm-runner.mjs'
 import { removeTree } from './remove-tree.mjs'
 import { hideConsoleCmdAssignment, hideConsoleImportArguments } from './windows-hide-console.mjs'
 
-export const RECOMMENDED_MARKET_VERSION = '1.66.47'
+export const RECOMMENDED_MARKET_VERSION = DEFAULT_MARKET_VERSION
 export const MARKET_PACKAGE = 'dshmarket'
 /** Profile used when the host does not name one. The old shell leaves it unset. */
 export const MARKET_PROFILE = 'web'
@@ -851,6 +851,8 @@ function killProcessTree(child) {
 /** Host-owned package services remain available even when no market is installed. */
 export async function apply(ctx) {
   const home = dshHome()
+  const profile = marketProfile()
+  const directory = profileDirectory(home)
   const binDirectory = await ensurePnpmShim(home)
   const desktopProfiles = createDesktopProfilesService(home)
   const desktopPnpm = createDesktopPnpmService({ binDirectory })
@@ -859,7 +861,7 @@ export async function apply(ctx) {
     dshEntryPath: resolveDshEntry(),
     nodeExecutablePath: process.execPath,
     pnpmEntryPath: resolvePnpmEntry(),
-    profile: marketProfile()
+    profile
   })
   const hasPackageServices = typeof ctx.get === 'function' && ['desktopProfiles', 'desktopPnpm', 'profileBundlePackageBackend']
     .some(name => ctx.get(name) !== undefined)
@@ -871,276 +873,26 @@ export async function apply(ctx) {
   ctx.effect(() => () => desktopPnpm.dispose(), 'pengbao-desktop-market-installer: desktop pnpm')
   // Optional services become available after composition. Never hold ready on
   // market I/O, and never seed/provision the recovery Profile.
-
-  const runProfileCommand = async (args, action) => {
-    const handle = desktopPnpm.runPlugin(args, directory)
-    let output = ''
-    const append = (chunk) => {
-      output = `${output}${chunk.toString('utf8')}`.slice(-MAX_LOG_BYTES)
-      const lines = output.trim().split(/\r?\n/u)
-      detail = lines.at(-1)?.slice(0, 800)
-    }
-    handle.stdout.on('data', append)
-    handle.stderr.on('data', append)
-
-    let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      handle.cancel()
-    }, OPERATION_TIMEOUT_MS)
-
-    try {
-      const exit = await handle.done
-      if (timedOut) throw new Error(`${action} timed out after 15 minutes.`)
-      if (exit.exitCode !== 0) {
-        throw new Error(
-          detail ||
-            `${action} exited with ${exit.signal ? `signal ${exit.signal}` : `code ${exit.exitCode}`}.`
-        )
-      }
-    } finally {
-      clearTimeout(timer)
-      handle.stdout.off('data', append)
-      handle.stderr.off('data', append)
-    }
-  }
-
-  const status = async () => {
-    const installation = await readMarketInstallation(home)
-    if (phase === 'installing' || phase === 'uninstalling') {
-      return {
-        phase,
-        ...installation,
-        recommendedVersion: RECOMMENDED_MARKET_VERSION,
-        detail,
-        restartRequired: false
-      }
-    }
-    if (phase === 'uninstalled') {
-      return {
-        phase,
-        ...installation,
-        recommendedVersion: RECOMMENDED_MARKET_VERSION,
-        restartRequired: true
-      }
-    }
-    if (installation.installedVersion) {
-      return {
-        phase: 'installed',
-        ...installation,
-        recommendedVersion: RECOMMENDED_MARKET_VERSION,
-        restartRequired
-      }
-    }
-    if (phase === 'error') {
-      return {
-        phase,
-        ...installation,
-        recommendedVersion: RECOMMENDED_MARKET_VERSION,
-        detail,
-        restartRequired: false
-      }
-    }
-    return {
-      phase: installation.dependency ? 'incomplete' : 'absent',
-      ...installation,
-      recommendedVersion: RECOMMENDED_MARKET_VERSION,
-      restartRequired: false
-    }
-  }
-
-  const runInstall = async () => {
-    phase = 'installing'
-    detail = undefined
-    restartRequired = false
-    const current = await readMarketInstallation(home)
-    if (current.installedVersion) {
-      phase = 'idle'
-      await markDefaultMarketInstalled(directory, 'already-installed')
-      return
-    }
-
-    await cleanStaleTemporaryDirectories(home)
-    await ensurePnpmShim(home)
-    await mkdir(directory, { recursive: true })
-    let manifestSnapshot
-    try {
-      manifestSnapshot = await readFile(manifestPath, 'utf8')
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error
-    }
-
-    try {
-      await runProfileCommand(buildMarketInstallArguments(), 'Installation')
-
-      const installed = await readMarketInstallation(home)
-      if (!installed.installedVersion) {
-        throw new Error('pnpm completed, but dshmarket was not found in the web profile.')
-      }
-      await verifyInstalledMarket(home)
-      phase = 'idle'
-      detail = undefined
-      restartRequired = true
-      await markDefaultMarketInstalled(directory, 'restart-required')
-    } catch (error) {
-      await cleanStaleTemporaryDirectories(home).catch(() => undefined)
-      await restoreFailedMarketOperation(manifestPath, manifestSnapshot).catch(() => undefined)
-      phase = 'error'
-      detail = error instanceof Error ? error.message : String(error)
-      ctx.logger.warn(error instanceof Error ? error : new Error(detail))
-    }
-  }
-
-  const runUninstall = async () => {
-    phase = 'uninstalling'
-    await markDefaultMarketRemoved(directory)
-    detail = undefined
-    restartRequired = false
-    const current = await readMarketInstallation(home)
-    if (!current.dependency && !current.installedVersion) {
-      phase = 'uninstalled'
-      restartRequired = true
-      return
-    }
-
-    await cleanStaleTemporaryDirectories(home)
-    await ensurePnpmShim(home)
-    let manifestSnapshot
-    try {
-      manifestSnapshot = await readFile(manifestPath, 'utf8')
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error
-    }
-
-    try {
-      await runProfileCommand(buildMarketUninstallArguments(), 'Uninstallation')
-
-      const removed = await readMarketInstallation(home)
-      if (removed.dependency || removed.installedVersion) {
-        throw new Error('pnpm completed, but dshmarket is still present in the web profile.')
-      }
-      phase = 'uninstalled'
-      detail = undefined
-      restartRequired = true
-    } catch (error) {
-      await cleanStaleTemporaryDirectories(home).catch(() => undefined)
-      await restoreFailedMarketOperation(manifestPath, manifestSnapshot).catch(() => undefined)
-      phase = 'error'
-      detail = error instanceof Error ? error.message : String(error)
-      ctx.logger.warn(error instanceof Error ? error : new Error(detail))
-    }
-  }
-
-  // Optional services become available after composition. Never hold ready on
-  // market I/O, and never seed/provision the recovery Profile.
-  ctx.inject(['pluginMarket', 'pluginManager'], (marketCtx) => marketCtx.effect(() => {
+  const report = error => process.stderr.write(
+    `pengbao-desktop: default plugin provisioning: ${error instanceof Error ? error.message : String(error)}\n`
+  )
+  // Default community-market provisioning depends only on Plugin Manager. The
+  // optional experimental pluginMarket service must not be awaited here: it is
+  // absent from the default profile and waiting for it used to keep the Loader
+  // from converging. Everything runs in the background after composition.
+  ctx.inject(['pluginManager'], (pluginCtx) => pluginCtx.effect(() => {
     const lifetime = new AbortController()
-    const manager = marketCtx.pluginManager
+    const manager = pluginCtx.pluginManager
     const profileDir = manager?.profile?.dir
     if (typeof profileDir !== 'string' || resolve(profileDir) !== resolve(directory)) return () => {}
-    const report = error => process.stderr.write(`pengbao-desktop: default plugin provisioning: ${error instanceof Error ? error.message : String(error)}\n`)
     const runProvisioning = async () => {
-      await provisionDefaultPlugins({ home, pluginMarket: marketCtx.pluginMarket, pluginManager: manager, signal: lifetime.signal, report })
+      await provisionDefaultMarket({ home, pluginManager: manager, signal: lifetime.signal, report, profile })
       if (lifetime.signal.aborted) return
-      const intent = await readDefaultMarketIntent(directory)
-      if (intent?.status !== 'pending' || operationPromise) return
-      operationPromise = runInstall().finally(() => { operationPromise = undefined })
-      await operationPromise
+      const pluginMarket = typeof pluginCtx.get === 'function' ? pluginCtx.get('pluginMarket') : undefined
+      if (pluginMarket === undefined) return
+      await provisionDefaultPlugins({ home, pluginMarket, pluginManager: manager, signal: lifetime.signal, report, profile })
     }
     void runProvisioning().catch(report)
     return () => lifetime.abort()
-  }, 'pengbao-desktop-market-installer: default plugins'))
-
-  ctx.inject(['webServer'], (webCtx) => webCtx.effect(() => {
-    const disposeStatus = webCtx.webServer.register({
-      kind: 'exact',
-      path: STATUS_PATH,
-      handler: async (req, res) => {
-        if (req.method !== 'GET' || !isTrustedRequest(req)) {
-          sendJson(res, req.method === 'GET' ? 403 : 405, { error: 'Request rejected.' })
-          return
-        }
-        sendJson(res, 200, await status())
-      }
-    })
-    const disposeInstall = webCtx.webServer.register({
-      kind: 'exact',
-      path: INSTALL_PATH,
-      handler: async (req, res) => {
-        if (req.method !== 'POST') {
-          sendJson(res, 405, { error: 'Method not allowed.' })
-          return
-        }
-        if (!isTrustedRequest(req, true)) {
-          sendJson(res, 403, { error: 'Request rejected.' })
-          return
-        }
-        if (operationPromise) {
-          sendJson(res, 409, await status())
-          return
-        }
-
-        const current = await readMarketInstallation(home)
-        if (current.installedVersion) {
-          sendJson(res, 200, await status())
-          return
-        }
-
-        operationPromise = runInstall()
-          .catch((error) => {
-            phase = 'error'
-            detail = error instanceof Error ? error.message : String(error)
-            webCtx.logger.warn(error instanceof Error ? error : new Error(detail))
-          })
-          .finally(() => {
-            operationPromise = undefined
-          })
-        sendJson(res, 202, await status())
-      }
-    })
-    const disposeUninstall = webCtx.webServer.register({
-      kind: 'exact',
-      path: UNINSTALL_PATH,
-      handler: async (req, res) => {
-        if (req.method !== 'POST') {
-          sendJson(res, 405, { error: 'Method not allowed.' })
-          return
-        }
-        if (!isTrustedRequest(req, true)) {
-          sendJson(res, 403, { error: 'Request rejected.' })
-          return
-        }
-        if (operationPromise) {
-          sendJson(res, 409, await status())
-          return
-        }
-
-        const current = await readMarketInstallation(home)
-        if (!current.dependency && !current.installedVersion) {
-          phase = 'uninstalled'
-          restartRequired = true
-          sendJson(res, 200, await status())
-          return
-        }
-
-        operationPromise = runUninstall()
-          .catch((error) => {
-            phase = 'error'
-            detail = error instanceof Error ? error.message : String(error)
-            webCtx.logger.warn(error instanceof Error ? error : new Error(detail))
-          })
-          .finally(() => {
-            operationPromise = undefined
-          })
-        sendJson(res, 202, await status())
-      }
-    })
-
-    return async () => {
-      disposeUninstall()
-      disposeInstall()
-      disposeStatus()
-      await operationPromise?.catch(() => undefined)
-    }
-  }, 'pengbao-desktop-market-installer: fixed package routes'))
+  }, 'pengbao-desktop-market-installer: default market and plugins'))
 }

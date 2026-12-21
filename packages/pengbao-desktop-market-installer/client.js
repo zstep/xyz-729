@@ -8,8 +8,8 @@ window.__ModuleLoader__.load({
 
     const NS = 'settings.desktopMarketInstaller'
     const MARKET_PACKAGE = 'dshmarket'
-    const RECOMMENDED_MARKET_VERSION = '^1.66.47'
-    const MARKET_VERSION_FLOOR = RECOMMENDED_MARKET_VERSION.replace(/^\^/, '')
+    const RECOMMENDED_MARKET_VERSION = '1.66.47'
+    const MARKET_VERSION_FLOOR = RECOMMENDED_MARKET_VERSION
     const MARKET_REPOSITORY = 'https://github.com/dsh-market/dsh-market'
 
     const productName = typeof window.__DSH_PRODUCT_NAME__ === 'string' && window.__DSH_PRODUCT_NAME__.trim()
@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
       title: 'Plugin market',
       intro: `Install dsh-market to browse, search, install, and manage community plugins inside ${productName}.`,
       community: `dsh-market is maintained by its community; installing and using community plugins requires network access, those plugins are not reviewed by ${productName}, and after installation dsh-market will notify you when its own updates are available.`,
-      version: `Installs the latest version at or above ${MARKET_VERSION_FLOOR}`,
+      version: `Installs the recommended version ${MARKET_VERSION_FLOOR}`,
       install: 'Install plugin market',
       enable: 'Enable plugin market',
       update: 'Update/reinstall recommended version',
@@ -62,7 +62,7 @@ window.__ModuleLoader__.load({
       title: '插件市场',
       intro: `安装 dsh-market，在 ${productName} 内浏览、搜索、安装并管理社区插件。`,
       community: `dsh-market 由社区维护，安装和使用社区插件需要联网且不由 ${productName} 审核，安装后有新版本时会提示并提供升级。`,
-      version: `将安装不低于 ${MARKET_VERSION_FLOOR} 的最新版本`,
+      version: `将安装推荐版本 ${MARKET_VERSION_FLOOR}`,
       install: '安装插件市场',
       enable: '启用插件市场',
       update: '更新/重新安装推荐版本',
@@ -176,16 +176,11 @@ window.__ModuleLoader__.load({
       return [Number(match[1]), Number(match[2]), Number(match[3])]
     }
 
-    function recommendedFloor(range) {
-      const match = /^\^(\d+)\.(\d+)\.(\d+)/.exec(range || '')
-      if (!match) return undefined
-      return [Number(match[1]), Number(match[2]), Number(match[3])]
-    }
-
-    // ^1.66.47 means "at least this 1.x". A newer 1.x already satisfies it.
+    // 1.66.47 is the exact verified pin. A newer 1.x already satisfies it and
+    // must not be downgraded; another major is blocked below.
     function satisfiesRecommended(version) {
       const installed = versionCore(version)
-      const floor = recommendedFloor(RECOMMENDED_MARKET_VERSION)
+      const floor = versionCore(RECOMMENDED_MARKET_VERSION)
       if (!installed || !floor || installed[0] !== floor[0]) return false
       for (let index = 0; index < installed.length; index += 1) {
         if (installed[index] !== floor[index]) return installed[index] > floor[index]
@@ -260,8 +255,9 @@ window.__ModuleLoader__.load({
           const result = operation === 'remove' ? await manager.removeBundle(MARKET_PACKAGE)
             : operation === 'enable' ? await manager.setBundleEnabled(MARKET_PACKAGE, true)
             : operation === 'update' ? await manager.installBundle(MARKET_PACKAGE + '@' + RECOMMENDED_MARKET_VERSION,
-              { expectedName: MARKET_PACKAGE, replace: true, enabled: selected })
-            : await manager.installBundle(MARKET_PACKAGE + '@' + RECOMMENDED_MARKET_VERSION, { enabled: true })
+              { expectedName: MARKET_PACKAGE, expectedVersion: RECOMMENDED_MARKET_VERSION, replace: true, enabled: selected })
+            : await manager.installBundle(MARKET_PACKAGE + '@' + RECOMMENDED_MARKET_VERSION,
+              { expectedName: MARKET_PACKAGE, expectedVersion: RECOMMENDED_MARKET_VERSION, enabled: true })
           value = unwrap(result)
           if (!['applied', 'restart-required'].includes(value?.application) ||
               (operation === 'remove' && value.changed === false)) {

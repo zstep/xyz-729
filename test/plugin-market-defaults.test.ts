@@ -14,7 +14,7 @@ afterEach(async () => {
 async function fixture(manifest?: unknown, patch?: string) {
   const home = await mkdtemp(join(tmpdir(), 'pengbao-plugin-market-'))
   homes.push(home)
-  const profile = join(home, 'profiles', 'web')
+  const profile = join(home, 'profiles', 'desktop')
   await mkdir(profile, { recursive: true })
   if (manifest !== undefined) await writeFile(join(profile, 'package.json'), JSON.stringify(manifest))
   if (patch !== undefined) await writeFile(join(profile, 'cordis.patch.yml'), patch)
@@ -40,6 +40,7 @@ describe('bundled plugin discovery defaults', () => {
     expect(await readFile(join(profile, 'package.json'), 'utf8')).toBe(before)
     await expect(readFile(join(profile, 'pnpm-lock.yaml'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(JSON.parse(await readFile(join(profile, 'desktop-default-plugins.json'), 'utf8')).imagegen).toEqual({ status: 'pending', reason: 'fresh-profile' })
+    await expect(readFile(join(home, 'profiles', 'web', 'package.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('does not infer fresh-install permission from an absent manifest in a nonempty Profile', async () => {
@@ -97,7 +98,7 @@ describe('bundled plugin discovery defaults', () => {
     expect(patch).toContain('# user comment')
     expect(patch).toContain('!!js')
     expect(parse(patch, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }] })).toHaveLength(2)
-    await ensureSafeModeProfile(home)
+    await ensureSafeModeProfile(home, 'desktop')
     const entries = composed(join(home, 'profiles', SAFE_MODE_PROFILE))
     expect(entries.some(row => ['plugin-market', 'ui-plugin-market'].includes(row.id ?? ''))).toBe(false)
   })
@@ -115,6 +116,26 @@ describe('bundled plugin discovery defaults', () => {
     const before = await readFile(join(profile, 'package.json'), 'utf8')
     await expect(ensurePluginMarketDefaults(home, join(home, 'missing-install', 'lib', 'bin.js'))).rejects.toThrow()
     expect(await readFile(join(profile, 'package.json'), 'utf8')).toBe(before)
+    expect(await readFile(join(profile, 'cordis.patch.yml'), 'utf8')).toBe('[]\n')
+  })
+
+  it('migrates legacy web market and plugin intent tombstones without overriding user decisions', async () => {
+    const { home, profile } = await fixture(base(), '[]\n')
+    const legacy = join(home, 'profiles', 'web')
+    await mkdir(legacy, { recursive: true })
+    await writeFile(join(legacy, 'desktop-default-market.json'), JSON.stringify({
+      version: 1, status: 'skipped', versionSpec: '1.66.47', reason: 'user-removed'
+    }))
+    await writeFile(join(legacy, 'desktop-default-plugins.json'), JSON.stringify({
+      version: 1, imagegen: { status: 'skipped', reason: 'disabled' }
+    }))
+    await writeFile(join(legacy, 'cordis.patch.yml'), '- id: plugin-market\n  config:\n    indexes: []\n')
+    await ensurePluginMarketDefaults(home, resolve(import.meta.dirname, '../node_modules/@deepseek-ai/dsh/lib/bin.js'))
+    expect(JSON.parse(await readFile(join(profile, 'desktop-default-market.json'), 'utf8')))
+      .toMatchObject({ status: 'skipped', reason: 'user-removed' })
+    expect(JSON.parse(await readFile(join(profile, 'desktop-default-plugins.json'), 'utf8')).imagegen)
+      .toEqual({ status: 'skipped', reason: 'disabled' })
+    // A legacy explicit empty index decision is not replaced by the default index.
     expect(await readFile(join(profile, 'cordis.patch.yml'), 'utf8')).toBe('[]\n')
   })
 

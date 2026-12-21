@@ -34,9 +34,14 @@
       name: pengbao-desktop-client-ui
 
     # Host package services back verified Plugin Manager installs, the workbench
-    # market and dshmarket; the optional market-installer UI stays unmounted.
+    # market and dshmarket.
     - id: pengbao-desktop-package-services
       name: pengbao-desktop-package-services
+
+    # Default community plugin market provisioning and its user entry. The
+    # background install depends only on Plugin Manager and never blocks boot.
+    - id: pengbao-desktop-market-installer
+      name: pengbao-desktop-market-installer
 
     - id: pengbao-desktop-workbenches
       name: pengbao-desktop-workbenches
@@ -45,10 +50,6 @@
 
     - id: pengbao-desktop-onboarding
       name: pengbao-desktop-onboarding
-
-    # dshmarket is optional. It is installed only after the user chooses the
-    # market entry; keeping its installer out of the default composition avoids
-    # making first launch depend on market services or network access.
 
     # The host-owned model service publishes typed operations backed by the
     # private per-runtime grant; consumers never receive its token or URL.
