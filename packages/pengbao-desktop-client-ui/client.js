@@ -873,6 +873,42 @@ window.__ModuleLoader__.load({
         description: 'These plugins were isolated and everything else still works. Disable the plugin in Safe Mode or Plugin Manager, then reload the page.',
         close: 'Close',
         reload: 'Reload page'
+      },
+      ja: {
+        title: '一部のプラグインを読み込めませんでした',
+        description: 'これらのプラグインは隔離され、その他の機能は引き続き動作します。セーフモードまたはプラグインマネージャーでプラグインを無効にしてから、ページを再読み込みしてください。',
+        close: '閉じる',
+        reload: 'ページを再読み込み'
+      },
+      es: {
+        title: 'Algunos plugins no se pudieron cargar',
+        description: 'Estos plugins se aislaron y todo lo demás sigue funcionando. Desactiva el plugin en Modo seguro o en el Administrador de plugins y luego recarga la página.',
+        close: 'Cerrar',
+        reload: 'Recargar página'
+      },
+      fr: {
+        title: 'Certains plugins n’ont pas pu être chargés',
+        description: 'Ces plugins ont été isolés et tout le reste fonctionne. Désactivez le plugin en Mode sans échec ou dans le Gestionnaire de plugins, puis rechargez la page.',
+        close: 'Fermer',
+        reload: 'Recharger la page'
+      },
+      de: {
+        title: 'Einige Plugins konnten nicht geladen werden',
+        description: 'Diese Plugins wurden isoliert und alles andere funktioniert weiterhin. Deaktiviere das Plugin im abgesicherten Modus oder Plugin-Manager und lade die Seite dann neu.',
+        close: 'Schließen',
+        reload: 'Seite neu laden'
+      },
+      ru: {
+        title: 'Некоторые плагины не удалось загрузить',
+        description: 'Эти плагины изолированы, остальные функции продолжают работать. Отключите плагин в безопасном режиме или в менеджере плагинов, затем перезагрузите страницу.',
+        close: 'Закрыть',
+        reload: 'Перезагрузить страницу'
+      },
+      pt: {
+        title: 'Alguns plugins não puderam ser carregados',
+        description: 'Esses plugins foram isolados e todo o resto continua funcionando. Desative o plugin no Modo de Segurança ou no Gerenciador de Plugins e recarregue a página.',
+        close: 'Fechar',
+        reload: 'Recarregar página'
       }
     }
     function ClientPluginFailureNotice({ state, t }) {
