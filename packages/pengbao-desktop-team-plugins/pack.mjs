@@ -19,18 +19,45 @@ async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'))
 }
 
+const CLIENT_EXPORT_CONDITIONS = ['browser', 'import', 'default', 'require']
+
+function resolveExportTarget(value) {
+  if (typeof value === 'string') {
+    const target = value.trim()
+    return target || undefined
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  for (const condition of CLIENT_EXPORT_CONDITIONS) {
+    if (!Object.hasOwn(value, condition)) continue
+    const resolved = resolveExportTarget(value[condition])
+    if (resolved) return resolved
+  }
+  for (const [condition, child] of Object.entries(value)) {
+    if (condition === 'types' || CLIENT_EXPORT_CONDITIONS.includes(condition)) continue
+    const resolved = resolveExportTarget(child)
+    if (resolved) return resolved
+  }
+  return undefined
+}
+
+function clientExportPath(exportsField) {
+  if (!exportsField || typeof exportsField !== 'object' || Array.isArray(exportsField)) return undefined
+  return resolveExportTarget(exportsField['./client'])
+}
+
 function assertPluginManifest(manifest, pluginName) {
   if (!manifest || typeof manifest !== 'object') fail('插件包信息无效。')
   if (manifest.name !== pluginName || typeof manifest.name !== 'string' || !SAFE_NAME.test(manifest.name)) fail('插件包名称与当前安装不一致。')
   if (typeof manifest.version !== 'string' || !VERSION.test(manifest.version)) fail('插件包版本号无效。')
   const patch = manifest.dsh?.bundle?.patch
   if (typeof patch !== 'string' || !patch) fail('这个插件不是可发布的 bundle 插件（缺少 dsh.bundle.patch）。')
+  const clientPath = clientExportPath(manifest.exports)
   if (manifest.dsh?.client !== undefined) {
-    if (manifest.dsh.client?.platform !== 'web' || typeof manifest.exports?.['./client'] !== 'string' || !manifest.exports['./client']) {
+    if (manifest.dsh.client?.platform !== 'web' || !clientPath) {
       fail('这个插件的 client 入口声明无效。')
     }
   }
-  return { patchPath: patch, clientPath: manifest.exports?.['./client'] }
+  return { patchPath: patch, clientPath }
 }
 
 function resolveRelativeFile(directory, relative) {

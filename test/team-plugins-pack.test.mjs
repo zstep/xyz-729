@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { packPluginDirectory, resolveInstalledPluginPackage } from '../packages/pengbao-desktop-team-plugins/pack.mjs'
+import { packInstalledPlugin, packPluginDirectory, resolveInstalledPluginPackage } from '../packages/pengbao-desktop-team-plugins/pack.mjs'
 import { createTeamPluginMarket } from '../packages/pengbao-desktop-team-plugins/index.js'
 
 const roots = []
@@ -57,6 +57,80 @@ describe('team plugin packing', () => {
     await expect(packPluginDirectory(huge.directory)).rejects.toThrow()
   })
 
+  it('accepts string and conditional object client exports and resolves their files', async () => {
+    const conditional = await pluginDir('@team/conditional', {
+      exports: { './client': { types: './lib/client.d.ts', default: './lib/client.js' } }
+    })
+    await mkdir(join(conditional.directory, 'lib'), { recursive: true })
+    await writeFile(join(conditional.directory, 'lib', 'client.js'), 'export const plugin = true\n')
+    expect((await resolveInstalledPluginPackage('@team/conditional', conditional.home)).manifest.name).toBe('@team/conditional')
+    const packed = await packInstalledPlugin('@team/conditional', conditional.home)
+    expect(packed.bytes.length).toBeGreaterThan(0)
+    expect(gunzipSync(packed.bytes).toString('utf8')).toContain('package/lib/client.js')
+
+    const nested = await pluginDir('@team/nested-export', {
+      exports: { './client': { import: { default: './nested/client.mjs' }, require: './nested/client.cjs' } }
+    })
+    await mkdir(join(nested.directory, 'nested'), { recursive: true })
+    await writeFile(join(nested.directory, 'nested', 'client.mjs'), 'export const plugin = true\n')
+    expect((await resolveInstalledPluginPackage('@team/nested-export', nested.home)).manifest.name).toBe('@team/nested-export')
+
+    const missing = await pluginDir('@team/missing-client', {
+      exports: { './client': { default: './lib/missing.js' } }
+    })
+    await expect(resolveInstalledPluginPackage('@team/missing-client', missing.home)).rejects.toThrow('client 入口文件不存在')
+
+    const invalid = await pluginDir('@team/type-only-client', {
+      exports: { './client': { types: './client.d.ts' } }
+    })
+    await expect(resolveInstalledPluginPackage('@team/type-only-client', invalid.home)).rejects.toThrow('client 入口声明无效')
+  })
+
+  it('matches the real agency-agents conditional export manifest shape', async () => {
+    const agency = await pluginDir('@michengai/dsh-agency-agents', {
+      version: '1.6.1',
+      exports: {
+        '.': { types: './lib/index.d.ts', default: './lib/index.js' },
+        './client': { default: './lib/client.js' },
+        './remote': { types: './lib/remote.d.ts', default: './lib/remote.js' },
+        './package.json': './package.json'
+      },
+      dsh: {
+        bundle: { patch: './cordis.patch.yml' },
+        client: {
+          inject: ['@deepseek-ai/dsh-client-connection', '@deepseek-ai/dsh-client-locale'],
+          platform: 'web'
+        }
+      }
+    })
+    await mkdir(join(agency.directory, 'lib'), { recursive: true })
+    await writeFile(join(agency.directory, 'lib', 'client.js'), 'export const plugin = true\n')
+    const resolved = await resolveInstalledPluginPackage('@michengai/dsh-agency-agents', agency.home)
+    expect(resolved.manifest.exports['./client']).toEqual({ default: './lib/client.js' })
+    const packed = await packInstalledPlugin('@michengai/dsh-agency-agents', agency.home)
+    expect(packed.manifest.version).toBe('1.6.1')
+    expect(packed.files).toBeGreaterThan(0)
+  })
+
+  it('lists a conditional-export installed plugin as publishable', async () => {
+    const { home, directory } = await pluginDir('@team/conditional-installed', {
+      exports: { './client': { default: './lib/client.js' } }
+    })
+    await mkdir(join(directory, 'lib'), { recursive: true })
+    await writeFile(join(directory, 'lib', 'client.js'), 'export const plugin = true\n')
+    const market = createTeamPluginMarket({
+      root: home,
+      catalogUrl: 'http://127.0.0.1:4000/desktop-plugins/catalog',
+      marketBaseUrl: 'http://127.0.0.1:4000/desktop-plugins/',
+      marketToken: 'capability-token-1234567890abcdef1234567890'
+    }, {
+      home,
+      pluginManager: { listBundles: async () => [{ name: '@team/conditional-installed', installed: true }] },
+      fetch: vi.fn()
+    })
+    const response = await market.handlers.installed()
+    expect((await response.json()).plugins.map(item => item.name)).toEqual(['@team/conditional-installed'])
+  })
   it('resolves host-only plugins and rejects missing declared entries', async () => {
     const hostOnly = await pluginDir('@team/host', { dsh: { bundle: { patch: './cordis.patch.yml' } }, exports: undefined })
     expect((await resolveInstalledPluginPackage('@team/host', hostOnly.home)).manifest.name).toBe('@team/host')
