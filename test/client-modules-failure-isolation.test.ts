@@ -53,19 +53,28 @@ async function loadClientModules(): Promise<ClientModuleExports> {
   return loaded
 }
 
-function boot(inject: string[]): {
+function boot(rows: Array<string | { id: string; inject: string[] }>): {
   rev: string
   entries: Array<{ id: string; url: string; rev: string; inject: string[] }>
   batches: Array<{ phase: string; url: string; rev: string; entries: string[] }>
 } {
+  const entries = rows.map(row => {
+    const id = typeof row === 'string' ? row : row.id
+    return {
+      id,
+      url: `/plugins/${id}/client.js?rev=1`,
+      rev: '1',
+      inject: typeof row === 'string' ? [] : row.inject
+    }
+  })
   return {
     rev: 'boot-1',
-    entries: [{ id: 'broken-plugin', url: '/plugins/broken-plugin/client.js?rev=1', rev: '1', inject }],
-    batches: [{ phase: 'application', url: '/??broken-plugin/client.js&rev=1', rev: '1', entries: ['broken-plugin'] }]
+    entries,
+    batches: [{ phase: 'application', url: '/??all/client.js&rev=1', rev: '1', entries: entries.map(({ id }) => id) }]
   }
 }
 
-function failingLoader(): FakeLoader {
+function failingLoader(message = 'incompatible client API'): FakeLoader {
   const entries = new Map<string, FakeEntry>()
   return {
     ctx: { effect(register) { register() }, on() {} },
@@ -76,7 +85,7 @@ function failingLoader(): FakeLoader {
     async create(options, _parent, _position, settleFailure) {
       expect(settleFailure).toBe(true)
       const id = options.id ?? options.name
-      entries.set(id, { id, options, failure: new Error('incompatible client API') })
+      entries.set(id, { id, options, failure: new Error(message) })
       return id
     },
     resolve(id) {
@@ -88,10 +97,10 @@ function failingLoader(): FakeLoader {
   }
 }
 
-describe('client workbench failure isolation', () => {
-  it('keeps client boot alive and records a failed workbench', async () => {
+describe('client module failure isolation', () => {
+  it('keeps client boot alive and records a failed third-party plugin', async () => {
     const api = await loadClientModules()
-    const wire = boot(['pengbao-desktop-workbenches'])
+    const wire = boot(['broken-plugin'])
     const modules = api.createClientModuleSystem(
       { mode: 'queue', pendingQueue: [] },
       { id: '@deepseek-ai/dsh-client-modules', exports: api },
@@ -105,9 +114,25 @@ describe('client workbench failure isolation', () => {
     }])
   })
 
-  it('still rejects a failed required client module', async () => {
+  it('isolates multiple third-party activation failures without an AggregateError', async () => {
     const api = await loadClientModules()
-    const wire = boot([])
+    const wire = boot(['first-broken', 'second-broken'])
+    const modules = api.createClientModuleSystem(
+      { mode: 'queue', pendingQueue: [] },
+      { id: '@deepseek-ai/dsh-client-modules', exports: api },
+      { boot: wire, staticModules: [] }
+    )
+
+    await expect(modules.entries.start(failingLoader(), modules.manifest)).resolves.toBeUndefined()
+    expect(modules.entries.state.getSnapshot().failures).toEqual([
+      { id: 'first-broken', message: 'Error: incompatible client API' },
+      { id: 'second-broken', message: 'Error: incompatible client API' }
+    ])
+  })
+
+  it('still rejects a failed required core client module with the module id and cause', async () => {
+    const api = await loadClientModules()
+    const wire = boot(['@deepseek-ai/dsh-client-ui-renderer'])
     const modules = api.createClientModuleSystem(
       { mode: 'queue', pendingQueue: [] },
       { id: '@deepseek-ai/dsh-client-modules', exports: api },
@@ -115,7 +140,24 @@ describe('client workbench failure isolation', () => {
     )
 
     await expect(modules.entries.start(failingLoader(), modules.manifest)).rejects.toThrow(
-      'incompatible client API'
+      /@deepseek-ai\/dsh-client-ui-renderer: (?:Error: )?incompatible client API/
+    )
+  })
+
+  it('keeps the failure summary in the fatal error when multiple core modules fail', async () => {
+    const api = await loadClientModules()
+    const wire = boot([
+      '@deepseek-ai/dsh-client-ui-renderer',
+      '@deepseek-ai/dsh-client-ui-chat'
+    ])
+    const modules = api.createClientModuleSystem(
+      { mode: 'queue', pendingQueue: [] },
+      { id: '@deepseek-ai/dsh-client-modules', exports: api },
+      { boot: wire, staticModules: [] }
+    )
+
+    await expect(modules.entries.start(failingLoader(), modules.manifest)).rejects.toThrow(
+      /required client modules failed to activate: @deepseek-ai\/dsh-client-ui-renderer: .*; @deepseek-ai\/dsh-client-ui-chat: /
     )
   })
 })

@@ -82,6 +82,15 @@ window.__ModuleLoader__.load({
 .dsh-template-dialog :disabled{cursor:default;opacity:.55}.dsh-template-delete-copy{margin:0 0 26px;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:1.65;overflow-wrap:anywhere}.dsh-template-error{margin:0;padding:10px 12px;border-radius:10px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .dsh-template-create:focus-visible,.dsh-template-actions button:focus-visible,.dsh-template-dialog :is(button,input,textarea):focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 @media(hover:none){.dsh-template-actions{opacity:1;pointer-events:auto}}@media(hover:hover) and (pointer:fine){.dsh-template-dialog button:hover:not(:disabled){filter:brightness(.94)}.dsh-template-dialog .dsh-template-close:hover{background:var(--dsw-alias-interactive-bg-hover)}}@media(prefers-reduced-motion:reduce){.dsh-template-create,.dsh-template-actions,.dsh-template-dialog footer button{transition:none}}
+.dsh-client-plugin-failures{position:fixed;right:16px;bottom:16px;z-index:1400;box-sizing:border-box;display:grid;gap:8px;width:min(420px,calc(100vw - 32px));max-height:min(50vh,420px);overflow:auto;padding:14px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 12px 32px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);font-size:13px;line-height:1.5}
+.dsh-client-plugin-failures strong{font-size:14px;font-weight:600}
+.dsh-client-plugin-failures p{margin:0;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsh-client-plugin-failures ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.dsh-client-plugin-failures li{padding:6px 8px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.dsh-client-plugin-failures-actions{display:flex;justify-content:flex-end;gap:8px}
+.dsh-client-plugin-failures-actions button{min-height:30px;padding:4px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}
+.dsh-client-plugin-failures-actions button:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-client-plugin-failures-actions button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 `
     const TemplateLibraryControls = { CreateButton: TemplateCreateButton, CardActions: TemplateCardActions, ManagementDialog: TemplateManagementDialog }
 
@@ -848,6 +857,61 @@ window.__ModuleLoader__.load({
       })
     }
 
+    const CLIENT_PLUGIN_FAILURES_NS = 'pengbao-desktop-plugin-failures'
+    const clientPluginFailureMessages = {
+      zh: {
+        title: '部分插件未能加载',
+        description: '以下插件已隔离，其他功能仍可正常使用。可在安全模式或插件管理中停用该插件，然后重新加载页面。',
+        close: '关闭',
+        reload: '重新加载页面'
+      },
+      en: {
+        title: 'Some plugins failed to load',
+        description: 'These plugins were isolated and everything else still works. Disable the plugin in Safe Mode or Plugin Manager, then reload the page.',
+        close: 'Close',
+        reload: 'Reload page'
+      }
+    }
+    function ClientPluginFailureNotice({ state, t }) {
+      const [snapshot, setSnapshot] = React.useState(() => state.getSnapshot())
+      const [dismissed, setDismissed] = React.useState(false)
+      React.useEffect(() => {
+        const update = () => setSnapshot(state.getSnapshot())
+        update()
+        return state.subscribe?.(update)
+      }, [state])
+      const failures = Array.isArray(snapshot?.failures) ? snapshot.failures : []
+      if (dismissed || failures.length === 0) return null
+      const shown = failures.slice(0, 5)
+      return React.createElement('div', {
+        role: 'alert',
+        className: 'dsh-client-plugin-failures',
+        'data-dsh-client-plugin-failures': ''
+      },
+        React.createElement('strong', null, t('title')),
+        React.createElement('ul', null,
+          ...shown.map((failure, index) => React.createElement('li', { key: `${failure.id}:${index}` },
+            `${String(failure.id)}: ${String(failure.message ?? '').slice(0, 300)}`))),
+        failures.length > shown.length && React.createElement('p', null, `+${failures.length - shown.length}`),
+        React.createElement('p', null, t('description')),
+        React.createElement('div', { className: 'dsh-client-plugin-failures-actions' },
+          React.createElement('button', { type: 'button', onClick: () => setDismissed(true) }, t('close')),
+          typeof window !== 'undefined' && typeof window.location?.reload === 'function'
+            ? React.createElement('button', { type: 'button', onClick: () => window.location.reload() }, t('reload'))
+            : null))
+    }
+    function registerClientPluginFailureNotice(ctx, t) {
+      const modules = typeof ctx.get === 'function' ? ctx.get('modules') : undefined
+      const state = modules?.entries?.state
+      if (state === undefined || typeof state.getSnapshot !== 'function' || typeof state.subscribe !== 'function') return
+      ctx.slots.inject('shell.overlay', () =>
+        ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'desktop-client-plugin-failures',
+          order: 30
+        }, (props) => ClientPluginFailureNotice({ ...props, state, t })))
+    }
+
     const inject = ['locale', 'slots', 'remote', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme']
     function apply(ctx) {
       // Shared page surfaces: keep the built-in light palette and lift dark greys together.
@@ -860,6 +924,8 @@ window.__ModuleLoader__.load({
       installConfiguredLinkClicks(ctx)
       applyRepair(ctx)
       ctx.effect(() => ctx.locale.register(ACTIONS_NS, actionMessages))
+      ctx.effect(() => ctx.locale.register(CLIENT_PLUGIN_FAILURES_NS, clientPluginFailureMessages))
+      registerClientPluginFailureNotice(ctx, ctx.locale.bind(CLIENT_PLUGIN_FAILURES_NS))
       installShareFileMenu(ctx)
       const actionText = ctx.locale.bind(ACTIONS_NS)
       ctx.effect(() => {

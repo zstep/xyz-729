@@ -130,7 +130,7 @@ async function loadShellRuntime(): Promise<ShellRuntime> {
   }) as ShellRuntime
 }
 
-async function fixture(failure: 'import' | 'apply' | 'pending', optional = true, requiredConsumer = false) {
+async function fixture(failure: 'import' | 'apply' | 'pending', required = false, requiredConsumer = false) {
   const shell = await loadShellRuntime()
   const source = await readFile(join(projectRoot, 'node_modules/@deepseek-ai/dsh-client-modules/lib/client.js'), 'utf8')
   let api: ClientApi | undefined
@@ -140,10 +140,11 @@ async function fixture(failure: 'import' | 'apply' | 'pending', optional = true,
   })
   if (!api) throw new Error('client module bootstrap did not register')
   const mount = vi.fn(() => () => {})
+  const failureId = required ? '@deepseek-ai/dsh-client-ui-chat' : 'broken-plugin'
   const registrations: Registration[] = [
     { id: 'pengbao-desktop-workbenches', factory: () => ({ apply() {} }) },
     {
-      id: 'broken-plugin',
+      id: failureId,
       factory: () => {
         if (failure === 'import') throw new Error('incompatible third-party API')
         return {
@@ -156,12 +157,11 @@ async function fixture(failure: 'import' | 'apply' | 'pending', optional = true,
     { id: 'renderer', factory: () => ({ apply(ctx: ShellContext) { ctx.reflect.provide('uiRenderer', { mount }) } }) }
   ]
   if (requiredConsumer) registrations.push({
-    id: 'required-consumer',
+    id: '@deepseek-ai/dsh-client-ui-sidebar',
     factory: () => ({ inject: ['missingWorkbenchAPI'], apply() {} })
   })
   const entries = registrations.map(({ id }) => ({
-    id, url: `/??${id}/client.js&rev=1`, rev: '1',
-    inject: id === 'broken-plugin' && optional ? ['pengbao-desktop-workbenches'] : []
+    id, url: `/??${id}/client.js&rev=1`, rev: '1', inject: []
   }))
   const target = { mode: 'queue', pendingQueue: registrations, load: undefined as ((row: Registration) => void) | undefined }
   const modules = api.createClientModuleSystem(target, { id: '@deepseek-ai/dsh-client-modules', exports: api }, {
@@ -176,8 +176,8 @@ async function fixture(failure: 'import' | 'apply' | 'pending', optional = true,
   return { shell, modules, ctx, mount, bootAndMount, target }
 }
 
-describe('real web shell workbench failure isolation', () => {
-  it.each(['import', 'apply', 'pending'] as const)('mounts healthy UI after an optional workbench %s failure', async (failure) => {
+describe('real web shell client module failure isolation', () => {
+  it.each(['import', 'apply', 'pending'] as const)('mounts healthy UI after an optional third-party %s failure', async (failure) => {
     const test = await fixture(failure)
     try {
       await test.bootAndMount()
@@ -192,20 +192,20 @@ describe('real web shell workbench failure isolation', () => {
     }
   })
 
-  it.each(['import', 'apply', 'pending'] as const)('keeps a required %s failure fatal', async (failure) => {
-    const test = await fixture(failure, false)
+  it.each(['import', 'apply', 'pending'] as const)('keeps a required core %s failure fatal with the failed module in the error', async (failure) => {
+    const test = await fixture(failure, true)
     try {
-      await expect(test.bootAndMount()).rejects.toThrow()
+      await expect(test.bootAndMount()).rejects.toThrow('@deepseek-ai/dsh-client-ui-chat')
       expect(test.mount).not.toHaveBeenCalled()
     } finally {
       await test.ctx.fiber.dispose()
     }
   })
 
-  it('keeps a required consumer waiting for an optional plugin service fatal', async () => {
-    const test = await fixture('import', true, true)
+  it('keeps a required core consumer waiting for a failed plugin service fatal', async () => {
+    const test = await fixture('import', false, true)
     try {
-      await expect(test.bootAndMount()).rejects.toThrow('required-consumer')
+      await expect(test.bootAndMount()).rejects.toThrow('@deepseek-ai/dsh-client-ui-sidebar')
       expect(test.mount).not.toHaveBeenCalled()
     } finally {
       await test.ctx.fiber.dispose()

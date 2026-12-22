@@ -1882,7 +1882,7 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.boot, async event => {
     assertDesktopSender(event, ['app'])
-    return bootSession.readBoot()
+    return bootSession.readLiveBoot()
   })
   restartDesktop = async () => {
     if (quitting || window.isDestroyed()) return false

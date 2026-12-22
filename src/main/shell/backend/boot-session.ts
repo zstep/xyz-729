@@ -61,6 +61,46 @@ export class DesktopBootSession {
     }
   }
 
+  /**
+   * Current Host boot injections for a page load, followed by the startup
+   * snapshot as a fallback. Hot-installed plugins change the Host client
+   * module graph after the ready event; serving only the frozen startup rows
+   * keeps a refreshed page on a retired graph whose entries may no longer be
+   * served. The Host route authenticates with the same boot cookie.
+   */
+  async readLiveBoot(fetcher: typeof fetch = globalThis.fetch): Promise<DesktopBootPayload> {
+    await this.attempt
+    const ready = this.published
+    if (ready === undefined) throw new Error('Desktop Host is unavailable')
+    const initial: DesktopBootPayload = {
+      injections: ready.injections,
+      streamBaseUrl: new URL(ready.url).origin
+    }
+    try {
+      const endpoint = new URL('/api/desktop/boot', ready.url)
+      if (endpoint.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(endpoint.hostname)) return initial
+      const response = await fetcher(endpoint, {
+        method: 'GET',
+        headers: { cookie: ready.cookie },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5_000)
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        return initial
+      }
+      const payload: unknown = await response.json()
+      if (payload === null || typeof payload !== 'object' || !('injections' in payload) || !Array.isArray(payload.injections)) return initial
+      if (this.published !== ready) return this.readBoot()
+      return {
+        injections: payload.injections,
+        streamBaseUrl: initial.streamBaseUrl
+      }
+    } catch {
+      return initial
+    }
+  }
+
   documentTarget(frontendRoot: string): DesktopBootDocument {
     const ready = this.published
     if (ready === undefined || ready.cookie.length === 0) return { frontendRoot }

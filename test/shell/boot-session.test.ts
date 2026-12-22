@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DesktopBackendController, type DesktopBackendHost } from '../../src/main/shell/backend/backend-controller'
 import { DesktopBootSession, retainDesktopBoot, type DesktopBootReady } from '../../src/main/shell/backend/boot-session'
 import { dispatchAppDocument } from '../../src/main/shell/window/web-document'
@@ -75,6 +75,61 @@ describe('desktop boot session', () => {
     await expect(starting).rejects.toThrow('host down')
     await expect(session.readBoot()).rejects.toThrow('host down')
     expect(session.ready).toBeUndefined()
+  })
+
+  it('reads the live Host boot graph on page load with the stored boot cookie', async () => {
+    const session = new DesktopBootSession()
+    const generation = session.suspend()
+    session.publish(generation, bootReady('4010', ['initial']))
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      expect(String(input)).toBe('http://127.0.0.1:4010/api/desktop/boot')
+      expect(init?.method).toBe('GET')
+      expect(init?.headers).toEqual({ cookie: 'dsh=session' })
+      return Response.json({ injections: ['live-after-hmr'] })
+    })
+    await expect(session.readLiveBoot(fetcher)).resolves.toEqual({
+      injections: ['live-after-hmr'],
+      streamBaseUrl: 'http://127.0.0.1:4010'
+    })
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to the startup injections when the live boot route fails or returns an invalid payload', async () => {
+    const session = new DesktopBootSession()
+    const generation = session.suspend()
+    session.publish(generation, bootReady('4010', ['initial']))
+    const failed = vi.fn<typeof fetch>(async () => new Response('missing', { status: 404 }))
+    await expect(session.readLiveBoot(failed)).resolves.toEqual({
+      injections: ['initial'],
+      streamBaseUrl: 'http://127.0.0.1:4010'
+    })
+    const malformed = vi.fn<typeof fetch>(async () => Response.json({ injections: null }))
+    await expect(session.readLiveBoot(malformed)).resolves.toEqual({
+      injections: ['initial'],
+      streamBaseUrl: 'http://127.0.0.1:4010'
+    })
+    const offline = vi.fn<typeof fetch>(async () => { throw new Error('connection refused') })
+    await expect(session.readLiveBoot(offline)).resolves.toEqual({
+      injections: ['initial'],
+      streamBaseUrl: 'http://127.0.0.1:4010'
+    })
+  })
+
+  it('does not return a stale live boot payload after the Host generation changed', async () => {
+    const session = new DesktopBootSession()
+    const first = session.suspend()
+    session.publish(first, bootReady('4010', ['first']))
+    let finish!: (response: Response) => void
+    const fetcher = vi.fn<typeof fetch>(() => new Promise<Response>(resolve => { finish = resolve }))
+    const pending = session.readLiveBoot(fetcher)
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    const second = session.suspend()
+    session.publish(second, bootReady('4011', ['second']))
+    finish(Response.json({ injections: ['stale-first'] }))
+    await expect(pending).resolves.toEqual({
+      injections: ['second'],
+      streamBaseUrl: 'http://127.0.0.1:4011'
+    })
   })
 })
 
