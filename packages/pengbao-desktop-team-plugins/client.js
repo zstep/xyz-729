@@ -50,8 +50,17 @@ window.__ModuleLoader__.load({
       { id: 'other', name: { zh: '其他', en: 'Other' } }
     ]
 
+    let hostLocale
+    const FALLBACK_LOCALE_SNAPSHOT = Object.freeze({
+      active: typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '') ? 'zh' : 'en',
+      revision: 0
+    })
+    const localeSnapshot = () => hostLocale?.getSnapshot?.() || FALLBACK_LOCALE_SNAPSHOT
+    const localeActive = () => localeSnapshot().active || FALLBACK_LOCALE_SNAPSHOT.active
+    const subscribeHostLocale = (listener) => hostLocale?.subscribe?.(listener) || (() => {})
+    const useHostLocale = () => React.useSyncExternalStore(subscribeHostLocale, localeSnapshot)
     function isZh() {
-      return typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '')
+      return /^zh/i.test(String(localeActive()))
     }
     function t(key) {
       const table = isZh() ? team.zh : team.en
@@ -186,9 +195,9 @@ window.__ModuleLoader__.load({
         .dshTpEmpty{width:100%;box-sizing:border-box;border:1px dashed var(--dsw-alias-border-l2);border-radius:14px;padding:44px 20px;text-align:center;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-module-platform)}
         .dshTpEmpty strong{display:block;font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);margin-bottom:4px}
         .dshTpBadge{border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:2px 9px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
-        .dshTpModalBackdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:1000;padding:24px;box-sizing:border-box}
+        .dshTpModalBackdrop{position:fixed;inset:0;-webkit-app-region:no-drag;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:1000;padding:24px;box-sizing:border-box}
         .dshTpModalBackdropTop{z-index:1100;background:rgba(0,0,0,.35)}
-        .dshTpModal{width:min(720px,94vw);max-height:90vh;overflow:auto;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:16px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box;box-shadow:0 18px 48px rgba(0,0,0,.28)}
+        .dshTpModal{width:min(720px,94vw);max-height:90vh;overflow:auto;-webkit-app-region:no-drag;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:16px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box;box-shadow:0 18px 48px rgba(0,0,0,.28)}
         .dshTpModalAccess{width:min(560px,94vw);max-height:84vh;overflow:hidden}
         .dshTpModalHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
         .dshTpModalHead h3{margin:0;font-size:16px;font-weight:600;line-height:24px;color:var(--dsw-alias-label-primary)}
@@ -255,6 +264,7 @@ window.__ModuleLoader__.load({
     }
 
     function TeamPluginsTab() {
+      useHostLocale()
       React.useEffect(ensureStyles, [])
       const [catalog, setCatalog] = React.useState([])
       const [categories, setCategories] = React.useState(DEFAULT_CATEGORIES)
@@ -540,6 +550,7 @@ window.__ModuleLoader__.load({
         setAccessSelectedUsers([]); setAccessSelectedTeams([]); setAccessSelectedGroups([])
       }
       const visibilityTitle = key => (key === 'public' ? t('visibilityPublic') : key === 'private' ? t('visibilityPrivate') : t(key))
+      const closeShareModal = () => { setAddAccessOpen(false); setShareOpen(false) }
 
       const renderAccessItem = item => h('div', { key: item.key, className: 'dshTpAccessItem' },
         h('span', { className: `dshTpAvatar${item.type === 'team' ? ' dshTpAvatarTeam' : item.type === 'group' ? ' dshTpAvatarGroup' : ''}`, 'aria-hidden': 'true' }, initialOf(item.name)),
@@ -570,11 +581,11 @@ window.__ModuleLoader__.load({
                 ...options.map(option => h('option', { key: option.value, value: option.value }, visibilityTitle(option.labelKey)))),
               h('small', { className: 'dshTpMeta' }, t('legacyHint')))
 
-      const modal = shareOpen && h('div', { className: 'dshTpModalBackdrop', role: 'presentation', onClick: () => { if (!sharing && !addAccessOpen) setShareOpen(false) } },
-        h('div', { className: 'dshTpModal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-tp-share-title', onClick: event => event.stopPropagation() },
+      const modal = shareOpen && h('div', { className: 'dshTpModalBackdrop', role: 'presentation', 'data-window-drag-exclude': true, onClick: () => { if (!addAccessOpen) closeShareModal() } },
+        h('div', { className: 'dshTpModal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-tp-share-title', 'data-window-drag-exclude': true, onClick: event => event.stopPropagation() },
           h('div', { className: 'dshTpModalHead' },
             h('h3', { id: 'dsh-tp-share-title' }, t('shareTitle')),
-            h('button', { type: 'button', className: 'dshTpIconBtn', 'aria-label': t('close'), onClick: () => { if (!sharing) setShareOpen(false) } }, '×')),
+            h('button', { type: 'button', className: 'dshTpIconBtn', 'aria-label': t('close'), onClick: event => { event.preventDefault(); event.stopPropagation(); closeShareModal() } }, '×')),
           installed.length === 0 && h('div', { className: 'dshTpNotice' }, t('noInstalled')),
           h('div', { className: 'dshTpField' }, h('label', null, t('plugin')),
             h('select', { value: sharePlugin, onChange: event => choosePlugin(event.target.value), disabled: sharing }, ...installed.map(item => h('option', { key: item.name, value: item.name }, `${item.name} v${item.version}`)))),
@@ -589,14 +600,14 @@ window.__ModuleLoader__.load({
             ...auditGroups.map(item => h('label', { key: item.id, className: 'dshTpCheck' }, h('input', { type: 'checkbox', checked: selectedGroups.includes(item.id), onChange: () => toggle(selectedGroups, setSelectedGroups, item.id) }), item.name))),
           shareError && h('div', { className: 'dshTpVisibilityHint dshTpHintError', role: 'alert' }, shareError),
           h('div', { className: 'dshTpModalFooter' },
-            h('button', { type: 'button', className: 'dshTpBtn', onClick: () => setShareOpen(false), disabled: sharing }, t('cancel')),
+            h('button', { type: 'button', className: 'dshTpBtn', onClick: () => closeShareModal(), disabled: sharing }, t('cancel')),
             h('button', { type: 'button', className: 'dshTpBtn dshTpBtnPrimary', onClick: () => { void submitShare() }, disabled: sharing || !sharePlugin }, sharing ? t('busy') : t('confirmPublish')))))
 
-      const addAccessModal = shareOpen && addAccessOpen && supportsGrants && h('div', { className: 'dshTpModalBackdrop dshTpModalBackdropTop', role: 'presentation', onClick: () => setAddAccessOpen(false) },
-        h('div', { className: 'dshTpModal dshTpModalAccess', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-tp-add-access-title', onClick: event => event.stopPropagation() },
+      const addAccessModal = shareOpen && addAccessOpen && supportsGrants && h('div', { className: 'dshTpModalBackdrop dshTpModalBackdropTop', role: 'presentation', 'data-window-drag-exclude': true, onClick: () => setAddAccessOpen(false) },
+        h('div', { className: 'dshTpModal dshTpModalAccess', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-tp-add-access-title', 'data-window-drag-exclude': true, onClick: event => event.stopPropagation() },
           h('div', { className: 'dshTpModalHead' },
             h('h3', { id: 'dsh-tp-add-access-title' }, t('addAccessTitle')),
-            h('button', { type: 'button', className: 'dshTpIconBtn', 'aria-label': t('close'), onClick: () => setAddAccessOpen(false) }, '×')),
+            h('button', { type: 'button', className: 'dshTpIconBtn', 'aria-label': t('close'), onClick: event => { event.preventDefault(); event.stopPropagation(); setAddAccessOpen(false) } }, '×')),
           h('div', { className: 'dshTpAccessBody' },
             h('div', { className: 'dshTpAccessSearch' },
               h('input', { type: 'search', placeholder: t('searchAccessPlaceholder'), 'aria-label': t('searchLabel'), value: accessQuery, onChange: event => setAccessQuery(event.target.value) })),
@@ -647,17 +658,21 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: `dshTpChip${category === 'all' ? ' dshTpChipActive' : ''}`, onClick: () => setCategory('all') }, t('all')),
               ...activeCategories.map(item => h('button', { key: item.id, type: 'button', className: `dshTpChip${category === item.id ? ' dshTpChipActive' : ''}`, onClick: () => setCategory(category === item.id ? 'all' : item.id) }, categoryLabel(item))))),
           loading && catalog.length === 0 && h('div', { className: 'dshTpNotice' }, t('loading')),
-          error && h('div', { className: 'dshTpNotice dshTpNoticeError', role: 'alert' }, h('span', { style: { flex: 1 } }, `${t('error')}：${error}`), h('button', { type: 'button', className: 'dshTpBtn dshTpBtnSmall', onClick: () => { void load() } }, t('retry'))),
+          error && h('div', { className: 'dshTpNotice dshTpNoticeError', role: 'alert' }, h('span', { style: { flex: 1 } }, `${t('error')}${isZh() ? '：' : ': '}${error}`), h('button', { type: 'button', className: 'dshTpBtn dshTpBtnSmall', onClick: () => { void load() } }, t('retry'))),
           !loading && !error && visible.length === 0 && h('div', { className: 'dshTpEmpty' }, h('strong', null, t('empty')), h('span', null, t('subtitle'))),
           visible.length > 0 && h('div', { className: 'dshTpCards' }, ...visible.map(entry => {
             const version = installedVersion(entry.packageName)
             const recorded = Boolean(installs[entry.id])
             const isInstalled = version !== undefined
             const updateAvailable = isInstalled && version !== entry.version && recorded
+            const displayName = isZh() ? (entry.name || entry.nameEn || entry.packageName) : (entry.nameEn || entry.name || entry.packageName)
+            const displayDescription = isZh()
+              ? (entry.description?.zh || entry.description?.en || '')
+              : (entry.description?.en || entry.description?.zh || '')
             return h('div', { className: 'dshTpCard', key: entry.id },
-              h('div', { className: 'dshTpCardTitle' }, h('span', null, entry.name), h('span', { className: 'dshTpBadge' }, `v${entry.version}`)),
+              h('div', { className: 'dshTpCardTitle' }, h('span', null, displayName), h('span', { className: 'dshTpBadge' }, `v${entry.version}`)),
               h('div', { className: 'dshTpMeta' }, h('span', null, entry.owner), h('span', null, entry.packageName), h('span', { className: 'dshTpBadge' }, visibilitySummary(entry))),
-              h('div', { className: 'dshTpDesc' }, entry.description?.zh || entry.description?.en || ''),
+              h('div', { className: 'dshTpDesc' }, displayDescription),
               h('div', { className: 'dshTpActions' },
                 !isInstalled && h('button', { type: 'button', className: 'dshTpBtn dshTpBtnPrimary', disabled: busy === entry.id, onClick: () => { void doInstall(entry) } }, busy === entry.id ? '…' : t('install')),
                 updateAvailable && h('button', { type: 'button', className: 'dshTpBtn dshTpBtnPrimary', disabled: busy === entry.id, onClick: () => { void doInstall(entry) } }, t('update')),
@@ -669,12 +684,16 @@ window.__ModuleLoader__.load({
         addAccessModal)
     }
     function apply(ctx) {
+      hostLocale = ctx?.locale || (typeof ctx?.get === 'function' ? ctx.get('locale') : undefined)
       ctx.effect(ensureStyles, 'team plugins: styles')
+      if (hostLocale && typeof hostLocale.register === 'function') {
+        ctx.effect(() => hostLocale.register('pengbao-desktop-team-plugins', { zh: team.zh, en: team.en }), 'team plugins: dictionaries')
+      }
       ctx.slots.inject('plugins.tab', () => ctx.slots.register({ name: 'plugins.tab', id: 'team-plugins', order: 20, label: () => t('team') }, TeamPluginsTab))
     }
     return {
       apply,
-      inject: ['slots'],
+      inject: ['slots', 'locale'],
       TeamPluginsTab,
       DEFAULT_CATEGORIES,
       permissionOptions,

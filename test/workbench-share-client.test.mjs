@@ -246,4 +246,32 @@ describe('workbench share modal access grants', () => {
     expect(source).toMatch(/\.dshWbShareAvatarTeam\{[^}]*var\(--dsw-alias-state-business-primary\)/)
     expect(source).toContain('body[data-ds-dark-theme] .dshWbShareAvatarGroup')
   })
+
+  it('updates share and add-access dialogs immediately when the host locale changes', async () => {
+    let snapshot = { active: 'zh', revision: 0 }
+    const listeners = new Set()
+    const locale = {
+      getSnapshot: () => snapshot,
+      subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
+      setLocale(active) {
+        snapshot = { active, revision: snapshot.revision + 1 }
+        for (const listener of [...listeners]) listener()
+      }
+    }
+    const shareService = service({ users: [{ id: 'u-bob', name: 'Bob', email: 'bob@example.com' }] })
+    shareService.ctx = { locale }
+    const { dom } = await mountShare(shareService)
+    const dialog = dom.window.document.querySelector('[role=dialog]')
+    expect(dialog.textContent).toContain('分享到团队市场')
+    await act(async () => { button(dialog, '添加访问').click() })
+    const addDialog = dom.window.document.querySelector('[aria-labelledby="dsh-wb-add-access-title"]')
+    expect(addDialog.textContent).toContain('添加访问')
+    await act(async () => { locale.setLocale('en') })
+    expect(dom.window.document.querySelector('[role=dialog]').textContent).toContain('Share to Team Market')
+    expect(dom.window.document.querySelector('[aria-labelledby="dsh-wb-add-access-title"]').textContent).toContain('Add access')
+    expect(button(dom.window.document.querySelector('[aria-labelledby="dsh-wb-add-access-title"]'), 'Cancel')).toBeTruthy()
+    await act(async () => { locale.setLocale('zh') })
+    expect(dom.window.document.querySelector('[aria-labelledby="dsh-wb-add-access-title"]').textContent).toContain('添加访问')
+    expect(dom.window.document.querySelector('[role=dialog]').textContent).toContain('分享到团队市场')
+  })
 })

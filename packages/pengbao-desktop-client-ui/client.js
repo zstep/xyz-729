@@ -359,7 +359,10 @@ window.__ModuleLoader__.load({
       }
     }
 
+    let hostLocale
     function shareIsChinese() {
+      const active = hostLocale?.getSnapshot?.().active
+      if (typeof active === 'string') return /^zh/i.test(active)
       return document.documentElement.lang?.toLowerCase().startsWith('zh')
     }
 
@@ -914,6 +917,7 @@ window.__ModuleLoader__.load({
 
     const inject = ['locale', 'slots', 'remote', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme']
     function apply(ctx) {
+      hostLocale = ctx.locale
       // Shared page surfaces: keep the built-in light palette and lift dark greys together.
       ctx.effect(() => ctx.theme.overrideTokens('pengbao-desktop-client-ui', {
         '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' },

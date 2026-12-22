@@ -2713,6 +2713,7 @@ Start by asking for the first piece of information still missing.`,
       h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: '55vh', overflowY: 'auto', margin: 0 } }, service.instructionPreview))
     }
     function ShareAccessModal({ service, audience, busy, selectedUserIds, selectedGroupIds, selectedTeamIds, userDirectory: initialDirectory, onAdd, onClose }) {
+      useHostLocale(service)
       const dialogRef = React.useRef(null)
       const [query, setQuery] = React.useState('')
       const [users, setUsers] = React.useState([])
@@ -2823,6 +2824,7 @@ Start by asking for the first piece of information still missing.`,
         ), document.body)
     }
     function ShareWorkbenchModal({ service, entry, categories, onClose, onShared }) {
+      useHostLocale(service)
       const dialogRef = React.useRef(null)
       const [audience, setAudience] = React.useState(null)
       const [audienceLoading, setAudienceLoading] = React.useState(false)
