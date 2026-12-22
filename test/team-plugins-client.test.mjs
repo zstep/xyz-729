@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 
 let cachedClient
@@ -111,6 +112,22 @@ describe('team plugins client', () => {
     ])).toEqual({ mode: 'private', users: ['u1'], groups: ['g1'], teams: ['t1'] })
     expect(client.selectionFromGrants([])).toEqual({ mode: 'private', users: [], groups: [], teams: [] })
     expect(client.selectionFromGrants(undefined)).toEqual({ mode: 'private', users: [], groups: [], teams: [] })
+  })
+
+  it('styles the team tab and publish modal with host light/dark design tokens', async () => {
+    const source = await readFile(new URL('../packages/pengbao-desktop-team-plugins/client.js', import.meta.url), 'utf8')
+    const css = /style\.textContent = `([\s\S]*?)`/.exec(source)?.[1] ?? ''
+    expect(css).not.toBe('')
+    expect(css).not.toMatch(/var\(--dsh-/)
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(css).toMatch(/\.dshTpPage\{[^}]*color:var\(--dsw-alias-label-primary\)/)
+    expect(css).toMatch(/\.dshTpCard\{[^}]*background:var\(--dsw-alias-bg-module-platform\)/)
+    expect(css).toMatch(/\.dshTpModal\{[^}]*background:var\(--dsw-alias-bg-layer-1\)[^}]*color:var\(--dsw-alias-label-primary\)/)
+    expect(css).toMatch(/\.dshTpField input:not\(\[type=checkbox\]\),\.dshTpField textarea,\.dshTpField select\{[^}]*background:var\(--dsw-alias-bg-layer-1\)[^}]*color:var\(--dsw-alias-label-primary\)/)
+    expect(css).toMatch(/\.dshTpField>label\{[^}]*color:var\(--dsw-alias-label-primary\)/)
+    expect(css).toContain('body[data-ds-dark-theme] .dshTpAvatarGroup')
+    expect(css).toContain('var(--dsw-alias-button-primary-fill)')
+    expect(css).toContain('var(--dsw-alias-state-error-primary)')
   })
 
   it('keeps built-in categories so the publish form works when the catalog is unavailable', async () => {

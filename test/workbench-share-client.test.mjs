@@ -235,4 +235,15 @@ describe('workbench share modal access grants', () => {
     const visibility = dialog.querySelector('select[aria-label="可见范围"]')
     expect([...visibility.options].map(option => option.value)).toEqual(['everyone', 'groups', 'private'])
   })
+
+  it('uses host theme tokens for the share modal and access list styling', () => {
+    expect(source).not.toContain('#6b8df5')
+    expect(source).not.toContain('#b7791f')
+    expect(source).toContain('--dsw-alias-bg-layer-1')
+    expect(source).toContain('--dsw-alias-label-primary')
+    expect(source).toMatch(/\.dshWbModal\{[^}]*background:var\(--dsw-alias-bg-layer-1\)[^}]*color:var\(--dsw-alias-label-primary\)/)
+    expect(source).toContain('.dshWbShareForm select option{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}')
+    expect(source).toMatch(/\.dshWbShareAvatarTeam\{[^}]*var\(--dsw-alias-state-business-primary\)/)
+    expect(source).toContain('body[data-ds-dark-theme] .dshWbShareAvatarGroup')
+  })
 })
