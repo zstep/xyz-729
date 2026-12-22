@@ -51,6 +51,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:pengbao-desktop-package-services',
   'include:pengbao-desktop-market-installer',
   'include:pengbao-desktop-team-plugins',
+  'include:pengbao-desktop-web-search',
   'include:pengbao-desktop-workbenches',
   'include:dsh-ppt-composer',
   'include:entry-customization',
@@ -459,7 +460,7 @@ const nativeComputerUse = [
   else expect(ids).toContain('include:ui-cua')
   expect(ids.includes('include:deepseek-chat-import')).toBe(mode === 'desktop')
   expect(ids).not.toContain('include:remote-connection')
-  for (const id of ['include:pengbao-desktop-office', 'include:pengbao-desktop-openui', 'include:dsh-ppt-composer', 'include:pengbao-desktop-workbenches', 'include:pengbao-desktop-team-plugins', 'include:pengbao-desktop-market-installer', 'include:dsh-image-generation', 'include:pengbao-desktop-package-services']) {
+  for (const id of ['include:pengbao-desktop-office', 'include:pengbao-desktop-openui', 'include:dsh-ppt-composer', 'include:pengbao-desktop-workbenches', 'include:pengbao-desktop-web-search', 'include:pengbao-desktop-team-plugins', 'include:pengbao-desktop-market-installer', 'include:dsh-image-generation', 'include:pengbao-desktop-package-services']) {
     expect(ids.includes(id)).toBe(mode === 'desktop')
   }
   expect(ids.includes('include:pengbao-desktop-model-service')).toBe(mode === 'desktop')

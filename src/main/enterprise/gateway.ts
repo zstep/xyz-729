@@ -9,14 +9,17 @@ import { createNativeVideoGateway, type NativeVideoLease, type VideoCatalogRow }
 import { createPluginConfigurationGateway, type PluginConfigurationLease } from './plugin-configuration-gateway'
 import { createMcpProxy, type PengbaoMcpLease } from './mcp-proxy'
 import { createWorkbenchMarketProxy, type PengbaoWorkbenchMarketLease } from './workbench-market-proxy'
+import { createWebSearchProxy, type PengbaoWebSearchLease } from './web-search-proxy'
 import { clientAccessConfigured, entryClientAccess, type ClientAccess, type ClientSurface } from './client-access'
 export type { PluginConfigurationLease, PluginConfigurationPolicy } from './plugin-configuration-gateway'
 export type { PengbaoMcpLease } from './mcp-proxy'
 export type { PengbaoWorkbenchMarketLease } from './workbench-market-proxy'
+export type { PengbaoWebSearchLease } from './web-search-proxy'
 
 const DEFAULT_MCP_UPSTREAM_URL = 'https://data.ecombus.net/mcp'
 const WORKBENCH_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/workbenches`
 const TEAM_PLUGIN_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/plugins`
+const WEB_SEARCH_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/web-search`
 const WORKBENCH_MARKET_MAX_BODY_BYTES = 16 * 1024 * 1024
 
 const TOP_LEVEL = ['model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'temperature', 'max_tokens', 'max_completion_tokens', 'top_p', 'stop', 'frequency_penalty', 'presence_penalty', 'seed', 'response_format', 'reasoning_effort'] as const
@@ -84,6 +87,8 @@ export interface PengbaoGatewayOptions {
   /** Fixed Pengbao workbench market upstream; only tests override the default. */
   workbenchMarketUpstreamUrl?: string
   teamPluginMarketUpstreamUrl?: string
+  /** Fixed Pengbao web search upstream; only tests override the default. */
+  webSearchUpstreamUrl?: string
   /** Preferred loopback port; falls back to an ephemeral port when unavailable. */
   listenPort?: number
   /** Stable per-account manual configuration credential. */
@@ -110,6 +115,8 @@ export interface PengbaoGateway {
   createMcpLease: () => PengbaoMcpLease
   /** Issue a loopback-only workbench market lease; the gateway injects the account JWT upstream. */
   createWorkbenchMarketLease: () => PengbaoWorkbenchMarketLease
+  /** Issue a loopback-only web search/fetch lease; the gateway injects the account JWT upstream. */
+  createWebSearchLease: () => PengbaoWebSearchLease
   /** Replace the account bearer token after a native session refresh. */
   updateJwt: (token: string) => void
   createTeamPluginMarketLease: () => PengbaoWorkbenchMarketLease
@@ -346,6 +353,14 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     allowedAuthority: () => authority,
     routePrefix: '/desktop-plugins'
   })
+  const webSearch = createWebSearchProxy({
+    upstreamUrl: options.webSearchUpstreamUrl ?? WEB_SEARCH_UPSTREAM_URL,
+    getJwt: () => jwt,
+    fetch: upstreamFetch,
+    maxBodyBytes: maxBody,
+    timeoutMs: Math.max(timeout, 120_000),
+    allowedAuthority: () => authority
+  })
   let manualRevoke: (() => void) | undefined
   if (manualToken !== undefined) {
     const grant: ModelGrant = { credential: Buffer.from(`Bearer ${manualToken}`),
@@ -393,6 +408,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     if (req.url === '/mcp' || req.url?.startsWith('/mcp?')) return mcp.handle(req, res)
     if (req.url === '/desktop-workbenches' || req.url?.startsWith('/desktop-workbenches/') || req.url?.startsWith('/desktop-workbenches?')) return workbenchMarket.handle(req, res)
     if (req.url === '/desktop-plugins' || req.url?.startsWith('/desktop-plugins/') || req.url?.startsWith('/desktop-plugins?')) return teamPluginMarket.handle(req, res)
+    if (req.url === '/desktop-web-search' || req.url?.startsWith('/desktop-web-search/') || req.url?.startsWith('/desktop-web-search?')) return webSearch.handle(req, res)
     // Image routes authenticate against runtime-scoped image leases, never chat-only credentials.
     if (req.url?.startsWith('/v1/image-generation/') || req.url?.startsWith('/v1/images/')) {
       const supplied = Buffer.from(req.headers.authorization ?? '')
@@ -947,6 +963,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     createPluginConfigurationLease: pluginConfiguration.createLease,
     createMcpLease: mcp.createLease,
     createWorkbenchMarketLease: workbenchMarket.createLease,
+    createWebSearchLease: webSearch.createLease,
     createTeamPluginMarketLease: teamPluginMarket.createLease,
     updateJwt,
     publishHtml,
@@ -963,6 +980,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       const mcpStopped = mcp.stop()
       const workbenchMarketStopped = workbenchMarket.stop()
       const teamPluginMarketStopped = teamPluginMarket.stop()
+      const webSearchStopped = webSearch.stop()
       for (const grant of modelGrants) revokeModelGrant(grant)
       credential = Buffer.alloc(0)
       jwt = ''
@@ -971,6 +989,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
         mcpStopped,
         workbenchMarketStopped,
         teamPluginMarketStopped,
+        webSearchStopped,
         new Promise<void>(resolve => {
           server.close(() => resolve())
           server.closeAllConnections()

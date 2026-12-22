@@ -71,6 +71,10 @@ function desktopNormalRows(): DesktopInsertRow[] {
       name: 'pengbao-desktop-market-installer'
     },
     {
+      id: 'pengbao-desktop-web-search',
+      name: 'pengbao-desktop-web-search'
+    },
+    {
       id: 'pengbao-desktop-workbenches',
       name: 'pengbao-desktop-workbenches',
       config: {

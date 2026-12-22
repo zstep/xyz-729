@@ -302,6 +302,7 @@
     "pengbao-desktop-package-services": "file:packages/pengbao-desktop-package-services",
     "pengbao-desktop-preset-transfer": "file:packages/pengbao-desktop-preset-transfer",
     "pengbao-desktop-team-plugins": "file:packages/pengbao-desktop-team-plugins",
+    "pengbao-desktop-web-search": "file:packages/pengbao-desktop-web-search",
     "pengbao-desktop-workbenches": "file:packages/pengbao-desktop-workbenches",
     "dsh-image-generation": "file:packages/dsh-image-generation",
     "dsh-ppt": "file:packages/ppt-runtime/core",

@@ -57,7 +57,7 @@ index b4131a6..62c46b6 100644
 diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek-ai/dsh/package.json
 --- a/node_modules/@deepseek-ai/dsh/package.json
 +++ b/node_modules/@deepseek-ai/dsh/package.json
-@@ -123,6 +123,22 @@
+@@ -123,6 +123,23 @@
      "@deepseek-ai/dsh-session-auto-resume": "0.3.0-rc.2",
      "@deepseek-ai/dsh-client-ui-exec-host": "0.3.0-rc.2"
    },
@@ -73,6 +73,7 @@ diff --git a/node_modules/@deepseek-ai/dsh/package.json b/node_modules/@deepseek
 +    "react-dom": "19.3.1",
 +    "pengbao-desktop-onboarding": "0.1.0",
 +    "pengbao-desktop-workbenches": "0.1.0",
++    "pengbao-desktop-web-search": "0.1.0",
 +    "pengbao-desktop-team-plugins": "0.1.0",
 +    "pengbao-desktop-office": "0.1.0",
 +    "pengbao-desktop-openui": "0.1.0"
