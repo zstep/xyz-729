@@ -324,9 +324,13 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     async fetch(request) {
       try {
-        const query = new URL(request.url).searchParams.get('query') ?? ''
-        if (query.trim() === '') return Response.json({ users: [] }, { headers: { 'cache-control': 'no-store' } })
-        return Response.json(await marketRequest(`users?query=${encodeURIComponent(query)}`), { headers: { 'cache-control': 'no-store' } })
+        const params = new URL(request.url).searchParams
+        const query = (params.get('query') ?? '').trim()
+        const rawLimit = Number(params.get('limit'))
+        const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(50, rawLimit) : 20
+        const search = new URLSearchParams({ limit: String(limit) })
+        if (query !== '') search.set('query', query)
+        return Response.json(await marketRequest(`users?${search.toString()}`), { headers: { 'cache-control': 'no-store' } })
       } catch (error) { return installFailure(error, '无法搜索用户。') }
     }
   })

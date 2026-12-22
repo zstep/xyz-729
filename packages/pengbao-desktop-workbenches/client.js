@@ -161,7 +161,9 @@ Start by asking for the first piece of information still missing.`,
       '卸载原生插件失败。': 'Could not uninstall the plugin.', '卸载原生插件未生效。': 'Plugin uninstallation did not take effect.', '原生插件卸载服务不可用。': 'The plugin uninstaller is unavailable.', '原生插件卸载服务不可用，请重启后重试。': 'The plugin uninstaller is unavailable. Restart and retry.', '另一个工作台正在安装，请稍候。': 'Another workbench is installing. Please wait.',
       '工作区当前不可用。': 'This workspace is unavailable.', '工作台功能已关闭。': 'Workbenches are turned off.', '工作台安装状态尚未确认，不能移除残留记录。': 'Installation status is not yet confirmed. The stale record cannot be removed.', '工作台已在其他窗口更新，请重新加载后再操作。': 'This workbench changed in another window. Reload and try again.', '工作台已移除或不可用。': 'This workbench was removed or is unavailable.', '工作台当前不可用。': 'This workbench is unavailable.', '工作台插件已关闭，请先开启。': 'The workbench plugin is off. Turn it on first.', '工作台插件已安装，但启动后未注册。请重新加载或重试安装。': 'The workbench plugin is installed but did not register on startup. Reload or retry installation.', '工作台插件当前不可用。': 'The workbench plugin is unavailable.', '工作台更改尚未保存，请先重新加载。': 'Workbench changes were not saved. Reload first.',
       '市场安装记录无效。': 'The market installation record is invalid.', '当前安装方式不支持应用内卸载。请使用原安装方式移除，并重启 Harness。': 'This installation cannot be uninstalled in the app. Remove it using the original installation method, then restart Harness.', '插件状态切换失败。': 'Could not change plugin state.', '无法切换插件状态。': 'Could not change plugin state.', '无法定位此插件的安装来源。请使用原安装方式移除，并重启 Harness。': 'The plugin installation source cannot be located. Remove it using the original method, then restart Harness.', '无法确定此工作台的原生插件状态。': 'Could not determine this workbench plugin status.', '暂时无法读取插件状态，请重启后重试。': 'Could not read plugin status. Restart and retry.', '未找到可卸载的原生插件，请检查安装来源。': 'No uninstallable plugin was found. Check its installation source.', '本机工作台版本高于市场版本，已取消安装以避免降级。': 'The installed workbench is newer than the market version. Installation was cancelled to avoid a downgrade.', '此会话已属于另一个工作台，不能重新绑定。': 'This session already belongs to another workbench and cannot be relinked.', '此工作区已从当前工作台移除。请重新添加该文件夹。': 'This workspace was removed from the current workbench. Add its folder again.', '此工作台的原生插件当前不可卸载。': 'This workbench plugin cannot be uninstalled.', '此插件由宿主管理，不能在工作台市场内卸载。': 'This plugin is managed by the host and cannot be uninstalled from the Workbench Market.', '请先打开可用的工作台。': 'Open an available workbench first.', '请先打开工作台。': 'Open a workbench first.', '请先添加可用的工作台。': 'Add an available workbench first.', '这个工作台已不在工作台市场中。': 'This workbench is no longer in the market.',
-      '团队': 'Team', '团队市场': 'Team Market', '分享': 'Share', '分享到团队市场': 'Share to Team Market', '发布后同事可以在工作台市场看到并安装这个工作台；再次分享会更新同名工作台的版本。': 'After sharing, colleagues can see and install this workbench in the Workbench Market. Sharing again updates the same workbench entry.', '工作台名称': 'Workbench name', '中文简介': 'Chinese description', '英文简介（可选）': 'English description (optional)', '分类': 'Category', '授权': 'License', '可见范围': 'Visibility', '全部同事': 'All colleagues', '指定群组': 'Specific groups', '仅自己可见': 'Only me', '正在读取群组…': 'Loading groups…', '还没有加入任何群组，请选择“全部同事”或“仅自己可见”。': 'You are not in any group yet. Choose “All colleagues” or “Only me”.', '正在分享…': 'Sharing…', '确认分享': 'Share', '已分享到团队市场': 'Shared to the Team Market', '公开': 'Public', '指定范围': 'Selected people and teams', '指定团队': 'Teams', '指定人': 'People', '搜索': 'Search', '搜索同事姓名或邮箱': 'Search colleagues by name or email'
+      '团队': 'Team', '团队市场': 'Team Market', '分享': 'Share', '分享到团队市场': 'Share to Team Market', '发布后同事可以在工作台市场看到并安装这个工作台；再次分享会更新同名工作台的版本。': 'After sharing, colleagues can see and install this workbench in the Workbench Market. Sharing again updates the same workbench entry.', '工作台名称': 'Workbench name', '中文简介': 'Chinese description', '英文简介（可选）': 'English description (optional)', '分类': 'Category', '授权': 'License', '可见范围': 'Visibility', '全部同事': 'All colleagues', '指定群组': 'Specific groups', '仅自己可见': 'Only me', '正在读取群组…': 'Loading groups…', '还没有加入任何群组，请选择“全部同事”或“仅自己可见”。': 'You are not in any group yet. Choose “All colleagues” or “Only me”.', '正在分享…': 'Sharing…', '确认分享': 'Share', '已分享到团队市场': 'Shared to the Team Market', '公开': 'Public', '指定范围': 'Selected people and teams', '指定团队': 'Teams', '指定人': 'People', '搜索': 'Search', '搜索同事姓名或邮箱': 'Search colleagues by name or email',
+      '私有': 'Private', '所有同事都可以查看和安装。': 'All colleagues can view and install this workbench.', '未共享给他人，仅您可访问。': 'Not shared with anyone. Only you can access this workbench.', '指定的团队、用户组和同事可以查看和安装。': 'Selected teams, groups and colleagues can view and install this workbench.',
+      '访问列表': 'Access list', '添加访问': 'Add access', '用户组': 'Groups', '用户': 'Users', '同事': 'Colleague', '没有找到匹配项': 'No matches found', '正在加载用户…': 'Loading users…', '用户列表读取失败，请重试。': 'Could not load users. Please retry.', '团队和用户组读取失败，请重试。': 'Could not load teams and groups. Please retry.', '正在读取可授权范围…': 'Loading available access…', '添加': 'Add', '服务端暂不支持指定人与团队权限，请更新服务端后使用。': 'The server does not support people/team access yet. Update the server to use it.', '请至少选择一个群组。': 'Select at least one group.'
     }
     const localeActive = () => hostLocale?.getSnapshot?.().active || 'zh'
     // The Desktop bundles ship zh/en copy only. Harness 0.2.2 added locales
@@ -170,6 +172,72 @@ Start by asking for the first piece of information still missing.`,
     const isEnglish = () => !localeActive().toLowerCase().startsWith('zh')
     const tr = (value) => isEnglish() ? enCopy[value] || value : value
     const both = (zh, en) => isEnglish() ? en : zh
+    const SHARE_PUBLIC_GRANT = { principal_type: 'user', principal_id: '*', permission: 'read' }
+    function normalizeAccessGrantsForSave(grants) {
+      const out = []
+      const seen = new Set()
+      for (const grant of Array.isArray(grants) ? grants : []) {
+        if (!grant || !['user', 'group', 'team'].includes(grant.principal_type) || grant.permission !== 'read') continue
+        if (typeof grant.principal_id !== 'string' || !grant.principal_id) continue
+        if (grant.principal_id === '*') {
+          if (grant.principal_type === 'user') return [SHARE_PUBLIC_GRANT]
+          continue
+        }
+        const key = `${grant.principal_type}:${grant.principal_id}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push({ principal_type: grant.principal_type, principal_id: grant.principal_id, permission: 'read' })
+      }
+      return out
+    }
+    function principalId(item) {
+      if (typeof item === 'string') return item
+      if (item && typeof item === 'object' && typeof item.id === 'string') return item.id
+      if (item && typeof item === 'object' && typeof item.principal_id === 'string') return item.principal_id
+      return ''
+    }
+    function collectSelectionGrants(selected = {}) {
+      const grants = []
+      const push = (principalType, items) => {
+        for (const item of Array.isArray(items) ? items : []) {
+          const id = principalId(item)
+          if (id) grants.push({ principal_type: principalType, principal_id: id, permission: 'read' })
+        }
+      }
+      push('user', selected.users)
+      push('group', selected.groups)
+      push('team', selected.teams)
+      return normalizeAccessGrantsForSave(grants)
+    }
+    function buildVisibilityGrants(mode, selected = {}) {
+      if (mode === 'public' || mode === 'everyone') return [SHARE_PUBLIC_GRANT]
+      if (mode === 'private') return []
+      const grants = mode === 'groups' ? collectSelectionGrants({ groups: selected.groups }) : collectSelectionGrants(selected)
+      if (grants.length === 0) throw new Error(both('请至少选择一位同事、一个团队或一个用户组。', 'Select at least one colleague, team or group.'))
+      return grants
+    }
+    function buildPublishGrants(mode, selected = {}) {
+      if (mode === 'public' || mode === 'everyone') return [SHARE_PUBLIC_GRANT]
+      if (mode === 'private') return []
+      if (mode === 'groups') return collectSelectionGrants({ groups: selected.groups })
+      return collectSelectionGrants(selected)
+    }
+    function selectionFromGrants(grants) {
+      if (!Array.isArray(grants)) return { mode: 'private', users: [], groups: [], teams: [] }
+      if (grants.some(item => item && item.principal_type === 'user' && item.principal_id === '*')) {
+        return { mode: 'public', users: [], groups: [], teams: [] }
+      }
+      return {
+        mode: 'private',
+        users: grants.filter(item => item && item.principal_type === 'user' && item.principal_id && item.principal_id !== '*').map(item => item.principal_id),
+        groups: grants.filter(item => item && item.principal_type === 'group' && item.principal_id).map(item => item.principal_id),
+        teams: grants.filter(item => item && item.principal_type === 'team' && item.principal_id).map(item => item.principal_id)
+      }
+    }
+    function initialOf(name) {
+      const value = typeof name === 'string' ? name.trim() : ''
+      return value ? value.charAt(0).toUpperCase() : '?'
+    }
     async function readWorkbenchJson(response) {
       try {
         const data = await response.json()
@@ -1382,7 +1450,7 @@ Start by asking for the first piece of information still missing.`,
         return Array.isArray(data.workbenches) ? data.workbenches : []
       }
       async readPublishUsers(query) {
-        const response = await this.request(`${PUBLISH_API}/users?query=${encodeURIComponent(query)}`, { credentials: 'same-origin', cache: 'no-store' })
+        const response = await this.request(`${PUBLISH_API}/users?query=${encodeURIComponent(query)}&limit=50`, { credentials: 'same-origin', cache: 'no-store' })
         const data = await readWorkbenchJson(response)
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`)
         return data
@@ -2095,6 +2163,39 @@ Start by asking for the first piece of information still missing.`,
       .dshWbInstallModal{width:min(520px,100%);max-height:100%}.dshWbInstallContent{min-height:0;overflow:auto;overflow-wrap:anywhere}.dshWbInstallModal>.dshWbInstallContent+div{flex-shrink:0}.dshWbDropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;min-height:180px;margin-top:0;padding:24px;border:1px dashed var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer;box-sizing:border-box}.dshWbDropzone strong{max-width:100%;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);font-size:15px}.dshWbDropzone span{font-size:12px}.dshWbDropzone:is(:hover,:focus-visible,[data-dragging=true]){border-color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshWbDropzone:disabled{cursor:default;opacity:.6}.dshWbInstallDiagnostic{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font-size:12px}
       .dshWbModal h2{margin:0}.dshWbModal p{font-size:14px;line-height:22px;margin:12px 0 0}.dshWbConfirm{max-width:430px}.dshWbModal .dshWbMeta{margin-top:14px}.dshWbConfirmIcon{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:var(--dsw-alias-bg-module-platform);margin-bottom:18px}.dshWbConfirm .dshWbActions{justify-content:flex-end;margin-top:24px}.dshWbDanger{color:#b42318}.dshWbDanger:hover:not(:disabled){background:rgba(180,35,24,.08)!important}
       .dshWbShareModal{max-width:560px}.dshWbShareForm{display:flex;flex-direction:column;gap:12px;margin-top:16px}.dshWbShareForm label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:13px;color:var(--dsw-alias-label-secondary)}.dshWbShareForm input[type=text],.dshWbShareForm textarea,.dshWbShareForm select{width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:6px 8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit}.dshWbShareForm textarea{resize:vertical}.dshWbShareRow{display:grid;grid-template-columns:1fr 1fr;gap:12px}.dshWbShareGroups{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto;padding:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-module-platform)}.dshWbShareGroups p{margin:0;font-size:12px}.dshWbShareForm .dshWbShareGroup{flex-direction:row;align-items:center;gap:6px;color:var(--dsw-alias-label-primary);cursor:pointer}.dshWbShareError{margin:0!important;color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px}.dshWbShareModal .dshWbActions{justify-content:flex-end;margin-top:20px}
+      .dshWbShareField{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;color:var(--dsw-alias-label-secondary)}
+      .dshWbShareFieldLabel{font-weight:500}
+      .dshWbShareHint{margin:0!important;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+      .dshWbShareHintError{color:var(--dsw-alias-state-error-primary)}
+      .dshWbShareAccess{display:flex;flex-direction:column;gap:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:12px 14px;background:var(--dsw-alias-bg-module-platform)}
+      .dshWbShareAccessHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .dshWbShareAccessTitle{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);letter-spacing:.02em}
+      .dshWbShareAccessEmpty{color:var(--dsw-alias-label-secondary);font-size:12px;padding:10px 0 2px;text-align:center}
+      .dshWbShareAccessList{display:flex;flex-direction:column;gap:2px;max-height:168px;overflow-y:auto}
+      .dshWbShareAccessItem{display:flex;align-items:center;gap:10px;padding:7px 6px;border-radius:8px}
+      .dshWbShareAccessItem:hover{background:var(--dsw-alias-bg-layer-2)}
+      .dshWbShareAvatar{width:26px;height:26px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);flex:none}
+      .dshWbShareAvatarTeam{background:rgba(79,124,255,.18);color:#6b8df5}
+      .dshWbShareAvatarGroup{background:rgba(255,183,77,.16);color:#b7791f}
+      .dshWbShareAccessName{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+      .dshWbShareAccessName span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .dshWbShareAccessMeta{color:var(--dsw-alias-label-secondary);font-size:11px}
+      .dshWbShareIconBtn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:18px;line-height:1;cursor:pointer;padding:4px 6px;border-radius:6px}
+      .dshWbShareIconBtn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+      .dshWbShareSmallBtn{font-size:12px;line-height:18px;padding:4px 9px}
+      .dshWbModalBackdropTop{z-index:9999;background:rgba(16,16,18,.35)}
+      .dshWbShareAccessModal{max-width:560px;max-height:84vh;overflow:hidden;display:flex;flex-direction:column;gap:14px}
+      .dshWbShareAccessBody{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden;flex:1}
+      .dshWbShareAccessSearch{display:flex;align-items:center;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);padding:0 10px}
+      .dshWbShareAccessSearch input{border:0;background:transparent;padding:8px 0;outline:none;flex:1;color:var(--dsw-alias-label-primary);font:inherit;width:auto}
+      .dshWbShareAccessScroll{overflow-y:auto;max-height:min(360px,48vh);display:flex;flex-direction:column;gap:2px;padding-right:4px}
+      .dshWbShareAccessGroupTitle{font-size:12px;color:var(--dsw-alias-label-secondary);margin:10px 4px 2px;font-weight:500}
+      .dshWbShareAccessCandidate{display:flex;align-items:center;gap:10px;padding:8px;border-radius:9px;cursor:pointer;border:0;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;width:100%;box-sizing:border-box}
+      .dshWbShareAccessCandidate:hover{background:var(--dsw-alias-bg-layer-2)}
+      .dshWbShareAccessCandidate input[type=checkbox]{width:16px;height:16px;accent-color:var(--dsw-alias-label-primary);flex:none;margin:0}
+      .dshWbSharePicked{display:flex;flex-wrap:wrap;gap:6px}
+      .dshWbSharePickedChip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:3px 8px 3px 10px;font-size:12px;background:var(--dsw-alias-bg-layer-2)}
+      .dshWbSharePickedChip button{border:0;background:transparent;color:inherit;opacity:.7;cursor:pointer;padding:0 2px;font-size:14px;line-height:1}
       @keyframes dshWbFade{from{opacity:0}to{opacity:1}}@keyframes dshWbRise{from{opacity:.75;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
       .dshWbDisabledHint{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:48px 24px;text-align:center;color:var(--dsw-alias-label-secondary);gap:8px}
       .dshWbFrame{height:100%;min-height:0;display:flex;flex-direction:column;position:relative}
@@ -2608,9 +2709,121 @@ Start by asking for the first piece of information still missing.`,
         onClose: () => { service.instructionPreview = null; service.publish() } },
       h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: '55vh', overflowY: 'auto', margin: 0 } }, service.instructionPreview))
     }
+    function ShareAccessModal({ service, audience, busy, selectedUserIds, selectedGroupIds, selectedTeamIds, userDirectory: initialDirectory, onAdd, onClose }) {
+      const dialogRef = React.useRef(null)
+      const [query, setQuery] = React.useState('')
+      const [users, setUsers] = React.useState([])
+      const [usersLoading, setUsersLoading] = React.useState(false)
+      const [usersError, setUsersError] = React.useState('')
+      const [directory, setDirectory] = React.useState(() => ({ ...(initialDirectory || {}) }))
+      const [pickedUsers, setPickedUsers] = React.useState([])
+      const [pickedGroups, setPickedGroups] = React.useState([])
+      const [pickedTeams, setPickedTeams] = React.useState([])
+      const dismiss = () => { if (!busy) onClose() }
+      useDialogFocus(true, dismiss, dialogRef)
+      React.useEffect(() => {
+        let cancelled = false
+        setUsersLoading(true)
+        setUsersError('')
+        const timer = setTimeout(async () => {
+          try {
+            const data = await service.readPublishUsers(query.trim())
+            if (cancelled) return
+            const nextUsers = Array.isArray(data.users) ? data.users.filter(item => item && typeof item.id === 'string') : []
+            setUsers(nextUsers)
+            if (nextUsers.length > 0) {
+              setDirectory(previous => {
+                const next = { ...previous }
+                for (const user of nextUsers) next[user.id] = user
+                return next
+              })
+            }
+          } catch (failure) {
+            if (!cancelled) {
+              setUsers([])
+              setUsersError(failure instanceof Error ? failure.message : tr('用户列表读取失败，请重试。'))
+            }
+          } finally {
+            if (!cancelled) setUsersLoading(false)
+          }
+        }, query.trim() ? 250 : 0)
+        return () => { cancelled = true; clearTimeout(timer) }
+      }, [service, query])
+      const teams = Array.isArray(audience?.teams) ? audience.teams : []
+      const groups = Array.isArray(audience?.groups) ? audience.groups : []
+      const search = query.trim().toLowerCase()
+      const selectedUsers = new Set(selectedUserIds)
+      const selectedGroups = new Set(selectedGroupIds)
+      const selectedTeams = new Set(selectedTeamIds)
+      const candidateTeams = teams.filter(item => item && typeof item.id === 'string' && !selectedTeams.has(item.id) && (!search || (item.name || '').toLowerCase().includes(search)))
+      const candidateGroups = groups.filter(item => item && typeof item.id === 'string' && !selectedGroups.has(item.id) && (!search || (item.name || '').toLowerCase().includes(search)))
+      const candidateUsers = users.filter(item => item && typeof item.id === 'string'
+        && item.id !== audience?.user?.id
+        && !selectedUsers.has(item.id)
+        && (!search
+          || (item.name || '').toLowerCase().includes(search)
+          || (item.email || '').toLowerCase().includes(search)))
+      const toggle = (list, setList, id) => setList(list.includes(id) ? list.filter(item => item !== id) : [...list, id])
+      const teamName = id => teams.find(item => item.id === id)?.name || id
+      const groupName = id => groups.find(item => item.id === id)?.name || id
+      const userName = id => directory[id]?.name || id
+      const confirm = () => {
+        if (pickedUsers.length === 0 && pickedGroups.length === 0 && pickedTeams.length === 0) return
+        onAdd({
+          users: pickedUsers.map(id => directory[id] || { id, name: id }),
+          groups: pickedGroups,
+          teams: pickedTeams
+        })
+      }
+      const hasPicked = pickedUsers.length > 0 || pickedGroups.length > 0 || pickedTeams.length > 0
+      return require('react-dom').createPortal(
+        h('div', { className: 'dshWbModalBackdrop dshWbModalBackdropTop', 'data-window-drag-exclude': true, onClick: dismiss },
+          h('div', { ref: dialogRef, className: 'dshWbModal dshWbShareAccessModal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-wb-add-access-title', tabIndex: -1, onClick: event => event.stopPropagation() },
+            h('div', { className: 'dshWbShareAccessHead' },
+              h('h2', { id: 'dsh-wb-add-access-title', style: { fontSize: 16, lineHeight: '24px' } }, tr('添加访问')),
+              h('button', { type: 'button', className: 'dshWbShareIconBtn', 'aria-label': tr('关闭'), disabled: busy, onClick: dismiss }, '×')),
+            h('div', { className: 'dshWbShareAccessBody' },
+              h('div', { className: 'dshWbShareAccessSearch' },
+                h('input', { type: 'search', placeholder: tr('搜索团队、用户组或同事'), 'aria-label': tr('搜索'), value: query, disabled: busy, onChange: event => setQuery(event.target.value) })),
+              hasPicked && h('div', { className: 'dshWbSharePicked' },
+                ...pickedTeams.map(id => h('span', { key: `pick-team:${id}`, className: 'dshWbSharePickedChip' }, teamName(id),
+                  h('button', { type: 'button', 'aria-label': `${tr('移除')} ${teamName(id)}`, onClick: () => toggle(pickedTeams, setPickedTeams, id) }, '×'))),
+                ...pickedGroups.map(id => h('span', { key: `pick-group:${id}`, className: 'dshWbSharePickedChip' }, groupName(id),
+                  h('button', { type: 'button', 'aria-label': `${tr('移除')} ${groupName(id)}`, onClick: () => toggle(pickedGroups, setPickedGroups, id) }, '×'))),
+                ...pickedUsers.map(id => h('span', { key: `pick-user:${id}`, className: 'dshWbSharePickedChip' }, userName(id),
+                  h('button', { type: 'button', 'aria-label': `${tr('移除')} ${userName(id)}`, onClick: () => toggle(pickedUsers, setPickedUsers, id) }, '×')))),
+              h('div', { className: 'dshWbShareAccessScroll' },
+                candidateTeams.length > 0 && h(React.Fragment, null,
+                  h('div', { className: 'dshWbShareAccessGroupTitle' }, tr('团队')),
+                  ...candidateTeams.map(item => h('label', { key: `cand-team:${item.id}`, className: 'dshWbShareAccessCandidate' },
+                    h('input', { type: 'checkbox', checked: pickedTeams.includes(item.id), onChange: () => toggle(pickedTeams, setPickedTeams, item.id) }),
+                    h('span', { className: 'dshWbShareAvatar dshWbShareAvatarTeam', 'aria-hidden': true }, initialOf(item.name)),
+                    h('span', { className: 'dshWbShareAccessName' }, h('span', null, item.name), h('span', { className: 'dshWbShareAccessMeta' }, tr('团队')))))),
+                candidateGroups.length > 0 && h(React.Fragment, null,
+                  h('div', { className: 'dshWbShareAccessGroupTitle' }, tr('用户组')),
+                  ...candidateGroups.map(item => h('label', { key: `cand-group:${item.id}`, className: 'dshWbShareAccessCandidate' },
+                    h('input', { type: 'checkbox', checked: pickedGroups.includes(item.id), onChange: () => toggle(pickedGroups, setPickedGroups, item.id) }),
+                    h('span', { className: 'dshWbShareAvatar dshWbShareAvatarGroup', 'aria-hidden': true }, initialOf(item.name)),
+                    h('span', { className: 'dshWbShareAccessName' }, h('span', null, item.name), h('span', { className: 'dshWbShareAccessMeta' }, tr('用户组')))))),
+                candidateUsers.length > 0 && h(React.Fragment, null,
+                  h('div', { className: 'dshWbShareAccessGroupTitle' }, tr('用户')),
+                  ...candidateUsers.map(item => h('label', { key: `cand-user:${item.id}`, className: 'dshWbShareAccessCandidate' },
+                    h('input', { type: 'checkbox', checked: pickedUsers.includes(item.id), onChange: () => toggle(pickedUsers, setPickedUsers, item.id) }),
+                    h('span', { className: 'dshWbShareAvatar', 'aria-hidden': true }, initialOf(item.name || item.email || item.id)),
+                    h('span', { className: 'dshWbShareAccessName' }, h('span', null, item.name || item.email || item.id), h('span', { className: 'dshWbShareAccessMeta' }, item.email || tr('同事')))))),
+                usersLoading && candidateUsers.length === 0 && h('div', { className: 'dshWbShareAccessGroupTitle' }, tr('正在加载用户…')),
+                usersError && h('div', { className: 'dshWbShareHint dshWbShareHintError', role: 'alert' }, tr('用户列表读取失败，请重试。')),
+                !usersLoading && !usersError && candidateTeams.length === 0 && candidateGroups.length === 0 && candidateUsers.length === 0 && h('div', { className: 'dshWbShareAccessEmpty' }, tr('没有找到匹配项')))),
+            h('div', { className: 'dshWbActions' },
+              h('button', { type: 'button', className: 'dshWbBtn', disabled: busy, onClick: dismiss }, tr('取消')),
+              h('button', { type: 'button', className: 'dshWbBtn dshWbPrimary', disabled: busy || !hasPicked, onClick: confirm }, tr('添加'))))
+        ), document.body)
+    }
     function ShareWorkbenchModal({ service, entry, categories, onClose, onShared }) {
       const dialogRef = React.useRef(null)
       const [audience, setAudience] = React.useState(null)
+      const [audienceLoading, setAudienceLoading] = React.useState(false)
+      const [audienceError, setAudienceError] = React.useState('')
       const [loading, setLoading] = React.useState(true)
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState('')
@@ -2620,96 +2833,131 @@ Start by asking for the first piece of information still missing.`,
       const defaultCategory = categories.some(item => item.id === entry.categoryId) ? entry.categoryId : (categories.find(item => item.id === 'general')?.id || categories[0]?.id || 'other')
       const [category, setCategory] = React.useState(defaultCategory)
       const [license, setLicense] = React.useState('Internal')
-      const [visibility, setVisibility] = React.useState('everyone')
+      const [visibility, setVisibility] = React.useState('private')
       const [groupIds, setGroupIds] = React.useState([])
       const [teamIds, setTeamIds] = React.useState([])
       const [userIds, setUserIds] = React.useState([])
-      const [userQuery, setUserQuery] = React.useState('')
-      const [userResults, setUserResults] = React.useState([])
+      const [userDirectory, setUserDirectory] = React.useState({})
+      const [addAccessOpen, setAddAccessOpen] = React.useState(false)
       const supportsGrants = audience?.capabilities?.accessGrants === true
-      const dismiss = () => { if (!busy) onClose() }
-      useDialogFocus(true, dismiss, dialogRef)
+      const dismiss = () => { if (busy) return; if (addAccessOpen) { setAddAccessOpen(false); return } onClose() }
+      useDialogFocus(!addAccessOpen, dismiss, dialogRef)
       React.useEffect(() => {
         let alive = true
-        Promise.all([
+        setLoading(true)
+        setAudienceLoading(true)
+        setAudienceError('')
+        Promise.allSettled([
           service.readPublishAudience(),
-          service.readPublishedWorkbenches().catch(() => [])
-        ])
-          .then(([data, publishedList]) => {
-            if (!alive) return
-            setAudience(data)
-            const supports = data?.capabilities?.accessGrants === true
-            const pluginNameForEntry = service.pluginFor(entry)
-            const published = Array.isArray(publishedList)
-              ? publishedList.find(item => item?.distribution?.name === pluginNameForEntry || item?.owner === data?.user?.name && item?.name === title)
-              : undefined
-            if (supports) {
-              const grants = Array.isArray(published?.accessGrants) ? published.accessGrants : null
-              if (grants && grants.some(grant => grant.principal_type === 'user' && grant.principal_id === '*')) {
-                setVisibility('public')
-              } else if (grants && grants.length === 0) {
-                setVisibility('private')
-              } else if (grants) {
-                setVisibility('selected')
-                setUserIds(grants.filter(grant => grant.principal_type === 'user').map(grant => grant.principal_id))
-                setGroupIds(grants.filter(grant => grant.principal_type === 'group').map(grant => grant.principal_id))
-                setTeamIds(grants.filter(grant => grant.principal_type === 'team').map(grant => grant.principal_id))
-              } else {
-                setVisibility(current => current === 'everyone' ? 'public' : current)
-              }
-            } else if (published) {
-              setVisibility(published.visibility === 'groups' ? 'groups' : published.visibility === 'private' ? 'private' : 'everyone')
-              setGroupIds(Array.isArray(published.allowedGroupIds) ? published.allowedGroupIds : [])
+          service.readPublishedWorkbenches()
+        ]).then(([audienceResult, publishedResult]) => {
+          if (!alive) return
+          const data = audienceResult.status === 'fulfilled' ? audienceResult.value : null
+          if (audienceResult.status === 'rejected') {
+            const failure = audienceResult.reason
+            setAudienceError(failure instanceof Error ? failure.message : String(failure))
+          }
+          setAudience(data)
+          if (data?.user?.id) setUserDirectory(previous => ({ ...previous, [data.user.id]: data.user }))
+          const publishedList = publishedResult.status === 'fulfilled' && Array.isArray(publishedResult.value) ? publishedResult.value : []
+          const pluginNameForEntry = service.pluginFor(entry)
+          const published = publishedList.find(item => item?.distribution?.name === pluginNameForEntry || (item?.owner === data?.user?.name && item?.name === (entry.title || title)))
+          if (data?.capabilities?.accessGrants === true) {
+            const grants = Array.isArray(published?.accessGrants) ? published.accessGrants : null
+            if (grants) {
+              const selection = selectionFromGrants(grants)
+              setVisibility(selection.mode)
+              setUserIds(selection.users)
+              setGroupIds(selection.groups)
+              setTeamIds(selection.teams)
+            } else {
+              setVisibility('private')
             }
-          })
-          .catch((failure) => { if (alive) setError(failure instanceof Error ? failure.message : String(failure)) })
-          .finally(() => { if (alive) setLoading(false) })
+          } else if (published) {
+            setVisibility(published.visibility === 'groups' ? 'groups' : published.visibility === 'private' ? 'private' : 'everyone')
+            setGroupIds(Array.isArray(published.allowedGroupIds) ? published.allowedGroupIds : [])
+          }
+          setLoading(false)
+          setAudienceLoading(false)
+        })
         return () => { alive = false }
-      }, [service])
+      }, [service, entry])
+      const loadAudience = async () => {
+        setAudienceLoading(true)
+        setAudienceError('')
+        try {
+          const data = await service.readPublishAudience()
+          setAudience(data || null)
+          if (data?.user?.id) setUserDirectory(previous => ({ ...previous, [data.user.id]: data.user }))
+          if (data?.capabilities?.accessGrants === true && !['public', 'private'].includes(visibility)) setVisibility('private')
+        } catch (failure) {
+          setAudienceError(failure instanceof Error ? failure.message : tr('团队和用户组读取失败，请重试。'))
+        } finally {
+          setAudienceLoading(false)
+        }
+      }
       const groups = Array.isArray(audience?.groups) ? audience.groups : []
       const teams = Array.isArray(audience?.teams) ? audience.teams : []
       const toggleGroup = (id) => setGroupIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
       const toggleTeam = (id) => setTeamIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
       const toggleUser = (id) => setUserIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
-      const searchUsers = async () => {
-        if (!userQuery.trim()) { setUserResults([]); return }
-        try {
-          const data = await service.readPublishUsers(userQuery.trim())
-          setUserResults(Array.isArray(data.users) ? data.users : [])
-        } catch { setUserResults([]) }
+      const teamName = id => teams.find(item => item.id === id)?.name || id
+      const groupName = id => groups.find(item => item.id === id)?.name || id
+      const userName = id => userDirectory[id]?.name || id
+      const userMeta = id => userDirectory[id]?.email || tr('同事')
+      const accessItems = [
+        ...teamIds.map(id => ({ key: `team:${id}`, type: 'team', id, name: teamName(id), meta: tr('团队') })),
+        ...groupIds.map(id => ({ key: `group:${id}`, type: 'group', id, name: groupName(id), meta: tr('用户组') })),
+        ...userIds.map(id => ({ key: `user:${id}`, type: 'user', id, name: userName(id), meta: userMeta(id) }))
+      ]
+      const removeAccessItem = item => {
+        if (item.type === 'team') setTeamIds(previous => previous.filter(id => id !== item.id))
+        else if (item.type === 'group') setGroupIds(previous => previous.filter(id => id !== item.id))
+        else setUserIds(previous => previous.filter(id => id !== item.id))
       }
-      const buildGrants = () => {
-        if (visibility === 'public') return [{ principal_type: 'user', principal_id: '*', permission: 'read' }]
-        if (visibility === 'private') return []
-        if (visibility === 'selected') {
-          const grants = []
-          for (const id of userIds) grants.push({ principal_type: 'user', principal_id: id, permission: 'read' })
-          for (const id of groupIds) grants.push({ principal_type: 'group', principal_id: id, permission: 'read' })
-          for (const id of teamIds) grants.push({ principal_type: 'team', principal_id: id, permission: 'read' })
-          if (grants.length === 0) throw new Error('请至少选择一位同事、一个团队或一个群组。')
-          return grants
+      const addAccess = ({ users = [], groups: nextGroups = [], teams: nextTeams = [] } = {}) => {
+        if (nextGroups.length > 0) setGroupIds(previous => [...new Set([...previous, ...nextGroups])])
+        if (nextTeams.length > 0) setTeamIds(previous => [...new Set([...previous, ...nextTeams])])
+        if (users.length > 0) {
+          setUserIds(previous => [...new Set([...previous, ...users.map(user => user.id).filter(Boolean)])])
+          setUserDirectory(previous => {
+            const next = { ...previous }
+            for (const user of users) if (user && typeof user.id === 'string') next[user.id] = user
+            return next
+          })
         }
-        return null
+        setAddAccessOpen(false)
       }
+      const hasSelectedAccess = teamIds.length > 0 || groupIds.length > 0 || userIds.length > 0
+      const renderAccessItem = item => h('div', { key: item.key, className: 'dshWbShareAccessItem' },
+        h('span', { className: `dshWbShareAvatar${item.type === 'team' ? ' dshWbShareAvatarTeam' : item.type === 'group' ? ' dshWbShareAvatarGroup' : ''}`, 'aria-hidden': true }, initialOf(item.name)),
+        h('div', { className: 'dshWbShareAccessName' }, h('span', null, item.name), h('span', { className: 'dshWbShareAccessMeta' }, item.meta)),
+        h('button', { type: 'button', className: 'dshWbShareIconBtn', 'aria-label': `${tr('移除')} ${item.name}`, disabled: busy, onClick: () => removeAccessItem(item) }, '×'))
       const pluginName = service.pluginFor(entry)
-      const selectedEmpty = supportsGrants && visibility === 'selected' && userIds.length === 0 && groupIds.length === 0 && teamIds.length === 0
-      const canSubmit = !busy && !loading && !!pluginName && title.trim() !== '' && descriptionZh.trim() !== ''
-        && !selectedEmpty
-        && (supportsGrants ? !(visibility === 'selected') || !selectedEmpty : (visibility !== 'groups' || groupIds.length > 0))
+      const legacyGroupsMissing = !supportsGrants && visibility === 'groups' && groupIds.length === 0
+      const canSubmit = !busy && !loading && !!pluginName && title.trim() !== '' && descriptionZh.trim() !== '' && !legacyGroupsMissing
       const submit = async () => {
         if (!canSubmit) return
         setBusy(true)
         setError('')
         try {
-          const payload = supportsGrants
-            ? await (async () => ({
+          let payload
+          if (supportsGrants) {
+            const grants = visibility === 'public'
+              ? buildPublishGrants('public')
+              : buildPublishGrants('selected', { users: userIds, groups: groupIds, teams: teamIds })
+            payload = {
               pluginName, title: title.trim(), descriptionZh: descriptionZh.trim(), descriptionEn: descriptionEn.trim(),
-              category, license: license.trim() || 'Internal', accessGrants: buildGrants()
-            }))()
-            : {
-              pluginName, title: title.trim(), descriptionZh: descriptionZh.trim(), descriptionEn: descriptionEn.trim(),
-              category, license: license.trim() || 'Internal', visibility, groupIds: visibility === 'groups' ? groupIds : []
+              category, license: license.trim() || 'Internal', accessGrants: grants
             }
+          } else {
+            const legacyVisibility = visibility === 'groups' ? 'groups' : visibility === 'private' ? 'private' : 'everyone'
+            if (legacyVisibility === 'groups' && groupIds.length === 0) throw new Error(tr('请至少选择一个群组。'))
+            payload = {
+              pluginName, title: title.trim(), descriptionZh: descriptionZh.trim(), descriptionEn: descriptionEn.trim(),
+              category, license: license.trim() || 'Internal', visibility: legacyVisibility, groupIds: legacyVisibility === 'groups' ? groupIds : []
+            }
+          }
           await service.publishWorkbench(payload)
           onShared()
         } catch (failure) {
@@ -2718,7 +2966,31 @@ Start by asking for the first piece of information still missing.`,
           setBusy(false)
         }
       }
-      return require('react-dom').createPortal(
+      const visibilityControl = supportsGrants
+        ? h(React.Fragment, null,
+          h('select', { value: visibility, disabled: busy, onChange: event => setVisibility(event.target.value), 'aria-label': tr('可见范围') },
+            h('option', { value: 'private' }, tr('私有')),
+            h('option', { value: 'public' }, tr('公开'))),
+          h('p', { className: 'dshWbShareHint' }, visibility === 'public' ? tr('所有同事都可以查看和安装。') : hasSelectedAccess ? tr('指定的团队、用户组和同事可以查看和安装。') : tr('未共享给他人，仅您可访问。')),
+          visibility === 'private' && h('div', { className: 'dshWbShareAccess', role: 'group', 'aria-label': tr('访问列表') },
+            h('div', { className: 'dshWbShareAccessHead' },
+              h('span', { className: 'dshWbShareAccessTitle' }, tr('访问列表')),
+              h('button', { type: 'button', className: 'dshWbBtn dshWbShareSmallBtn', disabled: busy, onClick: () => setAddAccessOpen(true) }, `+ ${tr('添加访问')}`)),
+            accessItems.length === 0
+              ? h('div', { className: 'dshWbShareAccessEmpty' }, tr('未共享给他人，仅您可访问。'))
+              : h('div', { className: 'dshWbShareAccessList' }, ...accessItems.map(renderAccessItem))))
+        : audience === null && audienceLoading
+          ? h('p', { className: 'dshWbShareHint' }, tr('正在读取可授权范围…'))
+          : audience === null && audienceError
+            ? h('div', { className: 'dshWbShareHint dshWbShareHintError', role: 'alert' },
+              h('span', null, `${tr('团队和用户组读取失败，请重试。')} ${audienceError}`), ' ',
+              h('button', { type: 'button', className: 'dshWbBtn dshWbShareSmallBtn', onClick: () => void loadAudience() }, tr('重试')))
+            : h(React.Fragment, null,
+              h('select', { value: visibility, disabled: busy, onChange: event => { const next = event.target.value; setVisibility(next); if (next !== 'groups') setGroupIds([]) }, 'aria-label': tr('可见范围') },
+                h('option', { value: 'everyone' }, tr('全部同事')),
+                h('option', { value: 'groups' }, tr('指定群组')),
+                h('option', { value: 'private' }, tr('仅自己可见'))))
+      const modal = require('react-dom').createPortal(
         h('div', { className: 'dshWbModalBackdrop', 'data-window-drag-exclude': true, onClick: dismiss },
           h('div', { ref: dialogRef, className: 'dshWbModal dshWbShareModal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-wb-share-title', tabIndex: -1, onClick: (event) => event.stopPropagation() },
             h('h2', { id: 'dsh-wb-share-title', style: { fontSize: 18, lineHeight: '26px' } }, tr('分享到团队市场')),
@@ -2731,42 +3003,26 @@ Start by asking for the first piece of information still missing.`,
                 h('label', null, h('span', null, tr('分类')), h('select', { value: category, disabled: busy, onChange: (event) => setCategory(event.target.value), 'aria-label': tr('分类') },
                   ...categories.map(item => h('option', { key: item.id, value: item.id }, isEnglish() ? item.names?.en || item.name : item.name)))),
                 h('label', null, h('span', null, tr('授权')), h('input', { type: 'text', maxLength: 64, value: license, disabled: busy, onChange: (event) => setLicense(event.target.value), 'aria-label': tr('授权') }))),
-              h('label', null, h('span', null, tr('可见范围')), h('select', { value: visibility, disabled: busy, onChange: (event) => { setVisibility(event.target.value); if (event.target.value !== 'groups') setGroupIds([]); if (event.target.value !== 'selected') { setTeamIds([]); setUserIds([]) } }, 'aria-label': tr('可见范围') },
-                ...(supportsGrants
-                  ? [h('option', { key: 'public', value: 'public' }, tr('公开')),
-                    h('option', { key: 'private', value: 'private' }, tr('仅自己可见')),
-                    h('option', { key: 'selected', value: 'selected' }, tr('指定范围'))]
-                  : [h('option', { key: 'everyone', value: 'everyone' }, tr('全部同事')),
-                    h('option', { key: 'groups', value: 'groups' }, tr('指定群组')),
-                    h('option', { key: 'private', value: 'private' }, tr('仅自己可见'))]))),
-              visibility === 'groups' && h('div', { className: 'dshWbShareGroups', role: 'group', 'aria-label': tr('指定群组') },
+              h('div', { className: 'dshWbShareField' },
+                h('span', { className: 'dshWbShareFieldLabel' }, tr('可见范围')),
+                visibilityControl),
+              !supportsGrants && visibility === 'groups' && h('div', { className: 'dshWbShareGroups', role: 'group', 'aria-label': tr('指定群组') },
                 loading && h('p', { className: 'dshWbMuted' }, tr('正在读取群组…')),
                 !loading && groups.length === 0 && h('p', { className: 'dshWbMuted' }, tr('还没有加入任何群组，请选择“全部同事”或“仅自己可见”。')),
                 ...groups.map(group => h('label', { key: group.id, className: 'dshWbShareGroup' },
                   h('input', { type: 'checkbox', checked: groupIds.includes(group.id), disabled: busy, onChange: () => toggleGroup(group.id) }),
                   h('span', null, group.name)))),
-              supportsGrants && visibility === 'selected' && h('div', { className: 'dshWbShareGroups', role: 'group', 'aria-label': tr('指定范围') },
-                loading && h('p', { className: 'dshWbMuted' }, tr('正在读取群组…')),
-                teams.length > 0 && h('p', { className: 'dshWbMuted' }, tr('指定团队')),
-                ...teams.map(team => h('label', { key: `team-${team.id}`, className: 'dshWbShareGroup' },
-                  h('input', { type: 'checkbox', checked: teamIds.includes(team.id), disabled: busy, onChange: () => toggleTeam(team.id) }),
-                  h('span', null, team.name))),
-                groups.length > 0 && h('p', { className: 'dshWbMuted' }, tr('指定群组')),
-                ...groups.map(group => h('label', { key: `group-${group.id}`, className: 'dshWbShareGroup' },
-                  h('input', { type: 'checkbox', checked: groupIds.includes(group.id), disabled: busy, onChange: () => toggleGroup(group.id) }),
-                  h('span', null, group.name))),
-                h('p', { className: 'dshWbMuted' }, tr('指定人')),
-                h('div', { className: 'dshWbShareRow' },
-                  h('input', { type: 'text', placeholder: tr('搜索同事姓名或邮箱'), value: userQuery, disabled: busy, onChange: (event) => setUserQuery(event.target.value), 'aria-label': tr('搜索同事姓名或邮箱') }),
-                  h('button', { type: 'button', className: 'dshWbBtn', disabled: busy, onClick: () => void searchUsers() }, tr('搜索'))),
-                ...userResults.map(item => h('label', { key: `user-${item.id}`, className: 'dshWbShareGroup' },
-                  h('input', { type: 'checkbox', checked: userIds.includes(item.id), disabled: busy, onChange: () => toggleUser(item.id) }),
-                  h('span', null, `${item.name} (${item.email})`)))),
               error && h('p', { className: 'dshWbShareError', role: 'alert' }, error)),
             h('div', { className: 'dshWbActions' },
               h('button', { type: 'button', className: 'dshWbBtn', disabled: busy, onClick: dismiss }, tr('取消')),
-              h('button', { type: 'button', className: 'dshWbBtn dshWbPrimary', disabled: !canSubmit, 'aria-busy': busy, onClick: () => void submit() }, busy ? tr('正在分享…') : tr('确认分享')))))
-        , document.body)
+              h('button', { type: 'button', className: 'dshWbBtn dshWbPrimary', disabled: !canSubmit, 'aria-busy': busy, onClick: () => void submit() }, busy ? tr('正在分享…') : tr('确认分享'))))),
+        document.body)
+      const accessModal = addAccessOpen && supportsGrants && h(ShareAccessModal, {
+        service, audience, busy,
+        selectedUserIds: userIds, selectedGroupIds: groupIds, selectedTeamIds: teamIds,
+        userDirectory, onAdd: addAccess, onClose: () => setAddAccessOpen(false)
+      })
+      return h(React.Fragment, null, modal, accessModal)
     }
     function DetailModal({ entry, onClose }) {
       const dialogRef = React.useRef(null)
@@ -3566,6 +3822,6 @@ ${ACCEPTANCE_READING}先确认要公开的仓库和内容，不得公开密钥�
         return () => { window.removeEventListener('beforeunload', beforeUnload); service.dispose() }
       }, 'workbenches: lifecycle')
     }
-    return { apply, inject: ['slots', 'layout', 'sessions', 'workspaces', 'uiWorkspace', 'modules', 'remote', 'remote.pluginManager', 'locale'], Workbenches, Frame, Market, Notebook, RestartNotice, submissionAgentPrompt, developmentWorkbenchAgentPrompt, submissionWorkbenchAgentPrompt, copySubmissionPrompt }
+    return { apply, inject: ['slots', 'layout', 'sessions', 'workspaces', 'uiWorkspace', 'modules', 'remote', 'remote.pluginManager', 'locale'], Workbenches, Frame, Market, Notebook, RestartNotice, ShareWorkbenchModal, ShareAccessModal, buildVisibilityGrants, buildPublishGrants, selectionFromGrants, normalizeAccessGrantsForSave, submissionAgentPrompt, developmentWorkbenchAgentPrompt, submissionWorkbenchAgentPrompt, copySubmissionPrompt }
   }
 })

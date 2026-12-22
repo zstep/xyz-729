@@ -175,7 +175,7 @@ describe('workbench market install routes', () => {
       } else if (pluginManager && !deps.includes('tools')) callback({ connection, pluginManager, effect: fn => fn() })
     } }, { root, catalogUrl: 'https://market.example.test/index.json', ...config })
     const call = async (path, body) => {
-      const route = routes.find(value => value.path === path)
+      const route = routes.find(value => value.path === path.split('?')[0])
       if (!route) return undefined
       const response = await route.fetch(new Request(`http://localhost${path}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }))
       return { status: response.status, body: await response.json() }
@@ -240,6 +240,64 @@ describe('workbench market install routes', () => {
     const bytes = Buffer.from(body.package, 'base64')
     expect(readPackedManifest(bytes)).toMatchObject({ name: 'project-helper', version: '1.2.0' })
     expect(JSON.stringify(published.body)).not.toContain(token)
+  })
+
+  it('forwards access grants and user search options for workbench sharing', async () => {
+    const baseUrl = 'http://127.0.0.1:43129/desktop-workbenches/'
+    const token = 'market-capability-token-1234567890'
+    const calls = []
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      calls.push({
+        url: String(url), method: init.method ?? 'GET',
+        body: typeof init.body === 'string' ? init.body : undefined
+      })
+      if (String(url).includes('/users?')) {
+        return Response.json({ users: [{ id: 'u-bob', name: 'Bob', email: 'bob@example.com' }] })
+      }
+      if (String(url).endsWith('/upload')) {
+        return Response.json({ workbench: { id: 'pengbao/project-helper-12345678', version: '1.3.0' } })
+      }
+      return Response.json({ detail: 'forbidden' }, { status: 403 })
+    })
+    const { call, home } = await host(manager(), index, fetchImpl, undefined, {
+      catalogUrl: `${baseUrl}catalog`, marketBaseUrl: baseUrl, marketToken: token
+    })
+    const profile = join(home, 'profiles', 'web')
+    const directory = join(profile, 'node_modules', 'project-helper')
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(profile, 'package.json'), JSON.stringify({ dependencies: { 'project-helper': 'file:/development/project-helper' } }))
+    await writeFile(join(directory, 'package.json'), JSON.stringify({
+      name: 'project-helper', version: '1.3.0',
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['pengbao-desktop-workbenches'] } },
+      exports: { './client': './client.js' }
+    }))
+    await writeFile(join(directory, 'cordis.patch.yml'), '[]\n')
+    await writeFile(join(directory, 'client.js'), 'export const team = true\n')
+
+    const searched = await call('/api/desktop-workbenches/publish/users?query=bo&limit=50')
+    expect(searched).toEqual({ status: 200, body: { users: [{ id: 'u-bob', name: 'Bob', email: 'bob@example.com' }] } })
+    expect(calls.at(-1).url).toBe(`${baseUrl}users?limit=50&query=bo`)
+
+    const listed = await call('/api/desktop-workbenches/publish/users?limit=50')
+    expect(listed.status).toBe(200)
+    expect(calls.at(-1).url).toBe(`${baseUrl}users?limit=50`)
+
+    const grants = [
+      { principal_type: 'user', principal_id: 'u-bob', permission: 'read' },
+      { principal_type: 'group', principal_id: 'g1', permission: 'read' },
+      { principal_type: 'team', principal_id: 't1', permission: 'read' }
+    ]
+    const published = await call('/api/desktop-workbenches/publish', {
+      pluginName: 'project-helper', title: '康比特达人看板', descriptionZh: '整理达人数据。',
+      descriptionEn: 'Organize creator data.', category: 'office', license: 'Internal', accessGrants: grants
+    })
+    expect(published.status).toBe(200)
+    const upload = calls.find(call => call.url.endsWith('/upload'))
+    expect(upload.method).toBe('POST')
+    const body = JSON.parse(upload.body)
+    expect(body).toMatchObject({ title: '康比特达人看板', accessGrants: grants, category: 'office' })
+    expect(body).not.toHaveProperty('visibility')
+    expect(body).not.toHaveProperty('groupIds')
   })
 
   it('reports team market authentication and server failures without leaking the capability token', async () => {
