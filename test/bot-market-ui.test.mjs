@@ -380,7 +380,8 @@ describe('bot market page', () => {
     await act(async () => {
       store.setSnapshot(prev => ({ ...prev, catalog: { status: 'error', entries: [], categories: [], stale: false, error: '网络错误' } }))
     })
-    expect(container.textContent).toContain('网络错误')
+    expect(container.textContent).toContain(zhT('error.failed'))
+    expect(container.textContent).not.toContain('网络错误')
     const retriesBefore = store.refreshCatalog.mock.calls.length
     await click(findExactButton(container, zhT('common.retry')))
     expect(store.refreshCatalog.mock.calls.length).toBe(retriesBefore + 1)

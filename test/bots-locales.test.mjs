@@ -4,7 +4,7 @@ import * as csstree from 'css-tree'
 import { describe, expect, it } from 'vitest'
 import { dictionaries, errorMessage, resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 import { BotRpcError } from '../packages/pengbao-desktop-bots/src/bot-runtime.js'
-import { BotsApiError } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
+import { BotsApiError, createDesktopBotsApi } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
 import { createBotsStore } from '../packages/pengbao-desktop-bots/src/store.js'
 import { BOTS_CSS } from '../packages/pengbao-desktop-bots/src/styles.js'
 
@@ -53,7 +53,16 @@ describe('bots locale dictionaries and component copy', () => {
       expect(dictionaries.zh[key].trim(), key).not.toBe('')
       expect(dictionaries.en[key].trim(), key).not.toBe('')
       expect(placeholders(dictionaries.zh[key]), key).toEqual(placeholders(dictionaries.en[key]))
+      expect(dictionaries.zh[key], `zh ${key}`).not.toMatch(/DS\s*Bot|DeepSeek/i)
+      expect(dictionaries.en[key], `en ${key}`).not.toMatch(/DS\s*Bot|DeepSeek/i)
     }
+    expect(dictionaries.zh['settings.presetDefault']).not.toMatch(/DS\s*Bot|DeepSeek/i)
+    expect(dictionaries.en['settings.presetDefault']).not.toMatch(/DS\s*Bot|DeepSeek/i)
+    expect(dictionaries.zh['settings.presetDefault']).toContain('鹏宝')
+    expect(dictionaries.en['settings.presetDefault']).toContain('PengBao')
+    expect(dictionaries.zh['create.workDirPlaceholder']).toBe('~/鹏宝 Bot/')
+    expect(dictionaries.en['create.workDirPlaceholder']).toBe(dictionaries.zh['create.workDirPlaceholder'])
+    expect(dictionaries.en['settings.workDirPlaceholder']).toBe(dictionaries.zh['settings.workDirPlaceholder'])
   })
 
   it('routes every user-visible placeholder attribute through the dictionary', () => {
@@ -163,9 +172,32 @@ describe('errorMessage', () => {
     expect(errorMessage(t, new Error('plain'))).toBe(t('error.failed'))
     expect(errorMessage(t, new BotsApiError('other', 500))).toBe(t('error.failed'))
     expect(errorMessage(t, new BotsApiError('bad request', 400))).toBe(t('error.failed'))
+    expect(errorMessage(t, new BotsApiError('', 0))).toBe(t('error.failed'))
+    expect(errorMessage(t, new BotsApiError('fetch is unavailable', 0))).toBe(t('error.failed'))
+    expect(errorMessage(t, new BotRpcError('bot/error', 'fetch is unavailable', 0))).toBe(t('error.failed'))
     expect(errorMessage(t, { status: 403 })).toBe(t('error.forbidden'))
     expect(errorMessage(key => resolveMessage('en', key), new BotsApiError('missing', 404)))
       .toBe(dictionaries.en['error.notFound'])
+  })
+
+  it('normalizes missing fetch and invalid API responses to empty status-0 BotsApiError', async () => {
+    const t = key => resolveMessage('zh', key)
+    const noFetch = createDesktopBotsApi({ fetchImpl: null })
+    await expect(noFetch.catalog()).rejects.toMatchObject({ name: 'BotsApiError', status: 0, message: '' })
+    try {
+      await noFetch.catalog()
+    } catch (error) {
+      expect(errorMessage(t, error)).toBe(t('error.failed'))
+    }
+    const invalidResponse = createDesktopBotsApi({
+      fetchImpl: async () => ({ ok: true, status: 200, text: async () => '{not-json' })
+    })
+    await expect(invalidResponse.catalog()).rejects.toMatchObject({ name: 'BotsApiError', status: 0, message: '' })
+    try {
+      await invalidResponse.catalog()
+    } catch (error) {
+      expect(errorMessage(t, error)).toBe(t('error.failed'))
+    }
   })
 })
 
@@ -242,6 +274,19 @@ describe('catalog error mapping through the real store', () => {
     }
   })
 
+  it('maps status 0 / network catalog failures to error.failed while keeping the store details', async () => {
+    const store = storeWithCatalog(new Error('network down'))
+    await store.refreshCatalog()
+    const catalog = store.getSnapshot().catalog
+    expect(catalog.status).toBe('error')
+    expect(catalog.errorStatus).toBe(0)
+    const mapped = errorMessage(
+      k => resolveMessage('zh', k),
+      { status: catalog.errorStatus, code: catalog.errorCode, message: catalog.error, serverError: catalog.error }
+    )
+    expect(mapped).toBe(dictionaries.zh['error.failed'])
+  })
+
   it('keeps the server message for 409 conflicts and clears stale details on a successful retry', async () => {
     let attempt = 0
     const store = createBotsStore({
@@ -269,6 +314,41 @@ describe('catalog error mapping through the real store', () => {
       categories: [],
       stale: false
     })
+  })
+})
+
+describe('bot list error mapping through the real store', () => {
+  function storeWithStateError(error) {
+    return createBotsStore({
+      runtime: {
+        state: async () => {
+          throw error
+        }
+      },
+      sessions: {}
+    })
+  }
+
+  it('retains status and code so 401, desktop-too-old and network bot list failures localize', async () => {
+    const cases = [
+      [new BotsApiError('unauthorized', 401), 401, undefined, 'error.relogin'],
+      [new BotRpcError('bot/desktop-too-old', 'too old', 0), 0, 'bot/desktop-too-old', 'error.desktopTooOld'],
+      [new Error('network down'), 0, undefined, 'error.failed']
+    ]
+    for (const [error, status, code, key] of cases) {
+      const store = storeWithStateError(error)
+      await store.refreshBots()
+      const bots = store.getSnapshot().bots
+      expect(bots.status).toBe('error')
+      expect(bots.errorStatus).toBe(status)
+      expect(bots.errorCode).toBe(code)
+      const mapped = errorMessage(
+        k => resolveMessage('zh', k),
+        { status: bots.errorStatus, code: bots.errorCode, message: bots.error, serverError: bots.error }
+      )
+      expect(mapped, key).toBe(dictionaries.zh[key])
+      expect(mapped).not.toBe(error.message)
+    }
   })
 })
 
@@ -411,14 +491,40 @@ describe('BOTS_CSS light and dark contrast', () => {
     '.dshBotsBadgeApproval',
     '.dshBotsChipActive',
     '.dshBotsError',
-    '.dshBotsBtnDanger'
+    '.dshBotsBtnDanger',
+    '.dshBotsCardMeta',
+    '.dshBotsStatusIdle',
+    '.dshBotsField input::placeholder',
+    '.dshBotsField textarea::placeholder',
+    '.dshBotsHint',
+    '.dshBotsSidebarSectionTitle',
+    '.dshBotsSidebarBucketTitle',
+    '.dshBotsSidebarEmpty',
+    '.dshBotsSidebarLoading',
+    '.dshBotsEmpty',
+    '.dshBotsLoading',
+    '.dshBotsHistorySearchInput::placeholder',
+    '.dshBotsHistoryTime',
+    '.dshBotsHistoryEmpty',
+    '.dshBotsHistoryLoading',
+    '.dshBotsField>label',
+    '.dshBotsField input:not([type=checkbox])',
+    '.dshBotsField textarea',
+    '.dshBotsField select'
+  ]
+  const surfaceTokens = [
+    '--dsw-alias-bg-layer-1',
+    '--dsw-alias-bg-layer-2',
+    '--dsw-alias-bg-layer-3'
   ]
 
-  it('keeps status, badge and danger text at AA contrast in both themes', () => {
+  it('keeps status, badge, danger, tertiary and descendant text at AA contrast on every surface in both themes', () => {
     for (const theme of ['light', 'dark']) {
       const variables = theme === 'dark' ? new Map([...themeScopes.light, ...themeScopes.dark]) : themeScopes.light
-      const baseBackground = parseColor(resolveThemeVar('--dsw-alias-bg-layer-1', variables))
-      expect(baseBackground, `${theme} bg`).not.toBeNull()
+      const surfaces = surfaceTokens.map(token => parseColor(resolveThemeVar(token, variables)))
+      for (const [index, surface] of surfaces.entries()) {
+        expect(surface, `${theme} ${surfaceTokens[index]}`).not.toBeNull()
+      }
       for (const selector of targets) {
         const declarations = effectiveDeclarations(rules, selector, theme)
         expect(declarations.color, `${theme} ${selector} color`).toBeDefined()
@@ -427,9 +533,14 @@ describe('BOTS_CSS light and dark contrast', () => {
         const backgroundValue = declarations.background ?? declarations['background-color'] ?? 'transparent'
         const layered = evalColor(backgroundValue, variables)
         expect(layered, `${theme} ${selector} background`).not.toBeNull()
-        const background = composite(layered, baseBackground)
-        const ratio = contrastRatio(foreground, background)
-        expect(ratio, `${theme} ${selector} contrast ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5)
+        for (const [index, surface] of surfaces.entries()) {
+          const background = composite(layered, surface)
+          const ratio = contrastRatio(foreground, background)
+          expect(
+            ratio,
+            `${theme} ${selector} on ${surfaceTokens[index]} contrast ${ratio.toFixed(2)}`
+          ).toBeGreaterThanOrEqual(4.5)
+        }
       }
     }
   })

@@ -109,11 +109,20 @@ function detailOf(error) {
   return firstString(error.detail, error.serverError, error.error, error.message)
 }
 
+function isUnscopedError(error) {
+  if (!isObject(error)) return false
+  const status = typeof error.status === 'number' && Number.isFinite(error.status) ? error.status : 0
+  const code = typeof error.code === 'string' && error.code.trim() !== '' ? error.code.trim() : ''
+  if (status > 0) return false
+  return code === '' || code === 'bot/error'
+}
+
 function exportErrorText(tr, error) {
   if (isObject(error)) {
     if (error.status === 401) return tr('error.relogin')
     const mapped = errorMessage(tr, error)
     if (mapped !== tr('error.failed') && mapped !== 'error.failed') return mapped
+    if (isUnscopedError(error)) return tr('error.failed')
     const detail = detailOf(error)
     if (detail !== '') return `${tr('publish.exportFailed')} ${detail}`
   }
@@ -125,6 +134,7 @@ function audienceErrorText(tr, error) {
     if (error.status === 401) return tr('error.relogin')
     const mapped = errorMessage(tr, error)
     if (mapped !== tr('error.failed') && mapped !== 'error.failed') return mapped
+    if (isUnscopedError(error)) return tr('error.failed')
     const detail = detailOf(error)
     if (detail !== '') return `${tr('publish.audienceFailed')} ${detail}`
   }
@@ -140,6 +150,7 @@ function publishErrorText(tr, error) {
   }
   const mapped = errorMessage(tr, error)
   if (mapped !== tr('error.failed') && mapped !== 'error.failed') return mapped
+  if (isUnscopedError(error)) return tr('error.failed')
   const detail = detailOf(error)
   return detail !== '' ? detail : tr('error.failed')
 }

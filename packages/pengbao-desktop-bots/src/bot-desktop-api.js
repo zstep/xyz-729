@@ -30,7 +30,7 @@ function buildUrl(path, query) {
 export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
   async function request(path, { method = 'GET', query, body } = {}) {
     if (typeof fetchImpl !== 'function') {
-      throw new BotsApiError('fetch is unavailable', 0)
+      throw new BotsApiError('', 0)
     }
     const init = {
       method,
@@ -60,9 +60,7 @@ export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
         ? payload.error
         : typeof payload?.message === 'string' && payload.message.trim() !== ''
           ? payload.message
-          : typeof response?.statusText === 'string' && response.statusText !== ''
-            ? response.statusText
-            : 'Bots API request failed.'
+          : ''
       throw new BotsApiError(
         serverText,
         typeof response?.status === 'number' ? response.status : 0,
@@ -70,7 +68,7 @@ export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
       )
     }
     if (!parsed) {
-      throw new BotsApiError('Invalid Bots API response.', typeof response?.status === 'number' ? response.status : 0)
+      throw new BotsApiError('', 0)
     }
     return payload
   }

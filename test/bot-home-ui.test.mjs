@@ -589,7 +589,8 @@ describe('bot home page', () => {
     const store = createFakeStore(snapshot)
     await renderPage(pageProps({ store }))
     const enterpriseSection = container.querySelector('[data-dsh-bots-section="enterprise"]')
-    expect(enterpriseSection.textContent).toContain('网络错误')
+    expect(enterpriseSection.textContent).toContain(zhT('error.failed'))
+    expect(enterpriseSection.textContent).not.toContain('网络错误')
     await click(findButton(enterpriseSection, '重试'))
     expect(store.refreshCatalog).toHaveBeenCalledWith({ force: true })
 
@@ -603,6 +604,34 @@ describe('bot home page', () => {
       store.setSnapshot(prev => ({ ...prev, catalog: { status: 'loading', entries: [], categories: [], stale: false } }))
     })
     expect(container.querySelector('[data-dsh-bots-section="enterprise"]').textContent).toContain('正在加载')
+  })
+
+  it('localizes bot list load errors from structured store errors', async () => {
+    const snapshot = snapshotFixture({ bots: [], mainBotId: null })
+    snapshot.bots = { status: 'error', value: null, error: 'unauthorized', errorStatus: 401 }
+    const store = createFakeStore(snapshot)
+    await renderPage(pageProps({ store }))
+    const myBots = () => container.querySelector('[data-dsh-bots-section="my-bots"]')
+    expect(myBots().textContent).toContain(zhT('error.relogin'))
+    expect(myBots().textContent).not.toContain('unauthorized')
+
+    await act(async () => {
+      store.setSnapshot(prev => ({
+        ...prev,
+        bots: { status: 'error', value: null, error: 'desktop too old', errorCode: 'bot/desktop-too-old', errorStatus: 0 }
+      }))
+    })
+    expect(myBots().textContent).toContain(zhT('error.desktopTooOld'))
+    expect(myBots().textContent).not.toContain('desktop too old')
+
+    await act(async () => {
+      store.setSnapshot(prev => ({
+        ...prev,
+        bots: { status: 'error', value: null, error: 'Failed to fetch', errorStatus: 0 }
+      }))
+    })
+    expect(myBots().textContent).toContain(zhT('error.failed'))
+    expect(myBots().textContent).not.toContain('Failed to fetch')
   })
 
   it('renders_new_bot_history_slot_and_temp_chat_entry', async () => {

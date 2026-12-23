@@ -239,19 +239,21 @@ function iconUrlFor(entry, api) {
 function catalogErrorText(tr, catalog) {
   const error = catalog?.error
   if (isObject(error)) return errorMessage(tr, error)
-  const status = Number(catalog?.errorStatus ?? catalog?.statusCode)
+  const statusNumber = Number(catalog?.errorStatus ?? catalog?.statusCode)
+  const hasStatus = (catalog?.errorStatus !== undefined && catalog?.errorStatus !== null)
+    || (catalog?.statusCode !== undefined && catalog?.statusCode !== null)
   const code = typeof catalog?.errorCode === 'string' && catalog.errorCode.trim() !== ''
     ? catalog.errorCode.trim()
     : undefined
-  if (code !== undefined || (Number.isFinite(status) && status > 0)) {
+  const text = typeof error === 'string' ? error.trim() : ''
+  if (text !== '' || hasStatus || code !== undefined) {
     return errorMessage(tr, {
       code,
-      status: Number.isFinite(status) ? status : 0,
-      message: typeof error === 'string' ? error : '',
-      serverError: typeof error === 'string' ? error : undefined
+      status: Number.isFinite(statusNumber) && statusNumber >= 0 ? statusNumber : 0,
+      message: text,
+      serverError: text !== '' ? text : undefined
     })
   }
-  if (typeof error === 'string' && error.trim() !== '') return error.trim()
   return tr('market.loadFailed')
 }
 

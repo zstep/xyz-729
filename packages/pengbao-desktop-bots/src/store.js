@@ -6,13 +6,13 @@ function errorText(error) {
   if (error !== null && typeof error === 'object' && typeof error.message === 'string' && error.message !== '') {
     return error.message
   }
-  return 'Request failed.'
+  return ''
 }
 
 function errorDetails(error) {
-  const details = {}
+  const details = { errorStatus: 0 }
   if (error !== null && typeof error === 'object') {
-    if (typeof error.status === 'number' && Number.isFinite(error.status) && error.status > 0) {
+    if (typeof error.status === 'number' && Number.isFinite(error.status) && error.status >= 0) {
       details.errorStatus = error.status
     }
     if (typeof error.code === 'string' && error.code.trim() !== '') {
@@ -76,7 +76,7 @@ export function createBotsStore({ runtime, feed, api, sessions, now = () => Date
   async function refreshBots() {
     const seq = ++botsSeq
     update(prev => {
-      const { error: _error, ...rest } = prev.bots
+      const { error: _error, errorStatus: _errorStatus, errorCode: _errorCode, statusCode: _statusCode, ...rest } = prev.bots
       return { ...prev, bots: { ...rest, status: 'loading' } }
     })
     try {
@@ -86,7 +86,10 @@ export function createBotsStore({ runtime, feed, api, sessions, now = () => Date
       return value
     } catch (error) {
       if (seq !== botsSeq) return undefined
-      update(prev => ({ ...prev, bots: { ...prev.bots, status: 'error', error: errorText(error) } }))
+      update(prev => ({
+        ...prev,
+        bots: { ...prev.bots, status: 'error', error: errorText(error), ...errorDetails(error) }
+      }))
       return undefined
     }
   }

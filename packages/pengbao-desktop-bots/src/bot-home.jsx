@@ -53,6 +53,27 @@ function displayError(t, error) {
   return errorMessage(t, error)
 }
 
+function bucketErrorText(t, bucket, fallbackKey) {
+  const error = bucket?.error
+  if (error !== null && typeof error === 'object') return errorMessage(t, error)
+  const text = typeof error === 'string' ? error.trim() : ''
+  const statusNumber = Number(bucket?.errorStatus ?? bucket?.statusCode)
+  const hasStatus = (bucket?.errorStatus !== undefined && bucket?.errorStatus !== null)
+    || (bucket?.statusCode !== undefined && bucket?.statusCode !== null)
+  const code = typeof bucket?.errorCode === 'string' && bucket.errorCode.trim() !== ''
+    ? bucket.errorCode.trim()
+    : undefined
+  if (text !== '' || hasStatus || code !== undefined) {
+    return errorMessage(t, {
+      code,
+      status: Number.isFinite(statusNumber) && statusNumber >= 0 ? statusNumber : 0,
+      message: text,
+      serverError: text !== '' ? text : undefined
+    })
+  }
+  return t(fallbackKey)
+}
+
 function readSessionList(list) {
   if (!list || typeof list.getSnapshot !== 'function') return EMPTY_SESSION_LIST
   try {
@@ -489,7 +510,7 @@ function CatalogSection({
 }) {
   const active = useActiveLocale(locale)
   const status = catalog?.status ?? 'idle'
-  const error = typeof catalog?.error === 'string' && catalog.error.trim() !== '' ? catalog.error : ''
+  const error = bucketErrorText(t, catalog, 'home.catalogFailed')
   const list = Array.isArray(entries) ? entries : []
   let body
   if (list.length > 0) {
@@ -512,7 +533,7 @@ function CatalogSection({
   } else if (status === 'error') {
     body = (
       <div className="dshBotsEmpty">
-        <p className="dshBotsError" role="alert">{error !== '' ? error : t('home.catalogFailed')}</p>
+        <p className="dshBotsError" role="alert">{error}</p>
         <button
           type="button"
           className="dshBotsBtn dshBotsBtnSmall"
@@ -811,7 +832,7 @@ export function BotHomePage({
   const onboardingReady = desktopStatus === undefined || desktopStatus === 'ready'
   const showGuide = snapshot.desktop?.onboarding?.guideSeen === false && onboardingReady
   const botsStatus = snapshot.bots?.status ?? 'idle'
-  const botsError = typeof snapshot.bots?.error === 'string' && snapshot.bots.error.trim() !== '' ? snapshot.bots.error : ''
+  const botsError = bucketErrorText(t, snapshot.bots, 'home.loadFailed')
   const catalog = snapshot.catalog ?? {}
   const entries = Array.isArray(catalog.entries) ? catalog.entries : []
   const enterpriseEntries = entries.filter(entry => entry && entry.sourceType === 'enterprise')
@@ -866,7 +887,7 @@ export function BotHomePage({
   } else if (botsStatus === 'error') {
     myBotsBody = (
       <div className="dshBotsEmpty">
-        <p className="dshBotsError" role="alert">{botsError !== '' ? botsError : t('home.loadFailed')}</p>
+        <p className="dshBotsError" role="alert">{botsError}</p>
         <button
           type="button"
           className="dshBotsBtn dshBotsBtnSmall"

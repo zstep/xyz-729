@@ -150,19 +150,19 @@ export const BOTS_CSS = `
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-idle-primary);
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsStatusRunning {
   color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
 }
 .dshBotsStatusRunning::before {
-  background: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
 }
 .dshBotsStatusApproval {
   color: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
 }
 .dshBotsStatusApproval::before {
-  background: var(--dsw-static-amber-600);
+  background: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
 }
 .dshBotsStatusIdle {
   color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
@@ -469,16 +469,16 @@ export const BOTS_CSS = `
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-idle-primary);
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsSidebarStatusIdle {
-  background: var(--dsw-alias-state-idle-primary);
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsSidebarStatusRunning {
-  background: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
 }
 .dshBotsSidebarStatusApproval {
-  background: var(--dsw-static-amber-600);
+  background: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
 }
 body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
   background: var(--dsw-static-amber-400);
@@ -567,6 +567,10 @@ body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
 body[data-ds-dark-theme] .dshBotsStatusApproval,
 body[data-ds-dark-theme] .dshBotsBadgeApproval {
   color: var(--dsw-static-amber-400);
+}
+body[data-ds-dark-theme] .dshBotsError,
+body[data-ds-dark-theme] .dshBotsBtnDanger {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 65%, var(--dsw-alias-label-primary) 35%);
 }
 body[data-ds-dark-theme] .dshBotsStatusApproval::before {
   background: var(--dsw-static-amber-400);
