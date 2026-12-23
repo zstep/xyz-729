@@ -716,7 +716,10 @@ describe('bot runtime vendoring', () => {
     await writeFile(join(packageDir, 'LICENSE'), 'Apache License 2.0\n')
 
     expect(() => verifyPackagedBotRuntime(resources, { ...lock, version: '0.4.16' })).toThrowError(/version/u)
+    expect(() => verifyPackagedBotRuntime(resources, { ...lock, version: '' })).toThrowError(/version/u)
+    expect(() => verifyPackagedBotRuntime(resources, { ...lock, version: undefined })).toThrowError(/version/u)
     expect(() => verifyPackagedBotRuntime(resources, { ...lock, ref: 'f'.repeat(40) })).toThrowError(/ref/u)
+    expect(() => verifyPackagedBotRuntime(resources, { ...lock, ref: undefined })).toThrowError(/ref/u)
 
     const pkg = JSON.parse(await readFile(packagePath, 'utf8'))
     await writeFile(packagePath, JSON.stringify({

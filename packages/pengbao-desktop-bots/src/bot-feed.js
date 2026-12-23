@@ -270,6 +270,10 @@ export function createBotFeed({
         }
         if (stopped || id !== connection) return
         if (mode === 'polling' && !helloSeen) return
+        if (!helloSeen) {
+          enterPolling()
+          return
+        }
         scheduleReconnect()
       } catch {
         if (stopped || id !== connection) return

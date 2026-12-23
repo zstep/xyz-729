@@ -403,12 +403,20 @@ describe('bot market page', () => {
       version: '1.0.0',
       category: 'sales'
     })
+    const localNewer = catalogEntry({
+      id: 'e3',
+      packageId: 'newer-bot',
+      title: '本地较新 Bot',
+      version: '1.0.0',
+      category: 'sales'
+    })
     const store = createFakeStore(snapshotFixture({
-      entries: [updatable, sameVersion],
+      entries: [updatable, sameVersion, localNewer],
       categories: [{ id: 'sales', name: { zh: '销售', en: 'Sales' } }],
       bindings: {
         b1: { packageId: 'sales-bot', version: '1.0.0' },
-        b2: { packageId: 'same-bot', version: '1.0.0' }
+        b2: { packageId: 'same-bot', version: '1.0.0' },
+        b3: { packageId: 'newer-bot', version: '1.2.0' }
       }
     }))
     await renderPage(pageProps({ store }))
@@ -420,6 +428,9 @@ describe('bot market page', () => {
     const sameCard = container.querySelector('[data-market-card="e2"]')
     expect(sameCard.querySelector('[data-market-updatable]')).toBeNull()
     expect(sameCard.textContent).not.toContain(zhT('market.updatable'))
+    const newerCard = container.querySelector('[data-market-card="e3"]')
+    expect(newerCard.querySelector('[data-market-updatable]')).toBeNull()
+    expect(newerCard.textContent).not.toContain(zhT('market.updatable'))
   })
 
   it('manage_mine_actions', async () => {

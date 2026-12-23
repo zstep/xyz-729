@@ -156,6 +156,20 @@ export function apply(ctx) {
     const items = createBotSessionMenuItems({
       store,
       onAction: (action, detail) => {
+        const sessionId = detail && typeof detail === 'object' && typeof detail.sessionId === 'string'
+          ? detail.sessionId.trim()
+          : ''
+        if (sessionId === '') {
+          menuActionStore.clear()
+          return
+        }
+        try {
+          if (layoutService && typeof layoutService.selectPanel === 'function') {
+            layoutService.selectPanel('bots')
+          }
+        } catch {
+          // The bots panel is already selected or unavailable.
+        }
         menuActionStore.dispatch(action, detail)
       }
     })

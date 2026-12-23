@@ -1,12 +1,7 @@
 import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
-import { semverLt } from './bot-create.jsx'
+import { MAX_AVATAR_BYTES, MAX_AVATAR_IMAGE, semverLt } from './bot-create.jsx'
 
-// Matches the runtime's MAX_AVATAR_IMAGE (160000 chars for the stored data URL);
-// the longest MIME prefix leaves room for at most this many raw image bytes.
-const MAX_AVATAR_IMAGE = 160000
-const LONGEST_AVATAR_PREFIX = 'data:image/jpeg;base64,'
-const MAX_AVATAR_BYTES = Math.floor((MAX_AVATAR_IMAGE - LONGEST_AVATAR_PREFIX.length) / 4) * 3
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
 const ROLE_MAX = 24
@@ -346,7 +341,7 @@ function findBotInSnapshot(snapshot, botId) {
 
 function settingsErrorText(tr, failure) {
   if (isObject(failure)
-    && failure.code === 'bot/refused'
+    && (failure.code === 'bot/refused' || failure.code === 'bot/invalid')
     && typeof failure.message === 'string'
     && failure.message.trim() !== ''
     && /avatar/iu.test(failure.message)) {
@@ -666,6 +661,7 @@ export function BotSettingsDialog({
   // Current avatar preview (best effort); a newly selected image takes over.
   React.useEffect(() => {
     if (!open || botId === '') return undefined
+    const seq = ++avatarSeq.current
     const source = isObject(bot) ? bot : {}
     const direct = avatarDataUrlOf(source.avatar)
     if (direct !== '') {
@@ -680,9 +676,9 @@ export function BotSettingsDialog({
     Promise.resolve()
       .then(() => runtime.avatar(botId))
       .then(result => {
-        if (!cancelled) setCurrentAvatar(avatarDataUrlOf(result))
+        if (!cancelled && avatarSeq.current === seq) setCurrentAvatar(avatarDataUrlOf(result))
       }, () => {
-        if (!cancelled) setCurrentAvatar('')
+        if (!cancelled && avatarSeq.current === seq) setCurrentAvatar('')
       })
     return () => {
       cancelled = true
@@ -911,6 +907,7 @@ export function BotSettingsDialog({
       }
       setBaseline(nextBaseline)
       setFields(nextBaseline)
+      avatarSeq.current += 1
       if (savedAvatar !== '') setCurrentAvatar(savedAvatar)
       setAvatarData('')
       setBusy('')

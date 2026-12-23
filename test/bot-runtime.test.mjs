@@ -84,7 +84,7 @@ describe('createBotRuntime', () => {
     await runtime.linkSession({ botId: 'b1', sessionId: 's1', makeCurrent: false })
     await runtime.linkSession({ botId: 'b1', sessionId: 's1', makeCurrent: true })
     await runtime.linkSession({ botId: 'b1', sessionId: 's1' })
-    await runtime.exportTemplate('b1')
+    await runtime.exportTemplate('b1', { packageId: 'demo-bot', version: '1.0.0' })
     const importPayload = {
       mode: 'create',
       manifest: { schemaVersion: 1, id: 'demo-bot' },
@@ -98,7 +98,7 @@ describe('createBotRuntime', () => {
       { endpoint: 'bot-link-session', payload: { botId: 'b1', sessionId: 's1', makeCurrent: false } },
       { endpoint: 'bot-link-session', payload: { botId: 'b1', sessionId: 's1', makeCurrent: true } },
       { endpoint: 'bot-link-session', payload: { botId: 'b1', sessionId: 's1' } },
-      { endpoint: 'bot-template-export', payload: { botId: 'b1' } },
+      { endpoint: 'bot-template-export', payload: { botId: 'b1', packageId: 'demo-bot', version: '1.0.0' } },
       { endpoint: 'bot-template-import', payload: importPayload }
     ])
   })

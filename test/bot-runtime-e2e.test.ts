@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { generationId } from 'pengbao-desktop-market-installer/generations/registry'
+import { preparePengbaoBotMarketOverlay } from '../src/main/enterprise/bot-market-overlay'
 import { resolveBundledBotRuntime } from '../src/main/profile/bot-runtime-bundle'
 import { prepareHostPluginSourcesPatch } from '../src/main/profile/host-plugin-sources'
 import { DesktopHostProcess } from '../src/main/shell/backend/host-process'
@@ -14,6 +17,12 @@ import { ensureHostBundle, hostBundle } from './host/host-bundle-helper'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as string
+const { readBotPackage } = require('../packages/pengbao-desktop-bots/bot-package.mjs') as {
+  readBotPackage: (bytes: Uint8Array) => {
+    manifest: Record<string, unknown>
+    files: Record<string, Buffer>
+  }
+}
 const root = resolve(import.meta.dirname, '..')
 const generationManifest = join(root, '.build', 'pengbao-bot', 'generation', 'manifest.json')
 
@@ -57,7 +66,18 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
 
     const temporary: string[] = []
     const hosts: DesktopHostProcess[] = []
-    async function prepareHome(prefix: string): Promise<{ home: string; workspace: string; patch: string }> {
+    const marketRequests: Array<{
+      method: string
+      url: string
+      authorization: string
+      contentType: string
+      body: string
+    }> = []
+    let marketServer: ReturnType<typeof createServer> | undefined
+    async function prepareHome(
+      prefix: string,
+      options: { marketBaseUrl?: string; marketToken?: string } = {}
+    ): Promise<{ home: string; workspace: string; patch: string; additionalPatchFiles: string[] }> {
       const home = await mkdtemp(join(tmpdir(), prefix))
       // Bot workspaces must live outside DSH_HOME: ds-bot refuses a workspace holding Harness data.
       const workspace = await mkdtemp(join(tmpdir(), prefix + 'workspace-'))
@@ -72,10 +92,25 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
         note: line => notes.push(line),
         botRuntime: bundle
       })
-      return { home, workspace, patch }
+      expect(notes.filter(line => /failed/iu.test(line))).toEqual([])
+      expect(notes).toContain('[desktop] bot runtime generation: installed')
+      const additionalPatchFiles: string[] = []
+      if (options.marketBaseUrl !== undefined) {
+        expect(options.marketToken).toBeDefined()
+        additionalPatchFiles.push(await preparePengbaoBotMarketOverlay(home, {
+          baseUrl: options.marketBaseUrl,
+          capabilityToken: options.marketToken ?? ''
+        }))
+      }
+      return { home, workspace, patch, additionalPatchFiles }
     }
 
-    async function startHost(home: string, workspace: string, patch: string) {
+    async function startHost(
+      home: string,
+      workspace: string,
+      patch: string,
+      additionalPatchFiles: string[] = []
+    ) {
       const host = new DesktopHostProcess({
         node: electron,
         entry: hostBundle,
@@ -85,6 +120,9 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
         profile: 'desktop',
         environment: {
           DSH_DESKTOP_PATCH_FILE: patch,
+          ...(additionalPatchFiles.length === 0
+            ? {}
+            : { DSH_DESKTOP_ADDITIONAL_PATCH_FILES: JSON.stringify(additionalPatchFiles) }),
           DSH_CLIENT_VERSION: packageJson.version,
           DSH_DESKTOP_PRODUCT_NAME: '鹏宝',
           PENGBAO_DESKTOP_VERSION: packageJson.version,
@@ -125,10 +163,52 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       return record(JSON.parse(text))
     }
 
+    marketServer = createServer((request, response) => {
+      const chunks: Buffer[] = []
+      request.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+      request.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8')
+        const url = request.url ?? ''
+        const method = request.method ?? ''
+        marketRequests.push({
+          method,
+          url,
+          authorization: typeof request.headers.authorization === 'string' ? request.headers.authorization : '',
+          contentType: typeof request.headers['content-type'] === 'string' ? request.headers['content-type'] : '',
+          body
+        })
+        if (method === 'POST' && url === '/desktop-bots/publish') {
+          const parsed = record(JSON.parse(body))
+          response.writeHead(200, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({
+            bot: {
+              id: 'market-bot-1',
+              packageId: parsed.packageId,
+              version: parsed.version,
+              title: parsed.title,
+              status: 'active'
+            },
+            version: { version: parsed.version, latest: true }
+          }))
+          return
+        }
+        response.writeHead(404, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ detail: 'Not found' }))
+      })
+    })
+    await new Promise<void>((resolvePromise, reject) => {
+      marketServer?.once('error', reject)
+      marketServer?.listen(0, '127.0.0.1', () => resolvePromise())
+    })
+    const marketAddress = marketServer.address()
+    const marketPort = typeof marketAddress === 'object' && marketAddress !== null ? marketAddress.port : 0
+    const marketBaseUrl = `http://127.0.0.1:${marketPort}/desktop-bots`
+    const marketToken = 't'.repeat(40)
+
     try {
       // 1. Prepare account A's DSH_HOME and boot the Host through the normal startup path.
-      const accountA = await prepareHome('dsh-bot-e2e-a-')
-      const hostA = await startHost(accountA.home, accountA.workspace, accountA.patch)
+      const accountA = await prepareHome('dsh-bot-e2e-a-', { marketBaseUrl, marketToken })
+      const hostA = await startHost(accountA.home, accountA.workspace, accountA.patch, accountA.additionalPatchFiles)
 
       // 2. Owner-cookie handshake: hello and state over the real /api/bot route.
       const hello = await botRequest(hostA.origin, hostA.cookie, { endpoint: 'hello' })
@@ -147,6 +227,86 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       expect(mainBot).toBeDefined()
       expect(mainBot?.name).toBe('鹏宝')
       expect(mainBot?.role).toBe('主理 Bot')
+      const mainWorkDir = mainBot?.workDir
+      expect(typeof mainWorkDir).toBe('string')
+
+      // 2b. Real runtime export → Host publish route against the fake market.
+      await mkdir(String(mainWorkDir), { recursive: true })
+      const exportedText = '# 说明\nHello from 鹏宝\n'
+      const exportedBinary = Buffer.from([0, 1, 2, 3, 255, 254])
+      await writeFile(join(String(mainWorkDir), 'README.md'), exportedText)
+      await writeFile(join(String(mainWorkDir), 'blob.bin'), exportedBinary)
+
+      const exported = await botRequest(hostA.origin, hostA.cookie, {
+        endpoint: 'bot-template-export',
+        payload: {
+          botId: mainBotId,
+          packageId: 'pengbao-e2e-placeholder',
+          version: '0.1.0',
+          workdirFiles: ['README.md', 'blob.bin']
+        }
+      })
+      expect(exported.ok, JSON.stringify(exported)).toBe(true)
+      const exportedValue = record(exported.value)
+      expect(exportedValue.kind).toBe('bot-template')
+      const exportedFiles = record(exportedValue.files)
+      expect(record(exportedFiles['workdir/README.md'])).toEqual({ encoding: 'utf8', data: exportedText })
+      expect(record(exportedFiles['workdir/blob.bin'])).toEqual({
+        encoding: 'base64',
+        data: exportedBinary.toString('base64')
+      })
+
+      const publishResponse = await fetch(hostA.origin + '/api/desktop-bots/publish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: hostA.cookie },
+        body: JSON.stringify({
+          template: { manifest: exportedValue.manifest, files: exportedValue.files },
+          meta: {
+            packageId: 'pengbao-e2e-bot',
+            version: '1.0.0',
+            scope: 'team',
+            teamId: 'team-e2e',
+            title: '鹏宝 E2E',
+            descriptionZh: '端到端发布的鹏宝 Bot',
+            descriptionEn: 'E2E published PengBao Bot',
+            category: 'general',
+            license: 'MIT'
+          }
+        }),
+        signal: AbortSignal.timeout(120_000)
+      })
+      const publishText = await publishResponse.text()
+      expect(publishResponse.status, publishText).toBe(200)
+      expect(record(JSON.parse(publishText)).version).toMatchObject({ version: '1.0.0', latest: true })
+
+      const publishCall = marketRequests.find(request => request.url === '/desktop-bots/publish')
+      expect(publishCall, JSON.stringify(marketRequests)).toBeDefined()
+      expect(publishCall?.method).toBe('POST')
+      expect(publishCall?.authorization).toBe(`Bearer ${marketToken}`)
+      const forwarded = record(JSON.parse(publishCall?.body ?? '{}'))
+      expect(forwarded).toMatchObject({
+        packageId: 'pengbao-e2e-bot',
+        version: '1.0.0',
+        scope: 'team',
+        teamId: 'team-e2e',
+        title: '鹏宝 E2E',
+        descriptionZh: '端到端发布的鹏宝 Bot',
+        descriptionEn: 'E2E published PengBao Bot',
+        category: 'general',
+        license: 'MIT'
+      })
+      const packageBytes = Buffer.from(String(forwarded.package), 'base64')
+      expect(forwarded.sha256).toBe(createHash('sha256').update(packageBytes).digest('hex'))
+      const unpacked = readBotPackage(packageBytes)
+      expect(unpacked.manifest).toMatchObject({
+        id: 'pengbao-e2e-bot',
+        version: '1.0.0',
+        description: '端到端发布的鹏宝 Bot',
+        category: 'general',
+        license: 'MIT'
+      })
+      expect(unpacked.files['workdir/README.md']?.toString('utf8')).toBe(exportedText)
+      expect(unpacked.files['workdir/blob.bin']?.equals(exportedBinary)).toBe(true)
 
       // 3. Host-only gate: the client boot graph excludes ds-bot but includes the bots host plugin.
       const indexResponse = await fetch(hostA.origin + '/', {
@@ -233,6 +393,10 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       expect(healthB.ok).toBe(true)
     } finally {
       await Promise.allSettled(hosts.map(host => host.stop()))
+      if (marketServer !== undefined) {
+        marketServer.closeAllConnections()
+        await new Promise<void>(resolvePromise => marketServer?.close(() => resolvePromise()))
+      }
       await Promise.allSettled(temporary.map(path => rm(path, { recursive: true, force: true })))
     }
   }, 300_000)

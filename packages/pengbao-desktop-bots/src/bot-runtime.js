@@ -63,8 +63,14 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     deleteBot(id) {
       return call('delete-bot', { id })
     },
-    exportTemplate(botId) {
-      return call('bot-template-export', { botId })
+    exportTemplate(botId, defaults = {}) {
+      const options = defaults !== null && typeof defaults === 'object' ? defaults : {}
+      return call('bot-template-export', {
+        botId,
+        packageId: options.packageId,
+        version: options.version,
+        ...options
+      })
     },
     importTemplate(payload) {
       return call('bot-template-import', payload ?? {})

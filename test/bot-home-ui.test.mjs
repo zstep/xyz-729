@@ -225,7 +225,7 @@ describe('bot home page', () => {
       name: '销售助手',
       role: '销售',
       sessionId: 'session-b2',
-      avatar: { ref: 'avatar-b2' },
+      avatar: { imageRef: 'avatar-b2' },
       preview: '今天的线索',
       lastAt: Date.UTC(2026, 11, 24, 8, 0)
     })
@@ -252,7 +252,9 @@ describe('bot home page', () => {
       }
     })
     const store = createFakeStore(snapshot)
-    const runtime = { avatar: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA' })) }
+    const runtime = {
+      avatar: vi.fn(async () => ({ botId: 'b2', ref: 'avatar-b2', image: 'data:image/png;base64,AAAA' }))
+    }
     await renderPage(pageProps({ store, runtime }))
     await flush()
 
@@ -272,7 +274,7 @@ describe('bot home page', () => {
   })
 
   it('falls_back_to_initial_avatar_when_avatar_load_fails', async () => {
-    const bot = botFixture({ id: 'b1', name: '鹏宝', avatar: { ref: 'broken' } })
+    const bot = botFixture({ id: 'b1', name: '鹏宝', avatar: { imageRef: 'broken' } })
     const store = createFakeStore(snapshotFixture({ bots: [bot] }))
     const runtime = { avatar: vi.fn(async () => { throw new Error('boom') }) }
     await renderPage(pageProps({ store, runtime }))
@@ -280,6 +282,21 @@ describe('bot home page', () => {
     const card = container.querySelector('[data-bot-card="b1"]')
     expect(card.querySelector('img')).toBeNull()
     expect(card.querySelector('.dshBotsAvatarFallback')?.textContent).toBe('鹏')
+  })
+
+  it('renders_inline_avatar_image_without_requesting_the_avatar_route', async () => {
+    const bot = botFixture({
+      id: 'b1',
+      name: '鹏宝',
+      avatar: { image: 'data:image/png;base64,BBBB' }
+    })
+    const store = createFakeStore(snapshotFixture({ bots: [bot] }))
+    const runtime = { avatar: vi.fn(async () => null) }
+    await renderPage(pageProps({ store, runtime }))
+    await flush()
+    const card = container.querySelector('[data-bot-card="b1"]')
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,BBBB')
+    expect(runtime.avatar).not.toHaveBeenCalled()
   })
 
   it('guide_shows_once_and_assigns_selected_to_pengbao', async () => {
@@ -823,6 +840,102 @@ describe('bot client registration', () => {
       await Promise.resolve()
       expect(layout.selectPanel).toHaveBeenCalledTimes(1)
       expect(layout.selectPanel).toHaveBeenCalledWith('bots')
+    } finally {
+      for (const cleanup of [...effects].reverse()) {
+        if (typeof cleanup === 'function') cleanup()
+      }
+    }
+  })
+
+  it('menu_action_selects_bots_panel_and_opens_the_dialog_when_the_shell_mounts', async () => {
+    const { client } = loadClient()
+    const registrations = []
+    const effects = []
+    const layout = { selectPanel: vi.fn() }
+    const slots = {
+      inject: vi.fn((_name, callback) => (typeof callback === 'function' ? callback() : () => {})),
+      register: vi.fn((config, component) => {
+        registrations.push({ config, component })
+        return () => {}
+      })
+    }
+    const locale = {
+      register: vi.fn(() => () => {}),
+      bind: () => (key, params) => resolveMessage('zh', key, params),
+      getSnapshot: () => ({ active: 'zh' }),
+      subscribe: () => () => {}
+    }
+    const sessions = {
+      refresh: vi.fn(),
+      list: { getSnapshot: () => ({ ids: ['u-1'], byId: { 'u-1': { id: 'u-1', title: '会话一' } } }), subscribe: () => () => {} }
+    }
+    const ctx = {
+      slots,
+      locale,
+      sessions,
+      uiWorkspace: { openSession: vi.fn(), startSession: vi.fn() },
+      layout,
+      effect: vi.fn(setup => {
+        const cleanup = setup()
+        effects.push(cleanup)
+        return cleanup
+      })
+    }
+    try {
+      client.apply(ctx)
+      await flush()
+      layout.selectPanel.mockClear()
+      const menuItem = registrations.find(({ config }) => config.id === 'bot-create-from-session')?.component
+      const main = registrations.find(({ config }) => config.name === 'main' && config.key === 'bots')
+      expect(typeof menuItem).toBe('function')
+      expect(main).toBeTruthy()
+      const menuOpenState = () => [true, () => {}]
+
+      await act(async () => {
+        root.render(React.createElement(menuItem, {
+          sessionId: 'u-1',
+          displayTitle: '会话一',
+          isUnassigned: true,
+          useMenuOpenState: menuOpenState,
+          t: zhT,
+          locale: fakeLocale('zh')
+        }))
+      })
+      await click(container.querySelector('[data-bot-menu-item="create-from-session"]'))
+      expect(layout.selectPanel).toHaveBeenCalledWith('bots')
+
+      // The Bot shell was not mounted yet; mounting it later consumes the pending action.
+      await act(async () => { root.render(null) })
+      const injected = main.config.inject()
+      await act(async () => {
+        root.render(React.createElement(main.component, { ...injected, t: zhT }))
+      })
+      await flush()
+      const dialog = container.querySelector('[data-bot-dialog="create-from-session"]')
+      expect(dialog).toBeTruthy()
+      expect(dialog.textContent).toContain('会话一')
+
+      // An invalid session id clears pending instead of selecting the panel or opening a dialog.
+      layout.selectPanel.mockClear()
+      await act(async () => { root.render(null) })
+      await act(async () => {
+        root.render(React.createElement(menuItem, {
+          sessionId: '   ',
+          displayTitle: '无会话',
+          isUnassigned: true,
+          useMenuOpenState: menuOpenState,
+          t: zhT,
+          locale: fakeLocale('zh')
+        }))
+      })
+      await click(container.querySelector('[data-bot-menu-item="create-from-session"]'))
+      expect(layout.selectPanel).not.toHaveBeenCalled()
+      await act(async () => { root.render(null) })
+      await act(async () => {
+        root.render(React.createElement(main.component, { ...injected, t: zhT }))
+      })
+      await flush()
+      expect(container.querySelector('[data-bot-dialog="create-from-session"]')).toBeNull()
     } finally {
       for (const cleanup of [...effects].reverse()) {
         if (typeof cleanup === 'function') cleanup()

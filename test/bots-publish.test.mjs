@@ -307,9 +307,11 @@ describe('bot publish packing', () => {
   })
 
   it('expands_exported_files_and_computes_sha', () => {
-    // Files may already be Buffers (from the host RPC) as well as base64 strings.
+    // Files may be Buffers, base64 strings, or the runtime export's `{ encoding, data }` objects.
     const template = baseTemplate()
     template.files['workdir/notes.md'] = Buffer.from(NOTES_TEXT)
+    template.files['skills/helper/SKILL.md'] = { encoding: 'utf8', data: SKILL_TEXT }
+    template.files['avatar.png'] = { encoding: 'base64', data: PNG.toString('base64') }
     const meta = baseMeta({ version: '2.0.0' })
     const packed = sanitizeTemplatePackage({ template, meta, desktopVersion: '0.16.0' })
 

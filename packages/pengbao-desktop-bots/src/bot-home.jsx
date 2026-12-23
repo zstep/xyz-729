@@ -235,7 +235,7 @@ function avatarDataUrl(value) {
     return value.startsWith('data:') ? value : `data:image/png;base64,${value}`
   }
   if (value && typeof value === 'object') {
-    for (const key of ['dataUrl', 'dataURL', 'url', 'src']) {
+    for (const key of ['dataUrl', 'dataURL', 'url', 'src', 'image']) {
       if (typeof value[key] === 'string' && value[key] !== '') {
         return value[key].startsWith('data:') ? value[key] : `data:image/png;base64,${value[key]}`
       }
@@ -350,11 +350,23 @@ export function BotGlyph({ size = 18, active = false, variant = 'bot', className
 }
 
 function BotAvatar({ bot, runtime }) {
-  const ref = bot && bot.avatar && typeof bot.avatar === 'object' && typeof bot.avatar.ref === 'string'
-    ? bot.avatar.ref
+  const avatar = bot && bot.avatar && typeof bot.avatar === 'object' ? bot.avatar : null
+  const direct = avatar && typeof avatar.image === 'string' && avatar.image !== ''
+    ? avatarDataUrl(avatar.image)
+    : null
+  const ref = avatar
+    ? (typeof avatar.ref === 'string' && avatar.ref !== ''
+        ? avatar.ref
+        : typeof avatar.imageRef === 'string' && avatar.imageRef !== ''
+          ? avatar.imageRef
+          : '')
     : ''
   const [source, setSource] = React.useState(null)
   React.useEffect(() => {
+    if (direct !== null && direct !== '') {
+      setSource(direct)
+      return undefined
+    }
     if (ref === '' || !runtime || typeof runtime.avatar !== 'function') {
       setSource(null)
       return undefined
@@ -373,7 +385,7 @@ function BotAvatar({ bot, runtime }) {
     return () => {
       cancelled = true
     }
-  }, [ref, bot?.id, runtime])
+  }, [direct, ref, bot?.id, runtime])
   if (typeof source === 'string' && source !== '') {
     return (
       <span className="dshBotsAvatar" aria-hidden="true">

@@ -149,6 +149,26 @@ describe('createBotFeed', () => {
     feed.stop()
   })
 
+  it('enters polling when a stream ends before hello instead of reconnecting forever', async () => {
+    vi.useFakeTimers()
+    globalThis.document = { hidden: false }
+    const stream = streamResponse()
+    const fetchImpl = vi.fn(async () => stream.response)
+    const refresh = vi.fn()
+    const feed = createBotFeed({ fetchImpl, refresh })
+    feed.start()
+    await flush()
+    expect(feed.status()).toBe('connecting')
+    stream.close()
+    await flush()
+    expect(feed.status()).toBe('polling')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    feed.stop()
+  })
+
   it('reconnects after the stream closes', async () => {
     vi.useFakeTimers()
     const first = streamResponse()

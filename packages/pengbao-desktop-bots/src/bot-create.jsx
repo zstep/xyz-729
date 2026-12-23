@@ -1,13 +1,28 @@
 import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
 
-const MAX_AVATAR_BYTES = 512 * 1024
+// Matches the runtime's MAX_AVATAR_IMAGE (160000 chars for the stored data URL);
+// the longest MIME prefix leaves room for at most this many raw image bytes.
+export const MAX_AVATAR_IMAGE = 160000
+const LONGEST_AVATAR_PREFIX = 'data:image/jpeg;base64,'
+export const MAX_AVATAR_BYTES = Math.floor((MAX_AVATAR_IMAGE - LONGEST_AVATAR_PREFIX.length) / 4) * 3
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
 const ROLE_MAX = 24
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function createErrorText(tr, failure) {
+  if (isObject(failure)
+    && (failure.code === 'bot/refused' || failure.code === 'bot/invalid')
+    && typeof failure.message === 'string'
+    && failure.message.trim() !== ''
+    && /avatar/iu.test(failure.message)) {
+    return tr('create.avatarRejected', { reason: failure.message.trim() })
+  }
+  return errorMessage(tr, failure)
 }
 
 function hostLocale() {
@@ -761,6 +776,11 @@ export function BotCreateWizard({
     readFileAsDataUrl(file).then(dataUrl => {
       if (avatarSeq.current !== seq) return
       if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        if (dataUrl.length > MAX_AVATAR_IMAGE) {
+          setAvatar('')
+          setAvatarError(tr('create.avatarTooLarge'))
+          return
+        }
         setAvatar(dataUrl)
         setAvatarError('')
       } else {
@@ -801,7 +821,7 @@ export function BotCreateWizard({
         }
       } catch (failure) {
         setBusy(false)
-        setError(errorMessage(tr, failure))
+        setError(createErrorText(tr, failure))
       }
       return
     }
@@ -869,7 +889,7 @@ export function BotCreateWizard({
       }
     } catch (failure) {
       setBusy(false)
-      setError(errorMessage(tr, failure))
+      setError(createErrorText(tr, failure))
     }
   }
 

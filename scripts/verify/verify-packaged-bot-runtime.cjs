@@ -43,6 +43,12 @@ function verifyPackagedBotRuntime(resourcesDir, lock) {
     throw new Error(`Packaged bot generation manifest does not exist: ${manifestPath}`)
   }
   const manifest = readJson(manifestPath, 'packaged bot generation manifest')
+  if (typeof lock.version !== 'string' || lock.version.trim() === '') {
+    throw new Error('The bot runtime lock version is missing or invalid')
+  }
+  if (typeof lock.ref !== 'string' || lock.ref.trim() === '') {
+    throw new Error('The bot runtime lock ref is missing or invalid')
+  }
   if (manifest?.pluginName !== 'ds-bot' || lock.pluginName !== 'ds-bot') {
     throw new Error(`Packaged bot generation pluginName mismatch: manifest=${JSON.stringify(manifest?.pluginName)} lock=${JSON.stringify(lock.pluginName)}`)
   }

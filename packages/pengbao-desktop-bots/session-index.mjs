@@ -6,7 +6,7 @@ export const MAX_SESSION_ENTRIES = 10000
 export const MAX_BOT_BINDINGS = 5000
 export const SESSION_SOURCES = Object.freeze(['bot-link', 'history-create', 'guide', 'import'])
 
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,255}$/u
 const ENTRY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/u
 const PACKAGE_ID_PATTERN = /^[a-z][a-z0-9._-]{2,99}$/u
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u

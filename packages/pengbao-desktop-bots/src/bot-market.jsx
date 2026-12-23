@@ -1,5 +1,6 @@
 import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
+import { semverLt } from './bot-create.jsx'
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -161,8 +162,12 @@ function hasUpdateFor(entry, bindings) {
   const packageId = firstString(entry?.packageId)
   if (packageId === '') return false
   const version = firstString(entry?.version)
-  return bindings.some(binding =>
-    firstString(binding.packageId) === packageId && firstString(binding.version) !== version)
+  if (version === '') return false
+  return bindings.some(binding => {
+    if (firstString(binding.packageId) !== packageId) return false
+    const boundVersion = firstString(binding.version)
+    return boundVersion === '' || semverLt(boundVersion, version)
+  })
 }
 
 function hasCreatedFor(entry, bindings) {

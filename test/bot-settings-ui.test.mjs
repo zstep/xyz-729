@@ -841,6 +841,42 @@ describe('bot settings dialog', () => {
     )
   })
 
+  it('saved_avatar_is_not_overridden_by_a_late_initial_avatar_response', async () => {
+    let resolveAvatar
+    const oldAvatar = 'data:image/png;base64,T0xE'
+    const runtime = runtimeFixture({
+      avatar: vi.fn(() => new Promise(resolve => { resolveAvatar = resolve }))
+    })
+    const bot = botFixture()
+    const onChanged = vi.fn()
+    await renderSettings({
+      bot,
+      store: createFakeStore(snapshotFixture({ bots: [bot] })),
+      runtime,
+      onChanged
+    })
+    await waitFor(() => container.querySelector('[data-settings-plugins-status="ready"]'))
+    expect(runtime.avatar).toHaveBeenCalledWith('b1')
+
+    const input = container.querySelector('[data-settings-field="avatar"]')
+    const png = new dom.window.File([new Uint8Array([1, 2, 3, 4])], 'avatar.png', { type: 'image/png' })
+    await selectFile(input, png)
+    await waitFor(() => container.querySelector('[data-settings-avatar-preview]'))
+    const previewSrc = container.querySelector('[data-settings-avatar-preview]').getAttribute('src')
+    expect(previewSrc).not.toBe(oldAvatar)
+
+    await changeValue(container.querySelector('[data-settings-field="name"]'), '新头像助手')
+    await click(container.querySelector('[data-settings-save-identity]'))
+    await waitFor(() => onChanged.mock.calls.length > 0)
+
+    await act(async () => {
+      resolveAvatar({ botId: 'b1', ref: 'old', image: oldAvatar })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(container.querySelector('[data-settings-avatar-preview]').getAttribute('src')).toBe(previewSrc)
+  })
+
   it('identity_validation_and_busy_guard', async () => {
     const bot = botFixture()
     let resolveUpdate
@@ -1016,7 +1052,7 @@ describe('bot settings dialog', () => {
     const runtime = runtimeFixture({
       exportTemplate: vi.fn(async () => ({
         manifest: manifestFixture(),
-        files: { 'skills/lead/SKILL.md': 'bGVhZA==' }
+        files: { 'skills/lead/SKILL.md': { encoding: 'utf8', data: '---\nname: lead\n---\n' } }
       }))
     })
     const api = apiFixture({

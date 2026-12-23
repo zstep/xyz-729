@@ -439,7 +439,7 @@ describe('bot market routes', () => {
     const response = await host.handlers.icon(localRequest('icon?id=abc&version=1.0.0'))
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('image/png')
-    expect(response.headers.get('cache-control')).toBe('public, max-age=300')
+    expect(response.headers.get('cache-control')).toBe('private, max-age=3600')
     expect(Buffer.from(await response.arrayBuffer()).equals(png)).toBe(true)
     expect(calls[0]).toMatchObject({ url: `${MARKET_BASE}abc/icon/1.0.0`, method: 'GET', auth: `Bearer ${MARKET_TOKEN}` })
 

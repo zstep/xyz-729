@@ -2,17 +2,22 @@ import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
+const PACKAGE_ID_RE = /^[a-z][a-z0-9._-]{2,99}$/u
 
 const TITLE_MAX = 80
 const DESCRIPTION_MAX = 2000
 const LICENSE_MAX = 64
 
 export const DEFAULT_CATEGORIES = Object.freeze([
-  { id: 'other', labelKey: 'publish.categoryOther' },
-  { id: 'productivity', labelKey: 'publish.categoryProductivity' },
+  { id: 'general', labelKey: 'publish.categoryGeneral' },
+  { id: 'office', labelKey: 'publish.categoryOffice' },
+  { id: 'data', labelKey: 'publish.categoryData' },
+  { id: 'design', labelKey: 'publish.categoryDesign' },
+  { id: 'development', labelKey: 'publish.categoryDevelopment' },
   { id: 'sales', labelKey: 'publish.categorySales' },
-  { id: 'support', labelKey: 'publish.categorySupport' },
-  { id: 'development', labelKey: 'publish.categoryDevelopment' }
+  { id: 'finance', labelKey: 'publish.categoryFinance' },
+  { id: 'hr', labelKey: 'publish.categoryHr' },
+  { id: 'other', labelKey: 'publish.categoryOther' }
 ])
 
 const EMPTY_FORM = Object.freeze({
@@ -48,6 +53,34 @@ export function bumpPatch(version) {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/u.exec(typeof version === 'string' ? version.trim() : '')
   if (!match) return ''
   return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`
+}
+
+/**
+ * A legal package id for the runtime's export preflight. Existing market
+ * entries keep their package id; a new Bot uses its normalized Bot id, which
+ * the submit metadata also supplies.
+ */
+export function exportPackageId(botId, existing) {
+  const pinned = firstString(existing?.packageId)
+  if (PACKAGE_ID_RE.test(pinned)) return pinned
+  let candidate = firstString(botId)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/gu, '-')
+    .replace(/^[^a-z]+/u, '')
+    .replace(/-{2,}/gu, '-')
+  if (candidate === '') candidate = 'bot'
+  if (candidate.length < 3) candidate = `${candidate}-bot`
+  candidate = candidate.slice(0, 100).replace(/[-._]+$/u, '')
+  return PACKAGE_ID_RE.test(candidate) ? candidate : 'bot'
+}
+
+/** A legal SemVer for the export preflight; submit uses the form version. */
+export function exportVersion(existing) {
+  if (isObject(existing)) {
+    const next = bumpPatch(existing.version)
+    if (next !== '') return next
+  }
+  return '0.1.0'
 }
 
 function localeTagOf(locale) {
@@ -331,8 +364,12 @@ export function BotPublishDialog({
       setExportState({ status: 'error', manifest: null, files: null, error: null })
       return undefined
     }
+    const defaults = {
+      packageId: exportPackageId(botId, existingRef.current),
+      version: exportVersion(existingRef.current)
+    }
     Promise.resolve()
-      .then(() => runtime.exportTemplate(botId))
+      .then(() => runtime.exportTemplate(botId, defaults))
       .then(result => {
         if (cancelled) return
         if (!isObject(result) || !isObject(result.manifest) || !isObject(result.files)) {

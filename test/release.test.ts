@@ -1,8 +1,10 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { parse } from 'yaml'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 const projectRoot = path.resolve(import.meta.dirname, '..')
 
@@ -40,10 +42,97 @@ describe('GitHub release contract', () => {
     expect(requirements.files).toContainEqual({ path: 'pengbao-bot/generation/node_modules/ds-bot/package.json' })
   })
 
-  it('verifies the packaged bot runtime during afterPack', async () => {
-    const afterPack = await readFile(path.join(projectRoot, 'scripts/release/after-pack.cjs'), 'utf8')
-    expect(afterPack).toContain("require('../verify/verify-packaged-bot-runtime.cjs')")
-    expect(afterPack).toContain('verifyPackagedBotRuntime(')
+  it('verifies the packaged bot runtime during afterPack using the project lock', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pengbao-after-pack-'))
+    try {
+      const appOutDir = path.join(root, 'out')
+      const resourcesDir = path.join(appOutDir, 'resources')
+      const projectDir = path.join(root, 'project')
+      const generationDir = path.join(resourcesDir, 'pengbao-bot', 'generation')
+      const packageDir = path.join(generationDir, 'node_modules', 'ds-bot')
+      await mkdir(path.join(packageDir, 'pengbao'), { recursive: true })
+      const ref = 'a'.repeat(40)
+      await writeFile(path.join(generationDir, 'manifest.json'), JSON.stringify({
+        pluginName: 'ds-bot',
+        version: '0.4.15',
+        ref,
+        tarballSha256: 'b'.repeat(64),
+        lockfileSha256: 'c'.repeat(64)
+      }))
+      await writeFile(path.join(packageDir, 'package.json'), JSON.stringify({
+        name: 'ds-bot',
+        version: '0.4.15',
+        dsh: { bundle: { patch: './pengbao/cordis.patch.yml' } }
+      }))
+      await writeFile(path.join(packageDir, 'pengbao', 'cordis.patch.yml'), '- insert: []\n')
+      await writeFile(path.join(packageDir, 'LICENSE'), 'Apache License 2.0\n')
+      await writeFile(path.join(packageDir, 'NOTICE'), 'DS Bot\n')
+      for (const dependency of ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver']) {
+        const dependencyDir = path.join(generationDir, 'node_modules', ...dependency.split('/'))
+        await mkdir(dependencyDir, { recursive: true })
+        await writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({ name: dependency, version: '1.0.0' }))
+      }
+      const lock = { pluginName: 'ds-bot', version: '0.4.15', ref }
+      await mkdir(projectDir, { recursive: true })
+      await writeFile(path.join(projectDir, 'pengbao-bot.lock.json'), JSON.stringify(lock))
+
+      const realVerify = createRequire(import.meta.url)('../scripts/verify/verify-packaged-bot-runtime.cjs') as {
+        verifyPackagedBotRuntime: (resourcesDir: string, lock: Record<string, unknown>) => void
+      }
+      const writeRuntimeManifest = vi.fn()
+      const verifyBotRuntime = vi.fn((resources: string, projectLock: Record<string, unknown>) => (
+        realVerify.verifyPackagedBotRuntime(resources, projectLock)
+      ))
+      const stubs: Record<string, unknown> = {
+        './runtime-manifest.cjs': { writeRuntimeManifest },
+        './runtime-requirements.cjs': { runtimeRequirements: vi.fn(() => ({})) },
+        './app-update-config.cjs': { writeAppUpdateConfig: vi.fn() },
+        'builder-util': { Arch: { x64: 'x64' } },
+        '../verify/verify-packaged-ppt-runtime.cjs': vi.fn(async () => {}),
+        '../verify/verify-office-runtime.cjs': { afterPack: vi.fn(async () => {}) },
+        '../verify/verify-asar-unpack.cjs': { verifyAsarUnpack: vi.fn() },
+        '../verify/verify-packaged-harness.cjs': { verifyPackagedHarness: vi.fn(async () => {}) },
+        '../verify/verify-packaged-bot-runtime.cjs': { verifyPackagedBotRuntime: verifyBotRuntime }
+      }
+      const filename = path.join(projectRoot, 'scripts', 'release', 'after-pack.cjs')
+      const localRequire = createRequire(filename)
+      const scopedRequire = (id: string) => (
+        Object.prototype.hasOwnProperty.call(stubs, id) ? stubs[id] : localRequire(id)
+      )
+      const module = { exports: {} as (context: unknown) => Promise<void> }
+      runInNewContext(await readFile(filename, 'utf8'), {
+        require: scopedRequire,
+        module,
+        exports: module.exports,
+        __filename: filename,
+        __dirname: path.dirname(filename),
+        process,
+        console
+      })
+      const context = {
+        appOutDir,
+        electronPlatformName: 'linux',
+        arch: 'x64',
+        packager: { projectDir, appInfo: { productFilename: 'PengbaoAI' } }
+      }
+
+      await module.exports(context)
+      expect(writeRuntimeManifest).toHaveBeenCalledWith(
+        resourcesDir,
+        {},
+        { platform: 'linux', arch: 'x64', stage: 'assembled' }
+      )
+      expect(verifyBotRuntime).toHaveBeenCalledWith(resourcesDir, lock)
+
+      await writeFile(path.join(projectDir, 'pengbao-bot.lock.json'), JSON.stringify({
+        ...lock,
+        version: '0.4.16'
+      }))
+      await expect(module.exports(context)).rejects.toThrow(/version/u)
+      expect(verifyBotRuntime).toHaveBeenCalledTimes(2)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('declares required DSH peer packages as production dependencies', async () => {

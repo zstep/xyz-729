@@ -119,6 +119,15 @@ describe('desktop bots session index', () => {
     expect(bound.b1).toMatchObject(binding)
     expect(typeof bound.b1.updatedAt).toBe('number')
     expect((await store.readBindings()).b1).toMatchObject(binding)
+    // SemVer build metadata (`+`) is valid in a generation id.
+    const buildMetadata = {
+      ...binding,
+      version: '1.2.3+build.5',
+      generationId: '1.2.3+build.5-aaaaaaaaaaaa'
+    }
+    const buildStore = createDesktopBotsStore(join(base, 'onboarding-build'))
+    const boundBuild = await buildStore.bindBot('b3', buildMetadata)
+    expect(boundBuild.b3).toMatchObject(buildMetadata)
     const saved = JSON.parse(await readFile(join(root, 'bot-sources.json'), 'utf8'))
     expect(saved).toMatchObject({ version: 1, bindings: { b1: { entryId: binding.entryId, teamId: 'team-1' } } })
     expect(await mode(join(root, 'bot-sources.json'))).toBe(0o600)

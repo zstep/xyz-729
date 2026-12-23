@@ -10,7 +10,7 @@ globalThis.document = bootstrapDom.window.document
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createRoot } = await import('react-dom/client')
 
-import { BotPublishDialog, BotPublishTargetPicker } from '../packages/pengbao-desktop-bots/src/bot-publish.jsx'
+import { BotPublishDialog, BotPublishTargetPicker, DEFAULT_CATEGORIES } from '../packages/pengbao-desktop-bots/src/bot-publish.jsx'
 import { BotsShell } from '../packages/pengbao-desktop-bots/src/bot-home.jsx'
 import { BotMarketShell } from '../packages/pengbao-desktop-bots/src/index.jsx'
 import { BotsApiError } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
@@ -140,9 +140,9 @@ function exportedFixture(overrides = {}) {
   return {
     manifest,
     files: {
-      'skills/lead/SKILL.md': 'bGVhZA==',
-      'skills/report/SKILL.md': 'cmVwb3J0',
-      'workdir/README.md': 'cmVhZG1l'
+      'skills/lead/SKILL.md': { encoding: 'utf8', data: '---\nname: lead\ndescription: Lead\n---\n# Lead\n' },
+      'skills/report/SKILL.md': { encoding: 'base64', data: 'cmVwb3J0' },
+      'workdir/README.md': { encoding: 'utf8', data: '# Readme\n' }
     }
   }
 }
@@ -402,7 +402,7 @@ describe('BotPublishDialog', () => {
     const api = apiWith()
     const props = dialogProps({ runtime, api })
     await renderDialog(props)
-    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1')
+    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1', { packageId: 'b1-bot', version: '0.1.0' })
     expect(await waitFor(readyForForm)).toBe(true)
 
     expect(container.querySelector('[data-publish-field="title"]').value).toBe('销售 Bot')
@@ -462,7 +462,7 @@ describe('BotPublishDialog', () => {
     })
     const props = dialogProps({ existing, runtime, api })
     await renderDialog(props)
-    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1')
+    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1', { packageId: 'sales-bot', version: '1.2.1' })
     expect(await waitFor(() => readyForForm() && container.querySelector('[data-publish-field="version"]').value === '1.2.1')).toBe(true)
 
     expect(container.querySelector('[data-publish-field="title"]').value).toBe('销售 Bot 旧版')
@@ -576,7 +576,7 @@ describe('BotPublishDialog', () => {
     expect(card).toBeTruthy()
     await click(findExactButton(card, zhT('home.share')))
     expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') && container.querySelector('[data-publish-preview]'))).toBe(true)
-    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1')
+    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1', { packageId: 'b1-bot', version: '0.1.0' })
     await selectValue(container.querySelector('[data-publish-field="teamId"]'), 't1')
     await click(container.querySelector('[data-publish-submit]'))
     expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') === null)).toBe(true)
@@ -644,7 +644,7 @@ describe('BotPublishDialog', () => {
     await click(picker.querySelector('[data-publish-picker-next]'))
     expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') && container.querySelector('[data-publish-preview]'))).toBe(true)
     expect(await waitFor(() => container.querySelector('[data-publish-field="version"]')?.value === '1.2.1')).toBe(true)
-    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1')
+    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1', { packageId: 'sales-bot', version: '1.2.1' })
     expect(container.querySelector('[data-publish-field="title"]').value).toBe('销售 Bot 旧版')
     expect(container.querySelector('[data-publish-field="scope"]').value).toBe('team')
     expect(container.querySelector('[data-publish-field="teamId"]').value).toBe('t1')
@@ -776,6 +776,24 @@ describe('BotPublishDialog', () => {
     await renderDialog(dialogProps({ existing, runtime, api: adminApi }))
     expect(await waitFor(() => readyForForm() && container.querySelector('[data-publish-field="teamId"]')?.value === 't-gone')).toBe(true)
     expect([...container.querySelector('[data-publish-field="teamId"]').options].map(option => option.value)).toContain('t-gone')
+  })
+
+  it('uses_contract_categories_when_catalog_has_none', async () => {
+    expect(DEFAULT_CATEGORIES.map(category => category.id)).toEqual([
+      'general',
+      'office',
+      'data',
+      'design',
+      'development',
+      'sales',
+      'finance',
+      'hr',
+      'other'
+    ])
+    await renderDialog(dialogProps({ categories: null }))
+    expect(await waitFor(readyForForm)).toBe(true)
+    const options = [...container.querySelector('[data-publish-field="category"]').options].map(option => option.value)
+    expect(options).toEqual(['', ...DEFAULT_CATEGORIES.map(category => category.id)])
   })
 
   it('validates_lengths_with_utf16_units_and_requires_export_files', async () => {

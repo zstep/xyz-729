@@ -300,7 +300,7 @@ export function createBotsHost(config, deps = {}) {
           status: 200,
           headers: {
             'content-type': contentType,
-            'cache-control': 'public, max-age=300',
+            'cache-control': 'private, max-age=3600',
             'x-content-type-options': 'nosniff'
           }
         })

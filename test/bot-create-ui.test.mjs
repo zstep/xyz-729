@@ -408,7 +408,7 @@ describe('BotCreateWizard', () => {
     expect(avatarInput).toBeTruthy()
     expect(avatarInput.getAttribute('accept')).toBe('image/png,image/jpeg,image/webp')
 
-    const bigFile = new dom.window.File([new Uint8Array(600 * 1024)], 'big.png', { type: 'image/png' })
+    const bigFile = new dom.window.File([new Uint8Array(130 * 1024)], 'big.png', { type: 'image/png' })
     await uploadFile(avatarInput, bigFile)
     await flush()
     expect(dialog.textContent).toContain(zhT('create.avatarTooLarge'))
@@ -437,6 +437,30 @@ describe('BotCreateWizard', () => {
     expect(payload.avatar).toBeTruthy()
     expect(payload.avatar.image.startsWith('data:image/png;base64,')).toBe(true)
     expect(onCreated).toHaveBeenCalledWith(created)
+  })
+
+  it('avatar_backend_rejection_shows_readable_error', async () => {
+    const reason = 'The avatar image is too large: 200000 bytes'
+    const runtime = {
+      createBot: vi.fn(async () => {
+        throw Object.assign(new Error(reason), {
+          name: 'BotRpcError',
+          code: 'bot/refused',
+          status: 200
+        })
+      })
+    }
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({ runtime })))
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    await changeValue(dialog.querySelector('[data-create-field="name"]'), '头像 Bot')
+    const png = new dom.window.File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'avatar.png', { type: 'image/png' })
+    await uploadFile(dialog.querySelector('[data-create-field="avatar"]'), png)
+    await flush()
+    await submitForm(dialog.querySelector('form'))
+    await waitFor(() => container.querySelector('[data-create-error]'))
+    expect(container.querySelector('[data-create-error]').textContent).toContain(
+      zhT('create.avatarRejected', { reason })
+    )
   })
 
   it('market_create_orchestrates_download_import_bind', async () => {

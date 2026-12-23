@@ -60,6 +60,17 @@ function maxBytesForKind(kind) {
   return MAX_WORKDIR_BYTES
 }
 
+function decodeBase64Content(value, path, maxBytes) {
+  // Bound the base64 text before decoding so a huge string cannot allocate first.
+  if (value.length > Math.ceil((maxBytes * 4) / 3) + 4) {
+    failTooLarge(`Bot template file is too large: ${path}`)
+  }
+  if (!BASE64_PATTERN.test(value)) fail(`Bot template file content is invalid: ${path}`)
+  const bytes = Buffer.from(value, 'base64')
+  if (bytes.length > maxBytes) failTooLarge(`Bot template file is too large: ${path}`)
+  return bytes
+}
+
 function decodeFileContent(value, path, kind) {
   const maxBytes = maxBytesForKind(kind)
   if (Buffer.isBuffer(value)) {
@@ -72,15 +83,22 @@ function decodeFileContent(value, path, kind) {
     if (bytes.length > maxBytes) failTooLarge(`Bot template file is too large: ${path}`)
     return bytes
   }
-  if (typeof value !== 'string') fail(`Bot template file content is invalid: ${path}`)
-  // Bound the base64 text before decoding so a huge string cannot allocate first.
-  if (value.length > Math.ceil((maxBytes * 4) / 3) + 4) {
-    failTooLarge(`Bot template file is too large: ${path}`)
+  if (typeof value === 'string') return decodeBase64Content(value, path, maxBytes)
+  if (isObject(value)) {
+    // The fixed runtime's template export encodes each file as `{ encoding, data }`.
+    if (value.encoding !== 'utf8' && value.encoding !== 'base64') {
+      fail(`Bot template file content is invalid: ${path}`)
+    }
+    if (typeof value.data !== 'string') fail(`Bot template file content is invalid: ${path}`)
+    if (value.encoding === 'base64') return decodeBase64Content(value.data, path, maxBytes)
+    if (Buffer.byteLength(value.data, 'utf8') > maxBytes) {
+      failTooLarge(`Bot template file is too large: ${path}`)
+    }
+    const bytes = Buffer.from(value.data, 'utf8')
+    if (bytes.length > maxBytes) failTooLarge(`Bot template file is too large: ${path}`)
+    return bytes
   }
-  if (!BASE64_PATTERN.test(value)) fail(`Bot template file content is invalid: ${path}`)
-  const bytes = Buffer.from(value, 'base64')
-  if (bytes.length > maxBytes) failTooLarge(`Bot template file is too large: ${path}`)
-  return bytes
+  fail(`Bot template file content is invalid: ${path}`)
 }
 
 function normalizeMeta(meta) {
