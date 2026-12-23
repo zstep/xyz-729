@@ -728,10 +728,12 @@ export function BotHomePage({
   onOpenPublish,
   onOpenMarket,
   historySlot,
-  pendingMenuAction
+  pendingMenuAction,
+  onClearMenuAction
 }) {
   void api
   void pendingMenuAction
+  void onClearMenuAction
   const snapshot = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const t = useTranslator(locale, tProp)
   const [approvalsOpen, setApprovalsOpen] = React.useState(false)
@@ -939,6 +941,9 @@ export function BotsShell(props = {}) {
     getMenuActionSnapshot,
     getMenuActionSnapshot
   )
+  const clearMenuAction = React.useCallback(() => {
+    if (menuActionStore && typeof menuActionStore.clear === 'function') menuActionStore.clear()
+  }, [menuActionStore])
   const openMarket = React.useCallback(() => {
     if (typeof onOpenMarket === 'function') {
       onOpenMarket()
@@ -966,6 +971,7 @@ export function BotsShell(props = {}) {
       onOpenMarket={openMarket}
       historySlot={historySlot}
       pendingMenuAction={pendingMenuAction}
+      onClearMenuAction={clearMenuAction}
     />
   )
 }

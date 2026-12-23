@@ -141,7 +141,7 @@ export function apply(ctx) {
       name: 'sidebar.workspaces.collection',
       id: 'desktop-bots-collection',
       locale: LOCALE_NS,
-      inject: () => ({ store, sessions: sessionsService, ui: workspaceUi, t })
+      inject: () => ({ store, sessions: sessionsService, ui: workspaceUi, t, locale: ctx.locale })
     }, BotWorkspacesCollection)
     return () => {
       if (typeof offCollection === 'function') offCollection()
@@ -159,7 +159,8 @@ export function apply(ctx) {
       name: 'sidebar.workspaces.session.menu.item',
       id: item.id,
       order: item.order,
-      locale: LOCALE_NS
+      locale: LOCALE_NS,
+      inject: () => ({ locale: ctx.locale })
     }, item.component))
     return () => {
       for (const dispose of disposers) {

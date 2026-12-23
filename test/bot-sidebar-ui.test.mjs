@@ -331,6 +331,67 @@ describe('bot sidebar collection', () => {
     expect(ui.openSession).toHaveBeenCalledWith('session-b1', 'explicit-session')
     expect(order).toEqual(['refresh', 'open'])
   })
+
+  it('empty_state_requires_no_sessions_projects_and_is_not_reused_for_search', async () => {
+    const store = createFakeStore(snapshotFixture({ bots: [botFixture()], mainBotId: 'b1' }))
+    const emptyProjects = vi.fn(() => null)
+    await renderElement(h(BotWorkspacesCollection, collectionProps({ items: [], projects: emptyProjects, store })))
+    await flush()
+    const empty = container.querySelector('[data-bots-empty]')
+    expect(empty).toBeTruthy()
+    expect(empty.textContent).toContain('还没有对话')
+    expect(container.querySelector('[data-bots-search-empty]')).toBeNull()
+
+    const filledProjects = vi.fn(active => h('div', { 'data-ws': '1', 'data-ws-active': String(active) }, '工作区节点'))
+    await renderElement(h(BotWorkspacesCollection, collectionProps({ items: [], projects: filledProjects, store })))
+    expect(container.querySelector('[data-bots-empty]')).toBeNull()
+    expect(container.querySelector('[data-ws="1"]')).toBeTruthy()
+    expect(container.textContent).not.toContain('还没有对话')
+
+    await renderElement(h(BotWorkspacesCollection, collectionProps({
+      mode: 'search',
+      query: 'no-match',
+      items: [],
+      projects: vi.fn(() => []),
+      store
+    })))
+    expect(container.querySelector('[data-bots-empty]')).toBeNull()
+    const searchEmpty = container.querySelector('[data-bots-search-empty]')
+    expect(searchEmpty).toBeTruthy()
+    expect(searchEmpty.textContent).toContain('没有找到匹配的对话')
+    expect(container.textContent).not.toContain('还没有对话')
+  })
+
+  it('orders_main_bot_first_and_reflects_running_and_approval_status', async () => {
+    const main = botFixture({ id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: 'session-b1' })
+    const sales = botFixture({ id: 'b2', name: '销售助手', role: '销售', sessionId: 'session-b2' })
+    const store = createFakeStore(snapshotFixture({
+      bots: [sales, main],
+      mainBotId: 'b1',
+      work: {
+        bots: { b1: { tool: 'bash' } },
+        approvals: [{ id: 'a1', botId: 'b2', tool: 'shell', reason: 'ls' }]
+      }
+    }))
+    const now = Date.now()
+    const items = [
+      { id: 'session-b2', updatedAt: now - 1000, render: active => h('div', { 'data-row': 'session-b2', 'data-active': String(active) }, '销售对话') },
+      { id: 'session-b1', updatedAt: now, render: active => h('div', { 'data-row': 'session-b1', 'data-active': String(active) }, '鹏宝对话') }
+    ]
+    await renderElement(h(BotWorkspacesCollection, collectionProps({ items, store })))
+    await flush()
+
+    const groups = [...container.querySelectorAll('[data-bot-group]')]
+    expect(groups.map(node => node.getAttribute('data-bot-group'))).toEqual(['b1', 'b2'])
+    const mainStatus = groups[0].querySelector('[data-bot-status]')
+    expect(mainStatus.getAttribute('data-bot-status')).toBe('running')
+    expect(mainStatus.getAttribute('title')).toContain('bash')
+    expect(mainStatus.className).toContain('dshBotsSidebarStatusRunning')
+    const salesStatus = groups[1].querySelector('[data-bot-status]')
+    expect(salesStatus.getAttribute('data-bot-status')).toBe('approval')
+    expect(salesStatus.getAttribute('title')).toContain('等你审批')
+    expect(salesStatus.className).toContain('dshBotsSidebarStatusApproval')
+  })
 })
 
 describe('bot session menu items', () => {
@@ -446,6 +507,43 @@ describe('bot session menu items', () => {
     const derivedButtons = [...container.querySelectorAll('button')]
     expect(derivedButtons).toHaveLength(1)
     expect(derivedButtons[0].textContent).toContain('用这条对话创建 Bot')
+  })
+
+  it('menu_items_fallback_to_host_locale_and_reject_invalid_session_ids', async () => {
+    const store = createFakeStore(snapshotFixture({ bots: [botFixture()], mainBotId: 'b1' }))
+    const onAction = vi.fn()
+    const items = createBotSessionMenuItems({ store, onAction })
+    const CreateFromSessionItem = items[0].component
+    const setMenuOpen = vi.fn()
+    const useMenuOpenState = () => [true, setMenuOpen]
+
+    await renderElement(h(CreateFromSessionItem, {
+      sessionId: 'u-1',
+      displayTitle: '会话一',
+      useMenuOpenState,
+      locale: { getSnapshot: () => ({ active: 'zh' }) }
+    }))
+    expect(container.querySelector('button').textContent).toContain('用这条对话创建 Bot')
+
+    await renderElement(h(CreateFromSessionItem, {
+      key: 'en',
+      sessionId: 'u-1',
+      displayTitle: '会话一',
+      useMenuOpenState,
+      locale: 'en-US'
+    }))
+    expect(container.querySelector('button').textContent).toContain('Create Bot from this chat')
+
+    for (const sessionId of ['', '   ', undefined]) {
+      await renderElement(h(CreateFromSessionItem, {
+        key: `invalid-${String(sessionId)}`,
+        sessionId,
+        displayTitle: '非法会话',
+        useMenuOpenState,
+        t: zhT
+      }))
+      expect(container.querySelectorAll('button')).toHaveLength(0)
+    }
   })
 })
 
