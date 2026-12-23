@@ -5,6 +5,7 @@ import {
   HistorySection,
   LinkSessionDialog
 } from './bot-history.jsx'
+import { BotCreateWizard } from './bot-create.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -738,7 +739,8 @@ export function BotHomePage({
   now,
   onCreateFromSession,
   onLinkSession,
-  onOpenSession
+  onOpenSession,
+  notice
 }) {
   void pendingMenuAction
   void onClearMenuAction
@@ -846,6 +848,9 @@ export function BotHomePage({
           </button>
         </div>
       </header>
+      {typeof notice === 'string' && notice !== '' ? (
+        <p className="dshBotsHint" role="status" data-bot-create-notice>{notice}</p>
+      ) : null}
       {showGuide ? (
         <GuideCard
           snapshot={snapshot}
@@ -994,7 +999,42 @@ export function BotsShell(props = {}) {
   const clearMenuAction = React.useCallback(() => {
     if (menuActionStore && typeof menuActionStore.clear === 'function') menuActionStore.clear()
   }, [menuActionStore])
+  const tr = useTranslator(locale, t)
   const [historyDialog, setHistoryDialog] = React.useState(null)
+  const [createState, setCreateState] = React.useState({ open: false, mode: 'blank', entry: null })
+  const [createNotice, setCreateNotice] = React.useState('')
+
+  const openCreate = React.useCallback((mode, entry) => {
+    const nextMode = mode === 'market' ? 'market' : 'blank'
+    setCreateNotice('')
+    setCreateState({ open: true, mode: nextMode, entry: entry ?? null })
+    if (typeof onOpenCreate === 'function') onOpenCreate(nextMode, entry)
+  }, [onOpenCreate])
+
+  const closeCreate = React.useCallback(() => {
+    setCreateState(prev => ({ ...prev, open: false }))
+  }, [])
+
+  const handleWizardCreated = React.useCallback(async (bot, options) => {
+    setCreateState(prev => ({ ...prev, open: false }))
+    if (options && options.credentialsHint === true) {
+      setCreateNotice(tr('create.credentialsHint'))
+    }
+    const sessionId = bot && typeof bot.sessionId === 'string' ? bot.sessionId : ''
+    if (sessionId !== '') {
+      try {
+        await openBotConversation({ bot, ui, sessions })
+      } catch {
+        // The Bot conversation remains available from the home panel.
+      }
+      return
+    }
+    try {
+      layout?.selectPanel?.('bots')
+    } catch {
+      // The home panel is already selected.
+    }
+  }, [tr, ui, sessions, layout])
 
   React.useEffect(() => {
     if (pendingMenuAction === null || pendingMenuAction === undefined) return
@@ -1093,7 +1133,8 @@ export function BotsShell(props = {}) {
         locale={locale}
         t={t}
         now={now}
-        onOpenCreate={typeof onOpenCreate === 'function' ? onOpenCreate : noop}
+        notice={createNotice}
+        onOpenCreate={openCreate}
         onOpenSettings={typeof onOpenSettings === 'function' ? onOpenSettings : noop}
         onOpenPublish={typeof onOpenPublish === 'function' ? onOpenPublish : noop}
         onOpenMarket={openMarket}
@@ -1103,6 +1144,20 @@ export function BotsShell(props = {}) {
         onCreateFromSession={handleCreateFromSession}
         onLinkSession={handleLinkSession}
         onOpenSession={handleOpenSession}
+      />
+      <BotCreateWizard
+        open={createState.open}
+        mode={createState.mode}
+        entry={createState.entry}
+        bots={shellBots}
+        catalog={storeSnapshot?.catalog ?? null}
+        store={store}
+        runtime={runtime}
+        api={api}
+        ui={ui}
+        t={tr}
+        onClose={closeCreate}
+        onCreated={handleWizardCreated}
       />
       {historyDialog !== null && historyDialog.kind === 'create-from-session' ? (
         <CreateBotFromSessionDialog
