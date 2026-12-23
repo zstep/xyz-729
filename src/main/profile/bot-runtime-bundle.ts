@@ -6,6 +6,7 @@ import { assertBotGenerationDirectory } from '../../../build/bot-runtime-validat
 import {
   generationId,
   listGenerations,
+  pruneMissingDesiredGenerations,
   readDesired,
   registryLayout,
   resolveEnabledGenerations,
@@ -96,6 +97,18 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** Replace the marker atomically so a crash cannot erase the user's disable intent. */
+async function writeBundledBotMarker(root: string, marker: BundledBotMarker): Promise<void> {
+  const path = join(root, BUNDLED_BOT_MARKER)
+  const temporary = `${path}.${process.pid}.${Date.now()}.tmp`
+  try {
+    await writeFile(temporary, `${JSON.stringify(marker, undefined, 2)}\n`, 'utf8')
+    await rename(temporary, path)
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined)
+  }
+}
+
 /**
  * Install the bundled host-only bot generation into one account's DSH_HOME
  * and point `desired` at it. Runs under the registry lock while Host is
@@ -117,12 +130,30 @@ export async function ensureFixedBotGeneration(
         const layout = registryLayout(dshHome)
         const id = generationId(bundle.pluginName, bundle.version, bundle.digest)
         const marker = await readBundledBotMarker(layout.root)
+        // `resolveEnabledGenerations` refuses a desired pointer that references a
+        // missing or unreadable generation. Prune missing entries first the way
+        // launch does, so unrelated lost bytes cannot skip this install, and keep
+        // the pre-prune list to tell a lost bundled generation from a user disable.
+        const desiredBeforePrune = await readDesired(dshHome)
+        const missing = await pruneMissingDesiredGenerations(dshHome)
+        if (missing.length > 0) {
+          note(`[desktop] removed missing generation references: ${missing.join(', ')}`)
+        }
+        const missingIds = new Set(missing)
+        const desired = desiredBeforePrune.filter((existing) => !missingIds.has(existing))
+        const markerWasDesired =
+          marker !== undefined && desiredBeforePrune.includes(marker.generationId)
         const enabled = await resolveEnabledGenerations(dshHome)
-        if (!enabled.has(bundle.pluginName) && marker?.version === bundle.version) {
+        if (
+          !enabled.has(bundle.pluginName) &&
+          marker?.version === bundle.version &&
+          !markerWasDesired
+        ) {
           // The user removed the bot from desired at this version; leave it off.
+          // If its desired entry survived until pruning, the bytes were lost
+          // rather than disabled and the bundle is reinstalled below.
           return 'disabled'
         }
-        const desired = await readDesired(dshHome)
         const liveDir = join(layout.generations, id)
         if (
           existsSync(join(liveDir, 'node_modules', BUNDLED_BOT_PLUGIN)) &&
@@ -168,11 +199,10 @@ export async function ensureFixedBotGeneration(
             id
           ])
           desiredWritten = true
-          await writeFile(
-            join(layout.root, BUNDLED_BOT_MARKER),
-            `${JSON.stringify({ version: bundle.version, generationId: id }, undefined, 2)}\n`,
-            'utf8'
-          )
+          await writeBundledBotMarker(layout.root, {
+            version: bundle.version,
+            generationId: id
+          })
           return 'installed'
         } catch (error) {
           if (staging !== undefined) {

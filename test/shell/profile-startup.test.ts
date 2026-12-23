@@ -5,11 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { prepareDesktopProfileForHost } from '../../src/main/shell/profile-startup'
 import { DesktopBackendController } from '../../src/main/shell/backend/backend-controller'
 
-const deps = vi.hoisted(() => ({ repair: vi.fn(), project: vi.fn(), lease: vi.fn(), pin: vi.fn(), align: vi.fn(), reclaim: vi.fn() }))
+const deps = vi.hoisted(() => ({ repair: vi.fn(), project: vi.fn(), lease: vi.fn(), pin: vi.fn(), align: vi.fn(), reclaim: vi.fn(), bot: vi.fn() }))
 vi.mock('../../src/main/profile/profile-maintenance', () => ({ cleanProfiles: deps.repair, prepareProfileWithLease: deps.lease }))
 vi.mock('../../src/main/profile/profile-use-lock', () => ({ reclaimReusedProfileUseLock: deps.reclaim }))
 vi.mock('../../src/main/profile/generation-launch', () => ({ prepareGenerationsForLaunch: deps.project }))
 vi.mock('../../src/main/profile/profile-store', () => ({ ensureStoreDirPinned: deps.pin, alignRecordedPnpm: deps.align }))
+vi.mock('../../src/main/profile/bot-runtime-bundle', () => ({ ensureFixedBotGeneration: deps.bot }))
 
 const options = () => ({
   dshHome: '/fixture/home', runtimeDir: '/fixture/installation', safeMode: false, note: vi.fn()
@@ -24,6 +25,7 @@ describe('desktop Profile startup', () => {
     deps.pin.mockResolvedValue(undefined)
     deps.align.mockResolvedValue(undefined)
     deps.reclaim.mockResolvedValue(false)
+    deps.bot.mockResolvedValue('current')
   })
 
   it('skips normal Profile repair and generation preparation entirely in Safe Mode', async () => {
@@ -32,6 +34,7 @@ describe('desktop Profile startup', () => {
 expect(deps.repair).not.toHaveBeenCalled()
     expect(deps.lease).not.toHaveBeenCalled()
     expect(deps.pin).not.toHaveBeenCalled()
+    expect(deps.bot).not.toHaveBeenCalled()
     expect(deps.project).not.toHaveBeenCalled()
   })
 
@@ -58,6 +61,31 @@ expect(deps.repair).not.toHaveBeenCalled()
     finishRepair(['@deepseek-ai/dsh-schedule'])
     await preparation
     expect(deps.project).toHaveBeenCalledTimes(1)
+  })
+
+  it('installs the bundled bot generation before projecting generations', async () => {
+    const order: string[] = []
+    deps.bot.mockImplementation(async () => { order.push('bot'); return 'installed' })
+    deps.project.mockImplementation(async () => { order.push('project') })
+    const botRuntime = {
+      generationDirectory: '/fixture/generation',
+      pluginName: 'ds-bot' as const,
+      version: '0.4.15',
+      digest: 'a'.repeat(64)
+    }
+    const input = { ...options(), botRuntime }
+    await prepareDesktopProfileForHost(input)
+    expect(deps.bot).toHaveBeenCalledExactlyOnceWith(input.dshHome, botRuntime, input.note)
+    expect(order).toEqual(['bot', 'project'])
+    expect(input.note).toHaveBeenCalledWith('[desktop] bot runtime generation: installed')
+  })
+
+  it('does not repeat the generation outcome when the bot runtime fails', async () => {
+    deps.bot.mockResolvedValue('failed')
+    const input = options()
+    await prepareDesktopProfileForHost(input)
+    expect(deps.project).toHaveBeenCalledTimes(1)
+    expect(input.note).not.toHaveBeenCalledWith('[desktop] bot runtime generation: failed')
   })
 
   it('blocks Host creation and generation sweep on repair failure, then retries through the same preparation', async () => {

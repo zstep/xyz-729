@@ -127,8 +127,50 @@ describe('bundled bot runtime generation', () => {
     expect(await ensureFixedBotGeneration(home, second, silent)).toBe('installed')
 
     expect(await readDesired(home)).toEqual([secondId])
-    // The previous generation stays on disk for the next sweep.
     expect(existsSync(join(registryLayout(home).generations, firstId))).toBe(true)
+
+    await prepareGenerationsForLaunch(home, silent, 'desktop')
+    const live = join(registryLayout(home).generations, secondId, 'node_modules', 'ds-bot')
+    const link = join(home, 'profiles', 'desktop', 'node_modules', 'ds-bot')
+    expect((await lstat(link)).isSymbolicLink()).toBe(true)
+    expect(await realpath(link)).toBe(await realpath(live))
+    const manifest = JSON.parse(
+      await readFile(join(home, 'profiles', 'desktop', 'package.json'), 'utf8')
+    )
+    expect(manifest.dependencies['ds-bot']).toBe('0.4.15')
+    expect(manifest.dsh.profile.bundles).toContain('ds-bot')
+    expect(manifest.dsh.desktop.generationProjection.plugins['ds-bot'].generationId).toBe(secondId)
+    // Launch projection sweeps the superseded generation in the same launch.
+    expect(existsSync(join(registryLayout(home).generations, firstId))).toBe(false)
+  })
+
+  it('reinstalls_when_bundled_generation_bytes_are_lost', async () => {
+    const home = await tempDir('bot-bundle-home-')
+    const bundle = await fakeBundle(await tempDir('bot-bundle-src-'))
+    const id = generationId('ds-bot', bundle.version, bundle.digest)
+    expect(await ensureFixedBotGeneration(home, bundle, silent)).toBe('installed')
+    await prepareGenerationsForLaunch(home, silent, 'desktop')
+
+    // Disk cleanup or quarantine removed the live bytes behind desired.
+    await rm(join(registryLayout(home).generations, id), { recursive: true, force: true })
+    // A different missing entry in desired must not block the bot repair.
+    await writeDesired(home, [id, 'orphan+1.0.0+aaaaaaaaaaaa'])
+
+    expect(await ensureFixedBotGeneration(home, bundle, silent)).toBe('installed')
+    expect(await readDesired(home)).toEqual([id])
+
+    await prepareGenerationsForLaunch(home, silent, 'desktop')
+    const live = join(registryLayout(home).generations, id, 'node_modules', 'ds-bot')
+    const link = join(home, 'profiles', 'desktop', 'node_modules', 'ds-bot')
+    expect(await realpath(link)).toBe(await realpath(live))
+    const manifest = JSON.parse(
+      await readFile(join(home, 'profiles', 'desktop', 'package.json'), 'utf8')
+    )
+    expect(manifest.dependencies['ds-bot']).toBe('0.4.15')
+    expect(manifest.dsh.profile.bundles).toContain('ds-bot')
+    expect(manifest.dsh.desktop.generationProjection.plugins['ds-bot'].generationId).toBe(id)
+    // The repaired install is not mistaken for a user disable on the next launch.
+    expect(await ensureFixedBotGeneration(home, bundle, silent)).toBe('current')
   })
 
   it('rejects_non_host_only_bundle_without_touching_desired', async () => {

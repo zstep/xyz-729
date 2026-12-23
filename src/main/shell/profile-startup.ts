@@ -55,7 +55,10 @@ await cleanProfiles({
     const pinned = await ensureStoreDirPinned(options.dshHome, 'desktop')
     if (pinned !== undefined) options.note(`[desktop] pinned Profile pnpm store: ${pinned}`)
     const outcome = await ensureFixedBotGeneration(options.dshHome, options.botRuntime, options.note)
-    if (outcome !== 'current') options.note(`[desktop] bot runtime generation: ${outcome}`)
+    // A failure already logged its error detail; keep one line instead of two.
+    if (outcome !== 'current' && outcome !== 'failed') {
+      options.note(`[desktop] bot runtime generation: ${outcome}`)
+    }
     await prepareGenerationsForLaunch(options.dshHome, options.note, 'desktop')
   })
 }
