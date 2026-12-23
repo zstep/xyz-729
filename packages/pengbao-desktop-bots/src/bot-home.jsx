@@ -1,5 +1,10 @@
 import React from 'react'
 import { botStatusOf, buildBotSessionMap, openBotConversation } from './bot-model.js'
+import {
+  CreateBotFromSessionDialog,
+  HistorySection,
+  LinkSessionDialog
+} from './bot-history.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -729,9 +734,12 @@ export function BotHomePage({
   onOpenMarket,
   historySlot,
   pendingMenuAction,
-  onClearMenuAction
+  onClearMenuAction,
+  now,
+  onCreateFromSession,
+  onLinkSession,
+  onOpenSession
 }) {
-  void api
   void pendingMenuAction
   void onClearMenuAction
   const snapshot = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
@@ -882,9 +890,23 @@ export function BotHomePage({
         <div className="dshBotsSectionHead">
           <h3 className="dshBotsSectionTitle">{t('home.history')}</h3>
         </div>
-        {historyContent !== undefined && historyContent !== null
-          ? historyContent
-          : <div className="dshBotsEmpty">{t('home.historyPlaceholder')}</div>}
+        {historyContent !== undefined && historyContent !== null ? (
+          historyContent
+        ) : (
+          <HistorySection
+            store={store}
+            sessions={sessions}
+            runtime={runtime}
+            api={api}
+            ui={ui}
+            t={t}
+            locale={locale}
+            now={now}
+            onCreateFromSession={onCreateFromSession}
+            onLinkSession={onLinkSession}
+            onOpenSession={onOpenSession}
+          />
+        )}
       </section>
       <section className="dshBotsSection" data-dsh-bots-section="temp-chat">
         <div className="dshBotsRow">
@@ -923,7 +945,8 @@ export function BotsShell(props = {}) {
     onOpenPublish,
     onOpenMarket,
     historySlot,
-    menuActionStore
+    menuActionStore,
+    now
   } = props
   const subscribeMenuAction = React.useCallback(listener => {
     if (menuActionStore && typeof menuActionStore.subscribe === 'function') {
@@ -941,9 +964,109 @@ export function BotsShell(props = {}) {
     getMenuActionSnapshot,
     getMenuActionSnapshot
   )
+  const subscribeStore = React.useCallback(listener => {
+    if (store && typeof store.subscribe === 'function') {
+      const unsubscribe = store.subscribe(listener)
+      return typeof unsubscribe === 'function' ? unsubscribe : () => {}
+    }
+    return () => {}
+  }, [store])
+  const getStoreSnapshot = React.useCallback(() => {
+    if (store && typeof store.getSnapshot === 'function') {
+      try {
+        const snapshot = store.getSnapshot()
+        return snapshot && typeof snapshot === 'object' ? snapshot : null
+      } catch {
+        return null
+      }
+    }
+    return null
+  }, [store])
+  const storeSnapshot = React.useSyncExternalStore(subscribeStore, getStoreSnapshot, getStoreSnapshot)
+  const shellBots = React.useMemo(() => {
+    const state = storeSnapshot?.bots?.value ?? null
+    const rawBots = Array.isArray(state?.bots)
+      ? state.bots.filter(bot => bot && typeof bot === 'object' && typeof bot.id === 'string' && bot.id !== '')
+      : []
+    const mainBotId = mainBotIdOf(state, rawBots)
+    return orderBots(rawBots, mainBotId)
+  }, [storeSnapshot])
   const clearMenuAction = React.useCallback(() => {
     if (menuActionStore && typeof menuActionStore.clear === 'function') menuActionStore.clear()
   }, [menuActionStore])
+  const [historyDialog, setHistoryDialog] = React.useState(null)
+
+  React.useEffect(() => {
+    if (pendingMenuAction === null || pendingMenuAction === undefined) return
+    const sessionId = pendingMenuAction.sessionId
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    const kind = pendingMenuAction.kind === 'link-session' ? 'link-session' : 'create-from-session'
+    setHistoryDialog({ kind, sessionId, displayTitle: pendingMenuAction.displayTitle })
+  }, [pendingMenuAction])
+
+  const closeHistoryDialog = React.useCallback(() => {
+    setHistoryDialog(null)
+    clearMenuAction()
+  }, [clearMenuAction])
+
+  const openHistoryDialog = React.useCallback((kind, sessionId, displayTitle) => {
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    setHistoryDialog({ kind, sessionId, displayTitle })
+  }, [])
+
+  const handleCreateFromSession = React.useCallback((sessionId, displayTitle) => {
+    openHistoryDialog('create-from-session', sessionId, displayTitle)
+  }, [openHistoryDialog])
+
+  const handleLinkSession = React.useCallback((sessionId, displayTitle) => {
+    openHistoryDialog('link-session', sessionId, displayTitle)
+  }, [openHistoryDialog])
+
+  const handleOpenSession = React.useCallback(async sessionId => {
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    try {
+      if (typeof sessions?.refresh === 'function') await sessions.refresh()
+      if (typeof ui?.openSession === 'function') ui.openSession(sessionId, 'explicit-session')
+    } catch {
+      // Keep the history row interactive.
+    }
+  }, [sessions, ui])
+
+  const handleCreateDone = React.useCallback(async linkedSessionId => {
+    closeHistoryDialog()
+    if (typeof linkedSessionId === 'string' && linkedSessionId !== '') {
+      try {
+        await openBotConversation({ bot: { sessionId: linkedSessionId }, ui, sessions })
+      } catch {
+        // The conversation remains available in history.
+      }
+      return
+    }
+    try {
+      layout?.selectPanel?.('bots')
+    } catch {
+      // The home panel is already selected.
+    }
+  }, [closeHistoryDialog, ui, sessions, layout])
+
+  const handleLinkDone = React.useCallback(async botId => {
+    const bot = shellBots.find(candidate => candidate.id === botId)
+    closeHistoryDialog()
+    if (bot && typeof bot.sessionId === 'string' && bot.sessionId !== '') {
+      try {
+        await openBotConversation({ bot, ui, sessions })
+      } catch {
+        // The Bot conversation remains available from the home panel.
+      }
+      return
+    }
+    try {
+      layout?.selectPanel?.('bots')
+    } catch {
+      // The home panel is already selected.
+    }
+  }, [shellBots, closeHistoryDialog, ui, sessions, layout])
+
   const openMarket = React.useCallback(() => {
     if (typeof onOpenMarket === 'function') {
       onOpenMarket()
@@ -957,21 +1080,58 @@ export function BotsShell(props = {}) {
   }, [layout, onOpenMarket])
   const noop = React.useCallback(() => undefined, [])
   return (
-    <BotHomePage
-      store={store}
-      api={api}
-      runtime={runtime}
-      sessions={sessions}
-      ui={ui}
-      locale={locale}
-      t={t}
-      onOpenCreate={typeof onOpenCreate === 'function' ? onOpenCreate : noop}
-      onOpenSettings={typeof onOpenSettings === 'function' ? onOpenSettings : noop}
-      onOpenPublish={typeof onOpenPublish === 'function' ? onOpenPublish : noop}
-      onOpenMarket={openMarket}
-      historySlot={historySlot}
-      pendingMenuAction={pendingMenuAction}
-      onClearMenuAction={clearMenuAction}
-    />
+    <React.Fragment>
+      <BotHomePage
+        store={store}
+        api={api}
+        runtime={runtime}
+        sessions={sessions}
+        ui={ui}
+        locale={locale}
+        t={t}
+        now={now}
+        onOpenCreate={typeof onOpenCreate === 'function' ? onOpenCreate : noop}
+        onOpenSettings={typeof onOpenSettings === 'function' ? onOpenSettings : noop}
+        onOpenPublish={typeof onOpenPublish === 'function' ? onOpenPublish : noop}
+        onOpenMarket={openMarket}
+        historySlot={historySlot}
+        pendingMenuAction={pendingMenuAction}
+        onClearMenuAction={clearMenuAction}
+        onCreateFromSession={handleCreateFromSession}
+        onLinkSession={handleLinkSession}
+        onOpenSession={handleOpenSession}
+      />
+      {historyDialog !== null && historyDialog.kind === 'create-from-session' ? (
+        <CreateBotFromSessionDialog
+          open
+          sessionId={historyDialog.sessionId}
+          displayTitle={historyDialog.displayTitle}
+          bots={shellBots}
+          store={store}
+          runtime={runtime}
+          api={api}
+          ui={ui}
+          locale={locale}
+          t={t}
+          onClose={closeHistoryDialog}
+          onDone={handleCreateDone}
+        />
+      ) : null}
+      {historyDialog !== null && historyDialog.kind === 'link-session' ? (
+        <LinkSessionDialog
+          open
+          sessionId={historyDialog.sessionId}
+          displayTitle={historyDialog.displayTitle}
+          bots={shellBots}
+          store={store}
+          runtime={runtime}
+          api={api}
+          locale={locale}
+          t={t}
+          onClose={closeHistoryDialog}
+          onDone={handleLinkDone}
+        />
+      ) : null}
+    </React.Fragment>
   )
 }

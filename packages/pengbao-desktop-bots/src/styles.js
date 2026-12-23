@@ -575,6 +575,123 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   border-color: color-mix(in srgb, var(--dsw-static-amber-400) 45%, transparent);
   background: color-mix(in srgb, var(--dsw-static-amber-400) 14%, transparent);
 }
+.dshBotsHistory {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dshBotsHistorySearchRow {
+  display: flex;
+}
+.dshBotsHistorySearchInput {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dshBotsHistorySearchInput::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsHistorySearchInput:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.dshBotsHistoryBuckets,
+.dshBotsHistorySearch {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dshBotsHistoryBucket,
+.dshBotsHistorySearchGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dshBotsHistoryBucketTitle,
+.dshBotsHistorySearchBot {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsHistoryList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dshBotsHistoryRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.dshBotsHistoryMain {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dshBotsHistoryTitle {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshBotsHistoryTime {
+  flex: none;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsHistorySnippet {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsHistoryActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsHistoryEmpty,
+.dshBotsHistoryLoading {
+  padding: 12px 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  text-align: center;
+}
+.dshBotsModalForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.dshBotsHistoryRadio {
+  cursor: pointer;
+}
+.dshBotsHistoryRadioName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* .dshBotsBtnPrimary uses --dsw-alias-label-primary-foreground: the theme
    defines it as light text in light mode (dark fill) and dark text in dark
    mode (light fill), so no dark-theme override is needed. */
@@ -608,6 +725,10 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsMenuItem:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+  .dshBotsHistoryRow:hover {
+    border-color: var(--dsw-alias-border-l4);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .dshBotsCard,
@@ -616,7 +737,8 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsListItem,
   .dshBotsSidebarTempBtn,
   .dshBotsSidebarBotHead,
-  .dshBotsMenuItem {
+  .dshBotsMenuItem,
+  .dshBotsHistoryRow {
     transition: none;
   }
 }
