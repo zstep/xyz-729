@@ -18,6 +18,10 @@ function zhT(key, params) {
   return resolveMessage('zh', key, params)
 }
 
+function enT(key, params) {
+  return resolveMessage('en', key, params)
+}
+
 function fakeLocale(active = 'zh') {
   let snapshot = { active, revision: 0 }
   const listeners = new Set()
@@ -271,7 +275,19 @@ function catalogEntry(overrides = {}) {
   }
 }
 
+const SKILL_FILE_TEXT = '---\nname: weekly-report\n---\n# Weekly\n'
+const README_FILE_TEXT = '# Readme\n'
+
+function base64Text(value) {
+  return Buffer.from(value, 'utf8').toString('base64')
+}
+
 function downloadFixture(entry) {
+  const defaults = catalogEntry()
+  const skills = Array.isArray(entry.skills) ? entry.skills : defaults.skills
+  const connectors = Array.isArray(entry.connectors) ? entry.connectors : defaults.connectors
+  const tasks = Array.isArray(entry.tasks) ? entry.tasks : defaults.tasks
+  const workdirInit = Array.isArray(entry.workdirInit) ? entry.workdirInit : defaults.workdirInit
   return {
     entryId: entry.id,
     generationId: `${entry.version}-abc123def456`,
@@ -282,14 +298,18 @@ function downloadFixture(entry) {
       name: entry.title,
       role: '销售',
       description: entry.descriptionZh,
+      avatar: null,
       identityPrompt: '你是销售助手',
-      skills: entry.skills,
-      connectors: entry.connectors,
-      tasks: entry.tasks,
-      workdirInit: entry.workdirInit,
+      skills,
+      connectors,
+      tasks,
+      workdirInit,
       minDesktopVersion: entry.minDesktopVersion
     },
-    files: { 'bot.json': 'e30=', 'skills/weekly-report/SKILL.md': 'IyBXZWVrbHk=' },
+    files: {
+      'skills/weekly-report/SKILL.md': base64Text(SKILL_FILE_TEXT),
+      'workdir/README.md': base64Text(README_FILE_TEXT)
+    },
     source: {
       entryId: entry.id,
       packageId: entry.packageId,
@@ -426,7 +446,6 @@ describe('BotCreateWizard', () => {
     const store = createFakeStore(snapshotFixture(), {
       refreshBots: vi.fn(async () => { order.push('refresh') })
     })
-    const createdBot = { id: 'b-market', name: '销售助手', sessionId: 's-market' }
     const api = {
       health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
       download: vi.fn(async args => {
@@ -441,7 +460,20 @@ describe('BotCreateWizard', () => {
     const runtime = {
       importTemplate: vi.fn(async args => {
         order.push('import')
-        return { bot: createdBot }
+        return {
+          botId: 'b-market',
+          created: true,
+          updated: false,
+          version: dl.manifest.version,
+          source: dl.source,
+          overrides: [],
+          warnings: [],
+          template: {}
+        }
+      }),
+      updateBot: vi.fn(async (id, patch) => {
+        order.push('update')
+        return { id, ...patch }
       })
     }
     const onCreated = vi.fn(() => { order.push('created') })
@@ -487,20 +519,29 @@ describe('BotCreateWizard', () => {
     await flush()
     await flush()
 
-    expect(order).toEqual(['download', 'import', 'bind', 'refresh', 'created'])
+    expect(order).toEqual(['download', 'import', 'update', 'bind', 'refresh', 'created'])
     expect(api.download).toHaveBeenCalledWith({ id: 'e1', version: '1.2.0' })
+    const runtimeManifest = { ...dl.manifest }
+    delete runtimeManifest.avatar
     expect(runtime.importTemplate).toHaveBeenCalledWith({
-      mode: 'create',
-      manifest: dl.manifest,
-      files: dl.files,
-      overrides: { name: '销售助手', workDir: '/tmp/sales' },
+      manifest: runtimeManifest,
+      files: {
+        'skills/weekly-report/SKILL.md': { encoding: 'utf8', data: SKILL_FILE_TEXT },
+        'workdir/README.md': { encoding: 'base64', data: base64Text(README_FILE_TEXT) }
+      },
+      bot: { workDir: '/tmp/sales' },
       source: dl.source
     })
+    expect(runtime.importTemplate.mock.calls[0][0].manifest).not.toHaveProperty('avatar')
+    expect(runtime.importTemplate.mock.calls[0][0]).not.toHaveProperty('mode')
+    expect(runtime.importTemplate.mock.calls[0][0]).not.toHaveProperty('overrides')
+    expect(runtime.updateBot).toHaveBeenCalledWith('b-market', { name: '销售助手' })
     expect(api.bindBot).toHaveBeenCalledWith('b-market', {
       ...dl.source,
       generationId: dl.generationId
     })
-    expect(onCreated).toHaveBeenCalledWith(createdBot, { credentialsHint: true })
+    expect(store.refreshDesktop).toHaveBeenCalled()
+    expect(onCreated).toHaveBeenCalledWith({ id: 'b-market', name: '销售助手' }, { credentialsHint: true })
   })
 
   it('market_list_supports_search_and_category_and_picks_an_entry', async () => {
@@ -620,6 +661,344 @@ describe('BotCreateWizard', () => {
     expect(container.querySelector('[data-bot-dialog="create"]')).toBeTruthy()
   })
 
+  it('market_detail_fetches_manifest_for_summary_only_catalog_entry', async () => {
+    const entry = catalogEntry({
+      skills: undefined,
+      connectors: undefined,
+      tasks: undefined,
+      workdirInit: undefined
+    })
+    const dl = downloadFixture(entry)
+    const store = createFakeStore(snapshotFixture())
+    const api = {
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
+      download: vi.fn(async () => dl),
+      bindBot: vi.fn(async () => ({ bindings: {} }))
+    }
+    const runtime = {
+      importTemplate: vi.fn(async () => ({
+        botId: 'b-real',
+        created: true,
+        updated: false,
+        version: dl.manifest.version,
+        source: dl.source,
+        overrides: [],
+        warnings: [],
+        template: {}
+      })),
+      updateBot: vi.fn()
+    }
+    const onCreated = vi.fn()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry,
+      catalog: { entries: [entry], categories: [] },
+      store,
+      api,
+      runtime,
+      onCreated
+    })))
+    await flush()
+    await flush()
+
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    const detail = dialog.querySelector('[data-create-detail]')
+    expect(detail).toBeTruthy()
+    expect(api.download).toHaveBeenCalledWith({ id: 'e1', version: '1.2.0' })
+    expect(detail.textContent).toContain('weekly-report')
+    expect(detail.textContent).toContain('Slack')
+    expect(detail.textContent).toContain('SLACK_BOT_TOKEN')
+    expect(detail.textContent).toContain('每日汇总')
+    expect(detail.textContent).toContain('默认关闭')
+    expect(detail.querySelector('[data-create-workdir-init]').getAttribute('data-create-workdir-init')).toBe('2')
+    expect(detail.querySelector('[data-create-placeholder]')).toBeNull()
+
+    await submitForm(dialog.querySelector('form'))
+    await flush()
+    await flush()
+
+    expect(api.download).toHaveBeenCalledTimes(1)
+    expect(runtime.importTemplate).toHaveBeenCalledTimes(1)
+    expect(runtime.importTemplate.mock.calls[0][0].files['skills/weekly-report/SKILL.md']).toEqual({
+      encoding: 'utf8',
+      data: SKILL_FILE_TEXT
+    })
+    expect(runtime.importTemplate.mock.calls[0][0].files['workdir/README.md']).toEqual({
+      encoding: 'base64',
+      data: base64Text(README_FILE_TEXT)
+    })
+    expect(runtime.importTemplate.mock.calls[0][0].manifest).not.toHaveProperty('avatar')
+    expect(runtime.importTemplate.mock.calls[0][0].bot).toEqual({ workDir: '~/鹏宝 Bot/销售 Bot' })
+    expect(runtime.updateBot).not.toHaveBeenCalled()
+    expect(api.bindBot).toHaveBeenCalledWith('b-real', { ...dl.source, generationId: dl.generationId })
+    expect(store.refreshDesktop).toHaveBeenCalled()
+    expect(onCreated).toHaveBeenCalledWith({ id: 'b-real', name: '销售 Bot' }, { credentialsHint: true })
+  })
+
+  it('market_detail_shows_placeholder_when_manifest_download_fails', async () => {
+    const entry = catalogEntry({
+      skills: undefined,
+      connectors: undefined,
+      tasks: undefined,
+      workdirInit: undefined
+    })
+    const api = {
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
+      download: vi.fn(async () => { throw new Error('download failed') }),
+      bindBot: vi.fn()
+    }
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry,
+      catalog: { entries: [entry], categories: [] },
+      api,
+      runtime: { importTemplate: vi.fn() }
+    })))
+    await flush()
+    await flush()
+    const detail = container.querySelector('[data-bot-dialog="create"] [data-create-detail]')
+    expect(detail).toBeTruthy()
+    expect(api.download).toHaveBeenCalledWith({ id: 'e1', version: '1.2.0' })
+    const placeholders = [...detail.querySelectorAll('[data-create-placeholder]')]
+    expect(placeholders.map(node => node.getAttribute('data-create-placeholder'))).toEqual(['skills', 'connectors', 'tasks'])
+    for (const node of placeholders) {
+      expect(node.textContent).toContain(zhT('create.detailAfterCreate'))
+    }
+  })
+
+  it('market_create_retries_only_bind_after_partial_failure', async () => {
+    const entry = catalogEntry()
+    const dl = downloadFixture(entry)
+    const order = []
+    let bindAttempts = 0
+    const store = createFakeStore(snapshotFixture(), {
+      refreshBots: vi.fn(async () => { order.push('refreshBots') }),
+      refreshDesktop: vi.fn(async () => { order.push('refreshDesktop') })
+    })
+    const api = {
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
+      download: vi.fn(async () => {
+        order.push('download')
+        return dl
+      }),
+      bindBot: vi.fn(async () => {
+        order.push('bind')
+        bindAttempts += 1
+        if (bindAttempts === 1) throw new Error('bind failed')
+        return { bindings: {} }
+      })
+    }
+    const runtime = {
+      importTemplate: vi.fn(async () => {
+        order.push('import')
+        return { botId: 'b-partial', created: true, updated: false, version: dl.manifest.version, source: dl.source, overrides: [], warnings: [], template: {} }
+      }),
+      updateBot: vi.fn(async (id, patch) => {
+        order.push('update')
+        return { id, ...patch }
+      })
+    }
+    const onCreated = vi.fn()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry,
+      catalog: { entries: [entry], categories: [] },
+      store,
+      api,
+      runtime,
+      onCreated
+    })))
+    await flush()
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    await changeValue(dialog.querySelector('[data-create-field="name"]'), '销售助手')
+
+    await submitForm(dialog.querySelector('form'))
+    await flush()
+    expect(order).toEqual(['download', 'import', 'update', 'bind'])
+    expect(container.querySelector('[data-create-error]')).toBeTruthy()
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-bot-dialog="create"]')).toBeTruthy()
+
+    await submitForm(container.querySelector('[data-bot-dialog="create"] form'))
+    await flush()
+    await flush()
+    expect(order).toEqual(['download', 'import', 'update', 'bind', 'bind', 'refreshBots', 'refreshDesktop'])
+    expect(api.download).toHaveBeenCalledTimes(1)
+    expect(runtime.importTemplate).toHaveBeenCalledTimes(1)
+    expect(runtime.updateBot).toHaveBeenCalledTimes(1)
+    expect(api.bindBot).toHaveBeenCalledTimes(2)
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith({ id: 'b-partial', name: '销售助手' }, { credentialsHint: true })
+  })
+
+  it('market_create_rejects_invalid_result_and_import_failure', async () => {
+    const entry = catalogEntry()
+    const dl = downloadFixture(entry)
+    const noIdApi = {
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
+      download: vi.fn(async () => dl),
+      bindBot: vi.fn()
+    }
+    const noIdRuntime = { importTemplate: vi.fn(async () => ({ created: true })), updateBot: vi.fn() }
+    const noIdCreated = vi.fn()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry,
+      catalog: { entries: [entry], categories: [] },
+      api: noIdApi,
+      runtime: noIdRuntime,
+      onCreated: noIdCreated
+    })))
+    await flush()
+    let dialog = container.querySelector('[data-bot-dialog="create"]')
+    await submitForm(dialog.querySelector('form'))
+    await flush()
+    expect(noIdRuntime.importTemplate).toHaveBeenCalledTimes(1)
+    expect(noIdApi.bindBot).not.toHaveBeenCalled()
+    expect(noIdCreated).not.toHaveBeenCalled()
+    expect(dialog.querySelector('[data-create-error]').textContent).toContain(zhT('error.invalid'))
+    expect(container.querySelector('[data-bot-dialog="create"]')).toBeTruthy()
+
+    await clearView()
+    const importFailApi = {
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
+      download: vi.fn(async () => dl),
+      bindBot: vi.fn()
+    }
+    const importFailRuntime = { importTemplate: vi.fn(async () => { throw new Error('import failed') }), updateBot: vi.fn() }
+    const importFailCreated = vi.fn()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry,
+      catalog: { entries: [entry], categories: [] },
+      api: importFailApi,
+      runtime: importFailRuntime,
+      onCreated: importFailCreated
+    })))
+    await flush()
+    dialog = container.querySelector('[data-bot-dialog="create"]')
+    await submitForm(dialog.querySelector('form'))
+    await flush()
+    expect(importFailRuntime.importTemplate).toHaveBeenCalledTimes(1)
+    expect(importFailApi.bindBot).not.toHaveBeenCalled()
+    expect(importFailCreated).not.toHaveBeenCalled()
+    expect(dialog.querySelector('[data-create-error]').textContent).toContain(zhT('error.failed'))
+    expect(container.querySelector('[data-bot-dialog="create"]')).toBeTruthy()
+  })
+
+  it('busy_prevents_duplicate_submit', async () => {
+    let resolveCreate
+    const pending = new Promise(resolve => { resolveCreate = resolve })
+    const created = { id: 'b-dup', name: '重复 Bot' }
+    const runtime = { createBot: vi.fn(() => pending) }
+    const onCreated = vi.fn()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({ runtime, onCreated })))
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    await changeValue(dialog.querySelector('[data-create-field="name"]'), '重复 Bot')
+    await submitForm(dialog.querySelector('form'))
+    expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    expect(dialog.querySelector('[data-create-submit]').disabled).toBe(true)
+    expect(findButton(dialog, '取消').disabled).toBe(true)
+    await submitForm(dialog.querySelector('form'))
+    expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveCreate(created)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await flush()
+    expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith(created)
+  })
+
+  it('open_prop_cycle_resets_wizard_state', async () => {
+    const runtime = { createBot: vi.fn(async () => ({ id: 'b-cycle', name: '循环' })) }
+    const onClose = vi.fn()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({ runtime, onClose })))
+    let dialog = container.querySelector('[data-bot-dialog="create"]')
+    await changeValue(dialog.querySelector('[data-create-field="name"]'), '临时名称')
+    await changeValue(dialog.querySelector('[data-create-field="role"]'), '临时角色')
+    await changeValue(dialog.querySelector('[data-create-field="workDir"]'), '/tmp/临时')
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({ open: false, runtime, onClose })))
+    expect(container.querySelector('[data-bot-dialog="create"]')).toBeNull()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({ open: true, runtime, onClose })))
+    dialog = container.querySelector('[data-bot-dialog="create"]')
+    expect(dialog.querySelector('[data-create-field="name"]').value).toBe('')
+    expect(dialog.querySelector('[data-create-field="role"]').value).toBe('')
+    expect(dialog.querySelector('[data-create-field="workDir"]').value).toBe('~/鹏宝 Bot/')
+  })
+
+  it('market_detail_uses_english_labels_when_ui_locale_is_english', async () => {
+    const entry = catalogEntry({
+      title: 'Sales Bot',
+      teamName: 'Sales Team',
+      descriptionZh: '销售简介',
+      descriptionEn: 'Sales description'
+    })
+    const api = {
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
+      download: vi.fn(),
+      bindBot: vi.fn()
+    }
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry: null,
+      locale: 'en',
+      t: enT,
+      catalog: {
+        entries: [entry],
+        categories: [{ id: 'sales', name: { zh: '销售', en: 'Sales' } }]
+      },
+      api
+    })))
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    expect(dialog.querySelector('[data-create-category="sales"]').textContent).toBe('Sales')
+    expect(dialog.querySelector('[data-create-catalog-list]').textContent).toContain('Sales description')
+    expect(dialog.querySelector('[data-create-catalog-list]').textContent).not.toContain('销售简介')
+    await click(dialog.querySelector('[data-create-entry-open="e1"]'))
+    const detail = dialog.querySelector('[data-create-detail]')
+    expect(detail.textContent).toContain('Sales description')
+    expect(detail.textContent).not.toContain('销售简介')
+    expect(detail.textContent).not.toContain('年')
+  })
+
+  it('market_detail_warns_when_desktop_version_unverified', async () => {
+    const entry = catalogEntry({ minDesktopVersion: '0.17.0' })
+    const api = {
+      health: vi.fn(async () => { throw new Error('health failed') }),
+      download: vi.fn(),
+      bindBot: vi.fn()
+    }
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry,
+      catalog: { entries: [entry], categories: [] },
+      api,
+      runtime: { importTemplate: vi.fn() }
+    })))
+    await flush()
+    let warning = container.querySelector('[data-create-version-unverified]')
+    expect(warning).toBeTruthy()
+    expect(warning.textContent).toContain(zhT('create.versionUnverified'))
+
+    await clearView()
+    const nullApi = {
+      health: vi.fn(async () => ({ ok: true, desktopVersion: null })),
+      download: vi.fn(),
+      bindBot: vi.fn()
+    }
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({
+      mode: 'market',
+      entry,
+      catalog: { entries: [entry], categories: [] },
+      api: nullApi,
+      runtime: { importTemplate: vi.fn() }
+    })))
+    await flush()
+    warning = container.querySelector('[data-create-version-unverified]')
+    expect(warning).toBeTruthy()
+    expect(warning.textContent).toContain(zhT('create.versionUnverified'))
+  })
+
   it('blank_create_picks_a_directory_and_keeps_manual_workdir', async () => {
     const runtime = { createBot: vi.fn(async () => ({ id: 'b-pick', name: '目录 Bot', sessionId: 's-pick' })) }
     const ui = { pickDirectory: vi.fn(async () => ({ path: '/Users/me/picked' })) }
@@ -693,11 +1072,24 @@ describe('home create entries and shell wiring', () => {
   })
 
   it('shell_opens_wizard_and_opens_conversation_after_create', async () => {
+    const created = { id: 'b-shell', name: 'Shell Bot', role: '', instructions: '' }
     const store = createFakeStore(snapshotFixture({
       bots: [botFixture()],
       catalog: { status: 'ready', entries: [], categories: [], stale: false }
-    }))
-    const created = { id: 'b-shell', name: 'Shell Bot', sessionId: 's-shell' }
+    }), {
+      refreshBots: vi.fn(async () => {
+        store.setSnapshot(prev => ({
+          ...prev,
+          bots: {
+            ...prev.bots,
+            value: {
+              ...prev.bots.value,
+              bots: [...prev.bots.value.bots, { ...created, sessionId: 's-shell' }]
+            }
+          }
+        }))
+      })
+    })
     const runtime = {
       avatar: vi.fn(async () => null),
       createBot: vi.fn(async () => created)
@@ -724,10 +1116,92 @@ describe('home create entries and shell wiring', () => {
     await flush()
 
     expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    expect(runtime.createBot.mock.calls[0][0]).not.toHaveProperty('sessionId')
     expect(store.refreshBots).toHaveBeenCalled()
     expect(sessions.refresh).toHaveBeenCalled()
     expect(ui.openSession).toHaveBeenCalledWith('s-shell', 'explicit-session')
     expect(container.querySelector('[data-bot-dialog="create"]')).toBeNull()
+  })
+
+  it('shell_uses_bot_session_map_when_refreshed_bot_lacks_session_id', async () => {
+    const created = { id: 'b-map', name: 'Mapped Bot' }
+    const store = createFakeStore(snapshotFixture({
+      bots: [botFixture()],
+      catalog: { status: 'ready', entries: [], categories: [], stale: false }
+    }), {
+      refreshBots: vi.fn(async () => {
+        store.setSnapshot(prev => ({
+          ...prev,
+          bots: {
+            ...prev.bots,
+            value: { ...prev.bots.value, bots: [...prev.bots.value.bots, created] }
+          },
+          desktop: {
+            ...prev.desktop,
+            sessions: { ...prev.desktop.sessions, 's-map': { botId: 'b-map', source: 'import' } }
+          }
+        }))
+      })
+    })
+    const runtime = { avatar: vi.fn(async () => null), createBot: vi.fn(async () => created) }
+    const sessions = fakeSessions()
+    const ui = { openSession: vi.fn(), startSession: vi.fn() }
+    await renderElement(React.createElement(BotsShell, {
+      store,
+      api: { health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })) },
+      runtime,
+      sessions,
+      ui,
+      locale: fakeLocale('zh'),
+      t: zhT
+    }))
+    await click(findButton(container, '新建 Bot'))
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    await changeValue(dialog.querySelector('[data-create-field="name"]'), 'Mapped Bot')
+    await submitForm(dialog.querySelector('form'))
+    await flush()
+    await flush()
+    expect(sessions.refresh).toHaveBeenCalled()
+    expect(ui.openSession).toHaveBeenCalledWith('s-map', 'explicit-session')
+  })
+
+  it('shell_shows_a_notice_when_created_bot_session_cannot_be_found', async () => {
+    const created = { id: 'b-nosession', name: 'No Session' }
+    const store = createFakeStore(snapshotFixture({
+      bots: [botFixture()],
+      catalog: { status: 'ready', entries: [], categories: [], stale: false }
+    }), {
+      refreshBots: vi.fn(async () => {
+        store.setSnapshot(prev => ({
+          ...prev,
+          bots: {
+            ...prev.bots,
+            value: { ...prev.bots.value, bots: [...prev.bots.value.bots, created] }
+          }
+        }))
+      })
+    })
+    const runtime = { avatar: vi.fn(async () => null), createBot: vi.fn(async () => created) }
+    const ui = { openSession: vi.fn(), startSession: vi.fn() }
+    await renderElement(React.createElement(BotsShell, {
+      store,
+      api: { health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })) },
+      runtime,
+      sessions: fakeSessions(),
+      ui,
+      locale: fakeLocale('zh'),
+      t: zhT
+    }))
+    await click(findButton(container, '新建 Bot'))
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    await changeValue(dialog.querySelector('[data-create-field="name"]'), 'No Session')
+    await submitForm(dialog.querySelector('form'))
+    await flush()
+    await flush()
+    expect(ui.openSession).not.toHaveBeenCalled()
+    const notice = container.querySelector('[data-bot-create-notice]')
+    expect(notice).toBeTruthy()
+    expect(notice.textContent).toContain(zhT('create.botNotFound'))
   })
 
   it('shell_market_entry_opens_wizard_with_entry_detail', async () => {
@@ -763,11 +1237,23 @@ describe('home create entries and shell wiring', () => {
   it('shell_market_create_surfaces_credentials_hint_after_success', async () => {
     const entry = catalogEntry()
     const dl = downloadFixture(entry)
-    const createdBot = { id: 'b-mkt', name: '销售 Bot', sessionId: 's-mkt' }
     const store = createFakeStore(snapshotFixture({
       bots: [botFixture()],
       catalog: { status: 'ready', entries: [entry], categories: [], stale: false }
-    }))
+    }), {
+      refreshBots: vi.fn(async () => {
+        store.setSnapshot(prev => ({
+          ...prev,
+          bots: {
+            ...prev.bots,
+            value: {
+              ...prev.bots.value,
+              bots: [...prev.bots.value.bots, { id: 'b-mkt', name: '销售 Bot', sessionId: 's-mkt' }]
+            }
+          }
+        }))
+      })
+    })
     const api = {
       health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })),
       download: vi.fn(async () => dl),
@@ -775,7 +1261,17 @@ describe('home create entries and shell wiring', () => {
     }
     const runtime = {
       avatar: vi.fn(async () => null),
-      importTemplate: vi.fn(async () => ({ bot: createdBot }))
+      importTemplate: vi.fn(async () => ({
+        botId: 'b-mkt',
+        created: true,
+        updated: false,
+        version: dl.manifest.version,
+        source: dl.source,
+        overrides: [],
+        warnings: [],
+        template: {}
+      })),
+      updateBot: vi.fn()
     }
     const sessions = fakeSessions()
     const ui = { openSession: vi.fn(), startSession: vi.fn() }
@@ -798,6 +1294,8 @@ describe('home create entries and shell wiring', () => {
 
     expect(api.download).toHaveBeenCalledWith({ id: 'e1', version: '1.2.0' })
     expect(api.bindBot).toHaveBeenCalledWith('b-mkt', { ...dl.source, generationId: dl.generationId })
+    expect(runtime.updateBot).not.toHaveBeenCalled()
+    expect(store.refreshDesktop).toHaveBeenCalled()
     expect(ui.openSession).toHaveBeenCalledWith('s-mkt', 'explicit-session')
     expect(container.querySelector('[data-bot-dialog="create"]')).toBeNull()
     const notice = container.querySelector('[data-bot-create-notice]')

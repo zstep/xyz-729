@@ -11,13 +11,63 @@ function isObject(value) {
 }
 
 function hostLocale() {
-  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string' && navigator.language !== '') {
-    return navigator.language
+  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string' && navigator.language.trim() !== '') {
+    return navigator.language.trim()
   }
-  return 'zh'
+  const browserWindow = typeof globalThis !== 'undefined' ? globalThis.window : undefined
+  if (browserWindow && browserWindow.navigator && typeof browserWindow.navigator.language === 'string' && browserWindow.navigator.language.trim() !== '') {
+    return browserWindow.navigator.language.trim()
+  }
+  return 'en'
 }
 
-function createTranslator(t) {
+function normalizeLocaleTag(locale) {
+  if (typeof locale === 'string' && locale.trim() !== '') return locale.trim()
+  if (!isObject(locale)) return ''
+  try {
+    if (typeof locale.getSnapshot === 'function') {
+      const snapshot = locale.getSnapshot()
+      if (typeof snapshot === 'string' && snapshot.trim() !== '') return snapshot.trim()
+      if (isObject(snapshot) && typeof snapshot.active === 'string' && snapshot.active.trim() !== '') return snapshot.active.trim()
+    }
+  } catch {
+    // Fall through to the other locale shapes.
+  }
+  if (typeof locale.active === 'string' && locale.active.trim() !== '') return locale.active.trim()
+  if (typeof locale.language === 'string' && locale.language.trim() !== '') return locale.language.trim()
+  return ''
+}
+
+function probeLocaleFromTranslator(t) {
+  if (typeof t !== 'function') return ''
+  try {
+    const probe = t('create.tabBlank')
+    if (typeof probe !== 'string' || probe === '') return ''
+    if (probe === resolveMessage('zh', 'create.tabBlank')) return 'zh-CN'
+    if (probe === resolveMessage('en', 'create.tabBlank')) return 'en'
+    return /[\u3400-\u9fff]/u.test(probe) ? 'zh-CN' : 'en'
+  } catch {
+    return ''
+  }
+}
+
+function useLocaleTag(locale) {
+  const subscribe = React.useCallback(listener => {
+    if (locale && typeof locale.subscribe === 'function') {
+      const unsubscribe = locale.subscribe(listener)
+      return typeof unsubscribe === 'function' ? unsubscribe : () => {}
+    }
+    return () => {}
+  }, [locale])
+  const getSnapshot = React.useCallback(() => normalizeLocaleTag(locale), [locale])
+  return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+function isZhLocale(tag) {
+  return /^zh/i.test(String(tag ?? ''))
+}
+
+function createTranslator(t, fallbackTag) {
   return (key, params) => {
     if (typeof t === 'function') {
       try {
@@ -27,7 +77,7 @@ function createTranslator(t) {
         // Fall through to the bundled dictionaries.
       }
     }
-    return resolveMessage(hostLocale(), key, params)
+    return resolveMessage(fallbackTag || hostLocale(), key, params)
   }
 }
 
@@ -134,12 +184,14 @@ function categoryIdOf(category) {
   return ''
 }
 
-function categoryLabel(category) {
+function categoryLabel(category, zh) {
   if (typeof category === 'string') return category
   if (!isObject(category)) return ''
   if (typeof category.name === 'string' && category.name.trim() !== '') return category.name.trim()
   if (isObject(category.name)) {
-    const name = firstString(category.name.zh, category.name.en)
+    const name = zh
+      ? firstString(category.name.zh, category.name.en)
+      : firstString(category.name.en, category.name.zh)
     if (name !== '') return name
   }
   return firstString(category.label, category.id)
@@ -150,14 +202,19 @@ function entryTitleOf(entry) {
   return firstString(entry.title, entry.name, entry.packageId, entry.id)
 }
 
-function entryDescriptionOf(entry) {
+function entryDescriptionOf(entry, zh = true) {
   if (!isObject(entry)) return ''
-  return firstString(entry.descriptionZh, entry.descriptionEn, entry.description)
+  return zh
+    ? firstString(entry.descriptionZh, entry.descriptionEn, entry.description)
+    : firstString(entry.descriptionEn, entry.descriptionZh, entry.description)
 }
 
 function firstArray(...candidates) {
   for (const candidate of candidates) {
-    if (Array.isArray(candidate)) return candidate.filter(isObject)
+    if (Array.isArray(candidate)) {
+      const filtered = candidate.filter(isObject)
+      if (filtered.length > 0) return filtered
+    }
   }
   return []
 }
@@ -167,7 +224,7 @@ function summaryCount(summary, field) {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
 }
 
-function detailOf(entry) {
+function detailOf(entry, previewManifest) {
   if (!isObject(entry)) {
     return {
       skills: [],
@@ -182,11 +239,13 @@ function detailOf(entry) {
     }
   }
   const detail = isObject(entry.detail) ? entry.detail : {}
-  const manifest = isObject(entry.manifest)
-    ? entry.manifest
-    : isObject(detail.manifest)
-      ? detail.manifest
-      : {}
+  const manifest = isObject(previewManifest)
+    ? previewManifest
+    : isObject(entry.manifest)
+      ? entry.manifest
+      : isObject(detail.manifest)
+        ? detail.manifest
+        : {}
   const summary = isObject(entry.summary) ? entry.summary : {}
   const skills = firstArray(entry.skills, detail.skills, manifest.skills)
   const connectors = firstArray(entry.connectors, detail.connectors, manifest.connectors)
@@ -205,12 +264,21 @@ function detailOf(entry) {
   }
 }
 
-function formatUpdatedAt(value) {
+function detailNeedsManifest(entry) {
+  if (!isObject(entry)) return false
+  const detail = detailOf(entry)
+  return (detail.skills.length === 0 && summaryCount(detail.summary, 'skills') > 0)
+    || (detail.connectors.length === 0 && summaryCount(detail.summary, 'connectors') > 0)
+    || (detail.tasks.length === 0 && summaryCount(detail.summary, 'tasks') > 0)
+    || (detail.workdirInit.length === 0 && summaryCount(detail.summary, 'workdirInit') > 0)
+}
+
+function formatUpdatedAt(value, localeTag) {
   if (value === undefined || value === null || value === '') return ''
   const date = new Date(typeof value === 'number' ? value : String(value))
   if (Number.isNaN(date.getTime())) return typeof value === 'string' ? value : ''
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(localeTag || 'en', {
       year: 'numeric',
       month: 'short',
       day: 'numeric'
@@ -218,6 +286,109 @@ function formatUpdatedAt(value) {
   } catch {
     return date.toISOString()
   }
+}
+
+function browserBase64Decoder() {
+  if (typeof globalThis.atob === 'function') return globalThis.atob.bind(globalThis)
+  const browserWindow = typeof globalThis !== 'undefined' ? globalThis.window : undefined
+  if (browserWindow && typeof browserWindow.atob === 'function') return browserWindow.atob.bind(browserWindow)
+  return null
+}
+
+function base64ToUtf8Text(data) {
+  if (typeof data !== 'string') return null
+  const decode = browserBase64Decoder()
+  const Decoder = typeof globalThis.TextDecoder === 'function'
+    ? globalThis.TextDecoder
+    : typeof TextDecoder === 'function'
+      ? TextDecoder
+      : null
+  if (decode === null || Decoder === null) return null
+  try {
+    const binary = decode(data)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index)
+    }
+    return new Decoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return null
+  }
+}
+
+function skillMainPaths(manifest) {
+  const paths = new Set()
+  if (!isObject(manifest) || !Array.isArray(manifest.skills)) return paths
+  for (const skill of manifest.skills) {
+    if (!isObject(skill)) continue
+    const name = firstString(skill.name)
+    const path = firstString(skill.path) || (name !== '' ? `skills/${name}/SKILL.md` : '')
+    if (path !== '') paths.add(path)
+  }
+  return paths
+}
+
+function fileEntryForRuntime(path, value, utf8Paths) {
+  const mustBeUtf8 = utf8Paths.has(path)
+  if (isObject(value)) {
+    if (typeof value.data !== 'string') return null
+    if (mustBeUtf8 && value.encoding === 'base64') {
+      const text = base64ToUtf8Text(value.data)
+      if (text !== null) return { encoding: 'utf8', data: text }
+      return { encoding: 'base64', data: value.data }
+    }
+    if (value.encoding === 'utf8' || value.encoding === 'base64') {
+      return { encoding: value.encoding, data: value.data }
+    }
+    return { encoding: 'base64', data: value.data }
+  }
+  if (typeof value !== 'string') return null
+  if (mustBeUtf8) {
+    const text = base64ToUtf8Text(value)
+    if (text !== null) return { encoding: 'utf8', data: text }
+  }
+  return { encoding: 'base64', data: value }
+}
+
+/**
+ * The Host download route returns `{ [path]: base64String }`, while the DSH
+ * `bot-template-import` contract expects `{ [path]: { encoding, data } }` and
+ * requires skill entry files to be UTF-8.
+ */
+function templateFilesForRuntime(files, manifest) {
+  if (!isObject(files)) return {}
+  const utf8Paths = skillMainPaths(manifest)
+  const converted = {}
+  for (const [path, value] of Object.entries(files)) {
+    const entry = fileEntryForRuntime(path, value, utf8Paths)
+    if (entry !== null) converted[path] = entry
+  }
+  return converted
+}
+
+function importBotIdOf(result) {
+  if (!isObject(result)) return ''
+  return firstString(result.botId, result.bot?.id, result.created?.bot?.id)
+}
+
+/**
+ * Host `download` returns a manifest normalized by the Host validator, which
+ * fills absent `avatar` with `null` and may carry `distribution`. The runtime
+ * `bot-template-import` validator rejects `avatar: null` and unknown fields
+ * such as `distribution`, so strip those before importing.
+ */
+function manifestForRuntime(manifest) {
+  if (!isObject(manifest)) return manifest
+  const next = { ...manifest }
+  if (next.avatar === null || next.avatar === undefined) delete next.avatar
+  if (next.distribution !== undefined) delete next.distribution
+  return next
+}
+
+function contractError() {
+  const error = new Error('The Bot service returned an invalid result.')
+  error.code = 'bot/invalid'
+  return error
 }
 
 function desktopVersionOf(result) {
@@ -269,12 +440,21 @@ function readFileAsDataUrl(file) {
   })
 }
 
-async function refreshStore(store) {
-  if (!store || typeof store.refreshBots !== 'function') return
-  try {
-    await store.refreshBots()
-  } catch {
-    // The Bot was created; a refresh failure must not undo the callback.
+async function refreshStore(store, { desktop = false } = {}) {
+  if (!store) return
+  if (typeof store.refreshBots === 'function') {
+    try {
+      await store.refreshBots()
+    } catch {
+      // The Bot was created; a refresh failure must not undo the callback.
+    }
+  }
+  if (desktop && typeof store.refreshDesktop === 'function') {
+    try {
+      await store.refreshDesktop()
+    } catch {
+      // Bindings refresh failures must not undo the callback.
+    }
   }
 }
 
@@ -298,12 +478,16 @@ export function BotCreateWizard({
   runtime,
   api,
   ui,
+  locale,
   t,
   onClose,
   onCreated
 }) {
   void bots
-  const tr = React.useMemo(() => createTranslator(t), [t])
+  const localeSnapshot = useLocaleTag(locale)
+  const localeTag = localeSnapshot || probeLocaleFromTranslator(t) || hostLocale()
+  const zhLocale = isZhLocale(localeTag)
+  const tr = React.useMemo(() => createTranslator(t, localeTag), [t, localeTag])
   const initialTab = mode === 'market' ? 'market' : 'blank'
   const initialEntry = mode === 'market' && isObject(entry) ? entry : null
   const initialName = initialEntry !== null ? limitName(entryTitleOf(initialEntry)) : ''
@@ -322,13 +506,23 @@ export function BotCreateWizard({
   const [categoryId, setCategoryId] = React.useState('all')
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
-  const [desktopVersion, setDesktopVersion] = React.useState(null)
+  const [health, setHealth] = React.useState({ status: 'idle', version: null })
+  const [detailFetch, setDetailFetch] = React.useState({ key: '', status: 'idle', manifest: null })
+  const [detailFetchToken, setDetailFetchToken] = React.useState(0)
   const avatarSeq = React.useRef(0)
   const entryRef = React.useRef(entry)
   entryRef.current = entry
+  const selectedEntryRef = React.useRef(selectedEntry)
+  selectedEntryRef.current = selectedEntry
+  const marketCheckpointRef = React.useRef(null)
+  const detailDownloadRef = React.useRef(null)
+  const detailFetchRef = React.useRef({ key: '', status: 'idle' })
 
   const releaseState = React.useCallback(() => {
     avatarSeq.current += 1
+    marketCheckpointRef.current = null
+    detailDownloadRef.current = null
+    detailFetchRef.current = { key: '', status: 'idle' }
     setName('')
     setRole('')
     setInstructions('')
@@ -340,7 +534,9 @@ export function BotCreateWizard({
     setCategoryId('all')
     setBusy(false)
     setError('')
-    setDesktopVersion(null)
+    setHealth({ status: 'idle', version: null })
+    setDetailFetch({ key: '', status: 'idle', manifest: null })
+    setDetailFetchToken(0)
     setSelectedEntry(null)
   }, [])
 
@@ -354,6 +550,9 @@ export function BotCreateWizard({
     const nextEntry = mode === 'market' && isObject(sourceEntry) ? sourceEntry : null
     const nextName = nextEntry !== null ? limitName(entryTitleOf(nextEntry)) : ''
     avatarSeq.current += 1
+    marketCheckpointRef.current = null
+    detailDownloadRef.current = null
+    detailFetchRef.current = { key: '', status: 'idle' }
     setTab(nextTab)
     setSelectedEntry(nextEntry)
     setName(nextName)
@@ -367,7 +566,9 @@ export function BotCreateWizard({
     setCategoryId('all')
     setBusy(false)
     setError('')
-    setDesktopVersion(null)
+    setHealth({ status: 'idle', version: null })
+    setDetailFetch({ key: '', status: 'idle', manifest: null })
+    setDetailFetchToken(0)
   }, [open, mode, entryKey, releaseState])
 
   const entryList = React.useMemo(() => catalogEntriesOf(catalog), [catalog])
@@ -385,23 +586,72 @@ export function BotCreateWizard({
     return derived
   }, [catalog, entryList])
   const selectedId = selectedEntry !== null ? firstString(selectedEntry.id, selectedEntry.packageId) : ''
+  const selectedKey = selectedEntry !== null
+    ? `${firstString(selectedEntry.id, selectedEntry.packageId)}@${firstString(selectedEntry.version)}`
+    : ''
+  const needsManifest = selectedEntry !== null && detailNeedsManifest(selectedEntry)
 
   React.useEffect(() => {
     if (!open) return undefined
     if (tab !== 'market') return undefined
-    if (!api || typeof api.health !== 'function') return undefined
+    if (!api || typeof api.health !== 'function') {
+      setHealth({ status: 'unknown', version: null })
+      return undefined
+    }
     let cancelled = false
+    setHealth(prev => (prev.status === 'ok' && desktopVersionOf(prev.version) !== null
+      ? prev
+      : { status: 'loading', version: null }))
     Promise.resolve()
       .then(() => api.health())
       .then(result => {
-        if (!cancelled) setDesktopVersion(desktopVersionOf(result))
+        if (cancelled) return
+        const version = desktopVersionOf(result)
+        setHealth(version === null ? { status: 'unknown', version: null } : { status: 'ok', version })
       }, () => {
-        if (!cancelled) setDesktopVersion(null)
+        if (!cancelled) setHealth({ status: 'unknown', version: null })
       })
     return () => {
       cancelled = true
     }
-  }, [open, tab, api, selectedId])
+  }, [open, tab, api])
+
+  React.useEffect(() => {
+    if (!open || tab !== 'market') return undefined
+    const entryValue = selectedEntryRef.current
+    if (!isObject(entryValue) || needsManifest === false || selectedKey === '') return undefined
+    if (detailFetchRef.current.key === selectedKey && detailFetchRef.current.status === 'ready') return undefined
+    const key = selectedKey
+    if (!api || typeof api.download !== 'function') {
+      detailFetchRef.current = { key, status: 'error' }
+      setDetailFetch({ key, status: 'error', manifest: null })
+      return undefined
+    }
+    let cancelled = false
+    detailFetchRef.current = { key, status: 'loading' }
+    setDetailFetch({ key, status: 'loading', manifest: null })
+    Promise.resolve()
+      .then(() => api.download({ id: entryValue.id, version: entryValue.version }))
+      .then(download => {
+        if (cancelled) return
+        const manifest = isObject(download?.manifest) ? download.manifest : null
+        if (manifest === null) {
+          detailFetchRef.current = { key, status: 'error' }
+          setDetailFetch({ key, status: 'error', manifest: null })
+          return
+        }
+        detailDownloadRef.current = { key, dl: download }
+        detailFetchRef.current = { key, status: 'ready' }
+        setDetailFetch({ key, status: 'ready', manifest })
+      }, () => {
+        if (cancelled) return
+        detailFetchRef.current = { key, status: 'error' }
+        setDetailFetch({ key, status: 'error', manifest: null })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, tab, selectedKey, needsManifest, api, detailFetchToken])
 
   if (!open) return null
 
@@ -413,7 +663,14 @@ export function BotCreateWizard({
   const roleValid = charLength(trimmedRole) <= ROLE_MAX
   const workDirValid = trimmedWorkDir !== ''
   const blankValid = nameValid && roleValid && workDirValid && avatarError === ''
-  const detail = detailOf(selectedEntry)
+  const previewActive = detailFetch.key === selectedKey && selectedKey !== ''
+  const previewManifest = previewActive && detailFetch.status === 'ready' && isObject(detailFetch.manifest)
+    ? detailFetch.manifest
+    : null
+  const previewLoading = previewActive && detailFetch.status === 'loading'
+  const detail = detailOf(selectedEntry, previewManifest)
+  const desktopVersion = health.status === 'ok' ? health.version : null
+  const healthUnverified = health.status === 'unknown'
   const tooOld = desktopVersion !== null
     && detail.minDesktopVersion !== ''
     && semverLt(desktopVersion, detail.minDesktopVersion)
@@ -447,8 +704,12 @@ export function BotCreateWizard({
   }
 
   function openEntry(candidate) {
-    if (!isObject(candidate)) return
+    if (!isObject(candidate) || busy) return
     const nextName = limitName(entryTitleOf(candidate))
+    detailDownloadRef.current = null
+    detailFetchRef.current = { key: '', status: 'idle' }
+    setDetailFetch({ key: '', status: 'idle', manifest: null })
+    setDetailFetchToken(prev => prev + 1)
     setSelectedEntry(candidate)
     setName(nextName)
     setWorkDir(defaultWorkDir(nextName))
@@ -548,20 +809,57 @@ export function BotCreateWizard({
     setBusy(true)
     setError('')
     try {
-      const dl = await api.download({ id: selectedEntry.id, version: selectedEntry.version })
-      const created = await runtime.importTemplate({
-        mode: 'create',
-        manifest: dl.manifest,
-        files: dl.files,
-        overrides: { name: trimmedName, workDir: trimmedWorkDir },
-        source: dl.source
+      let checkpoint = marketCheckpointRef.current
+      if (!isObject(checkpoint) || checkpoint.entryKey !== selectedKey) {
+        let dl = null
+        const cached = detailDownloadRef.current
+        if (cached && cached.key === selectedKey && isObject(cached.dl)) {
+          dl = cached.dl
+          detailDownloadRef.current = null
+        }
+        if (!isObject(dl)) {
+          dl = await api.download({ id: selectedEntry.id, version: selectedEntry.version })
+        }
+        if (!isObject(dl) || !isObject(dl.manifest)) throw contractError()
+        const runtimeManifest = manifestForRuntime(dl.manifest)
+        const imported = await runtime.importTemplate({
+          manifest: runtimeManifest,
+          files: templateFilesForRuntime(dl.files, dl.manifest),
+          bot: { workDir: trimmedWorkDir },
+          source: dl.source
+        })
+        const botId = importBotIdOf(imported)
+        if (botId === '') throw contractError()
+        const manifestName = firstString(dl.manifest.name)
+        checkpoint = {
+          entryKey: selectedKey,
+          botId,
+          version: firstString(dl.manifest.version, selectedEntry.version),
+          source: isObject(dl.source) ? { ...dl.source } : {},
+          generationId: firstString(dl.generationId, dl.source?.generationId),
+          manifest: dl.manifest,
+          appliedName: manifestName,
+          bot: { id: botId, name: manifestName || trimmedName }
+        }
+        marketCheckpointRef.current = checkpoint
+      }
+      if (checkpoint.appliedName !== trimmedName) {
+        if (!runtime || typeof runtime.updateBot !== 'function') throw contractError()
+        const updated = await runtime.updateBot(checkpoint.botId, { name: trimmedName })
+        checkpoint.appliedName = trimmedName
+        checkpoint.bot = isObject(updated)
+          ? { ...updated, id: checkpoint.botId, name: trimmedName }
+          : { ...checkpoint.bot, id: checkpoint.botId, name: trimmedName }
+      }
+      await api.bindBot(checkpoint.botId, {
+        ...(isObject(checkpoint.source) ? checkpoint.source : {}),
+        generationId: checkpoint.generationId
       })
-      const createdBot = isObject(created) && isObject(created.bot) ? created.bot : created
-      const botId = isObject(createdBot) ? createdBot.id : undefined
-      await api.bindBot(botId, { ...(isObject(dl.source) ? dl.source : {}), generationId: dl.generationId })
-      await refreshStore(store)
-      const connectors = Array.isArray(dl.manifest?.connectors) ? dl.manifest.connectors : []
+      const connectors = Array.isArray(checkpoint.manifest?.connectors) ? checkpoint.manifest.connectors : []
       const credentialsHint = connectors.length > 0
+      const createdBot = { ...checkpoint.bot, id: checkpoint.botId, name: checkpoint.appliedName || trimmedName }
+      await refreshStore(store, { desktop: true })
+      marketCheckpointRef.current = null
       setBusy(false)
       releaseState()
       try {
@@ -733,7 +1031,7 @@ export function BotCreateWizard({
                 disabled={busy}
                 onClick={() => setCategoryId(id)}
               >
-                {categoryLabel(category)}
+                {categoryLabel(category, zhLocale)}
               </button>
             )
           })}
@@ -747,7 +1045,7 @@ export function BotCreateWizard({
             {filteredEntries.map(candidate => {
               const id = firstString(candidate.id, candidate.packageId)
               const title = entryTitleOf(candidate) || id
-              const description = entryDescriptionOf(candidate)
+              const description = entryDescriptionOf(candidate, zhLocale)
               const owner = firstString(candidate.owner, candidate.publisher)
               const version = firstString(candidate.version)
               const meta = [
@@ -797,12 +1095,22 @@ export function BotCreateWizard({
     )
   }
 
+  function backToList() {
+    if (busy) return
+    detailDownloadRef.current = null
+    detailFetchRef.current = { key: '', status: 'idle' }
+    setDetailFetch({ key: '', status: 'idle', manifest: null })
+    setSelectedEntry(null)
+    setError('')
+  }
+
   function renderMarketDetail() {
     const title = entryTitleOf(selectedEntry) || selectedId
-    const description = entryDescriptionOf(selectedEntry)
+    const description = entryDescriptionOf(selectedEntry, zhLocale)
     const owner = detail.owner
     const version = firstString(selectedEntry.version)
-    const updated = formatUpdatedAt(detail.updatedAt)
+    const updated = formatUpdatedAt(detail.updatedAt, localeTag)
+    const placeholder = previewLoading ? tr('common.loading') : tr('create.detailAfterCreate')
     const sourceEnterprise = selectedEntry.sourceType === 'enterprise'
     const sourceLabel = sourceEnterprise
       ? tr('create.sourceEnterprise')
@@ -829,7 +1137,7 @@ export function BotCreateWizard({
             className="dshBotsBtn dshBotsBtnSmall"
             data-create-back
             disabled={busy}
-            onClick={() => { setSelectedEntry(null); setError('') }}
+            onClick={backToList}
           >
             {tr('create.backToList')}
           </button>
@@ -863,6 +1171,11 @@ export function BotCreateWizard({
             {tr('create.workdirInitCount', { count: workdirCount })}
           </span>
         </div>
+        {healthUnverified ? (
+          <p className="dshBotsHint" role="status" data-create-version-unverified>
+            {tr('create.versionUnverified')}
+          </p>
+        ) : null}
         <div className="dshBotsGroup" data-create-skills>
           <div className="dshBotsGroupTitle">
             {tr('create.skills')} · {tr('home.skillsLabel', { count: skillsCount })}
@@ -882,7 +1195,9 @@ export function BotCreateWizard({
             </ul>
           ) : skillsCount === 0 ? (
             <p className="dshBotsHint">{tr('create.skillsEmpty')}</p>
-          ) : null}
+          ) : (
+            <p className="dshBotsHint" data-create-placeholder="skills">{placeholder}</p>
+          )}
         </div>
         <div className="dshBotsGroup" data-create-connectors>
           <div className="dshBotsGroupTitle">
@@ -914,7 +1229,9 @@ export function BotCreateWizard({
             </ul>
           ) : connectorsCount === 0 ? (
             <p className="dshBotsHint">{tr('create.connectorsEmpty')}</p>
-          ) : null}
+          ) : (
+            <p className="dshBotsHint" data-create-placeholder="connectors">{placeholder}</p>
+          )}
         </div>
         <div className="dshBotsGroup" data-create-tasks>
           <div className="dshBotsGroupTitle">{tr('create.tasks')}</div>
@@ -935,9 +1252,7 @@ export function BotCreateWizard({
               })}
             </ul>
           ) : tasksCount > 0 ? (
-            <p className="dshBotsHint">
-              {tr('create.tasksDefaultOff')} · {tasksCount}
-            </p>
+            <p className="dshBotsHint" data-create-placeholder="tasks">{placeholder}</p>
           ) : (
             <p className="dshBotsHint">{tr('create.tasksEmpty')}</p>
           )}

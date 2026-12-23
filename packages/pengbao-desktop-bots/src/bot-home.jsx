@@ -155,6 +155,52 @@ function bindingForBot(bindings, botId) {
   return binding && typeof binding === 'object' ? binding : null
 }
 
+function resolveCreatedBotSession(store, bot) {
+  const id = bot && typeof bot.id === 'string' ? bot.id.trim() : ''
+  let sessionId = bot && typeof bot.sessionId === 'string' && bot.sessionId.trim() !== ''
+    ? bot.sessionId.trim()
+    : ''
+  let latest = bot
+  if (id !== '') {
+    try {
+      const snapshot = store && typeof store.getSnapshot === 'function' ? store.getSnapshot() : null
+      const list = snapshot && snapshot.bots && snapshot.bots.value && Array.isArray(snapshot.bots.value.bots)
+        ? snapshot.bots.value.bots
+        : []
+      const match = list.find(candidate => candidate && typeof candidate === 'object' && candidate.id === id)
+      if (match) {
+        latest = match
+        if (sessionId === '' && typeof match.sessionId === 'string' && match.sessionId.trim() !== '') {
+          sessionId = match.sessionId.trim()
+        }
+      }
+    } catch {
+      // Fall through to the session map lookup.
+    }
+    if (sessionId === '') {
+      try {
+        const mapResult = store && typeof store.botSessionMap === 'function' ? store.botSessionMap() : null
+        const entries = mapResult instanceof Map
+          ? mapResult
+          : mapResult && mapResult.map instanceof Map
+            ? mapResult.map
+            : null
+        if (entries) {
+          for (const [candidateSessionId, candidateBotId] of entries.entries()) {
+            if (candidateBotId === id && typeof candidateSessionId === 'string' && candidateSessionId.trim() !== '') {
+              sessionId = candidateSessionId.trim()
+              break
+            }
+          }
+        }
+      } catch {
+        // Leave the session unresolved; the caller shows a visible notice.
+      }
+    }
+  }
+  return { bot: latest, sessionId }
+}
+
 function hasBindingForPackage(bindings, packageId) {
   if (!bindings || typeof bindings !== 'object' || typeof packageId !== 'string' || packageId === '') return false
   return Object.values(bindings).some(binding =>
@@ -1020,21 +1066,26 @@ export function BotsShell(props = {}) {
     if (options && options.credentialsHint === true) {
       setCreateNotice(tr('create.credentialsHint'))
     }
-    const sessionId = bot && typeof bot.sessionId === 'string' ? bot.sessionId : ''
-    if (sessionId !== '') {
+    const resolved = resolveCreatedBotSession(store, bot)
+    if (resolved.sessionId !== '') {
       try {
-        await openBotConversation({ bot, ui, sessions })
+        await openBotConversation({
+          bot: { ...(resolved.bot && typeof resolved.bot === 'object' ? resolved.bot : {}), sessionId: resolved.sessionId },
+          ui,
+          sessions
+        })
       } catch {
-        // The Bot conversation remains available from the home panel.
+        setCreateNotice(tr('create.botNotFound'))
       }
       return
     }
+    setCreateNotice(tr('create.botNotFound'))
     try {
       layout?.selectPanel?.('bots')
     } catch {
       // The home panel is already selected.
     }
-  }, [tr, ui, sessions, layout])
+  }, [tr, store, ui, sessions, layout])
 
   React.useEffect(() => {
     if (pendingMenuAction === null || pendingMenuAction === undefined) return
@@ -1155,6 +1206,7 @@ export function BotsShell(props = {}) {
         runtime={runtime}
         api={api}
         ui={ui}
+        locale={locale}
         t={tr}
         onClose={closeCreate}
         onCreated={handleWizardCreated}
