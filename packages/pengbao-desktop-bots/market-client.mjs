@@ -1,4 +1,5 @@
-const MAX_BOT_PACKAGE_BYTES = 8 * 1024 * 1024
+import { BOT_MARKET_TIMEOUT_MS, MAX_BOT_PACKAGE_BYTES, normalizeBotCatalogUrl } from './constants.mjs'
+
 const VALID_MANAGE_SCOPES = Object.freeze(['mine', 'all'])
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -22,24 +23,106 @@ function requireSegment(value, label) {
   return value
 }
 
-export function createBotMarketClient({ marketBaseUrl, marketToken, fetchImpl = globalThis.fetch } = {}) {
-  const base = typeof marketBaseUrl === 'string' && marketBaseUrl.trim() !== ''
-    ? (marketBaseUrl.endsWith('/') ? marketBaseUrl : `${marketBaseUrl}/`)
-    : ''
+function detailFrom(data, status) {
+  if (typeof data?.detail === 'string' && data.detail.trim() !== '') return data.detail.trim()
+  if (Array.isArray(data?.detail)) {
+    const messages = data.detail
+      .map(item => (typeof item?.msg === 'string' ? item.msg.trim() : typeof item === 'string' ? item.trim() : ''))
+      .filter(Boolean)
+    if (messages.length > 0) return messages.join('; ').slice(0, 400)
+    return `The Bot market rejected the request (HTTP ${status}).`
+  }
+  if (typeof data?.error === 'string' && data.error.trim() !== '') return data.error.trim()
+  if (typeof data?.error?.message === 'string' && data.error.message.trim() !== '') return data.error.message.trim()
+  return `The Bot market request failed with HTTP ${status}.`
+}
+
+export function createBotMarketClient({
+  marketBaseUrl,
+  marketToken,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = BOT_MARKET_TIMEOUT_MS
+} = {}) {
+  const rawBase = typeof marketBaseUrl === 'string' ? marketBaseUrl.trim() : ''
+  const base = rawBase === '' ? '' : (rawBase.endsWith('/') ? rawBase : `${rawBase}/`)
+  const baseRoot = base.replace(/\/+$/u, '')
   const token = typeof marketToken === 'string' ? marketToken : ''
   const configured = base !== ''
+  const requestTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : BOT_MARKET_TIMEOUT_MS
 
-  // Attach the per-launch capability token only to the configured market base.
-  const marketFetch = (url, init = {}) => {
+  let parsedBase = null
+  if (configured) {
+    try { parsedBase = new URL(base) } catch { parsedBase = null }
+  }
+  const basePath = parsedBase ? parsedBase.pathname : ''
+  const baseRootPath = basePath.endsWith('/') ? basePath.slice(0, -1) : basePath
+
+  // Normalize before comparing so `../` paths cannot escape the configured base.
+  const shouldAuthorize = target => {
+    if (!token || !parsedBase) return false
+    let parsed
+    try {
+      parsed = new URL(target, base)
+    } catch {
+      return false
+    }
+    if (parsed.origin !== parsedBase.origin || parsed.username !== '' || parsed.password !== '') return false
+    return parsed.pathname === baseRootPath || parsed.pathname.startsWith(basePath)
+  }
+
+  const marketFetch = async (url, init = {}) => {
     const target = typeof url === 'string' ? url : url instanceof URL ? url.href : String(url)
     const headers = new Headers(init.headers)
-    if (token && base && target.startsWith(base)) headers.set('authorization', `Bearer ${token}`)
-    return fetchImpl(target, {
-      ...init,
-      redirect: 'error',
-      credentials: 'omit',
-      headers
-    })
+    if (shouldAuthorize(target)) headers.set('authorization', `Bearer ${token}`)
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort(new Error('Bot market request timed out.'))
+    }, requestTimeoutMs)
+    const external = init.signal
+    const relayAbort = () => controller.abort(external?.reason)
+    if (external) {
+      if (external.aborted) relayAbort()
+      else external.addEventListener('abort', relayAbort, { once: true })
+    }
+    let rejectAbort
+    const abortPromise = new Promise((_resolve, reject) => { rejectAbort = reject })
+    const onAbort = () => rejectAbort(
+      controller.signal.reason instanceof Error ? controller.signal.reason : new Error('Bot market request aborted.')
+    )
+    controller.signal.addEventListener('abort', onAbort, { once: true })
+    if (controller.signal.aborted) onAbort()
+    try {
+      // Race against the signal so a fetch implementation that ignores AbortSignal
+      // still cannot outlive the market timeout.
+      return await Promise.race([
+        fetchImpl(target, {
+          ...init,
+          redirect: 'error',
+          credentials: 'omit',
+          headers,
+          signal: controller.signal
+        }),
+        abortPromise
+      ])
+    } catch (error) {
+      if (timedOut) throw new BotMarketError('The Bot market request timed out.', 502)
+      throw error
+    } finally {
+      clearTimeout(timer)
+      controller.signal.removeEventListener('abort', onAbort)
+      if (external) external.removeEventListener('abort', relayAbort)
+    }
+  }
+
+  const callMarket = async (url, init) => {
+    try {
+      return await marketFetch(url, init)
+    } catch (error) {
+      if (error instanceof BotMarketError) throw error
+      throw new BotMarketError('Could not reach the Bot market.', 502)
+    }
   }
 
   const requireConfigured = () => {
@@ -49,24 +132,12 @@ export function createBotMarketClient({ marketBaseUrl, marketToken, fetchImpl = 
   const errorFromResponse = async response => {
     let data = null
     try { data = await response.json() } catch { data = null }
-    const detail = typeof data?.detail === 'string' ? data.detail.trim()
-      : typeof data?.error === 'string' ? data.error.trim()
-        : typeof data?.error?.message === 'string' ? data.error.message.trim()
-          : ''
-    throw new BotMarketError(
-      detail || `The Bot market request failed with HTTP ${response.status}.`,
-      normalizeStatus(response.status)
-    )
+    throw new BotMarketError(detailFrom(data, response.status), normalizeStatus(response.status))
   }
 
   const requestJson = async (path, init = {}) => {
     requireConfigured()
-    let response
-    try {
-      response = await marketFetch(`${base}${path}`, init)
-    } catch {
-      throw new BotMarketError('Could not reach the Bot market.', 502)
-    }
+    const response = await callMarket(`${base}${path}`, init)
     if (!response.ok) await errorFromResponse(response)
     let data
     try { data = await response.json() } catch { data = null }
@@ -85,14 +156,11 @@ export function createBotMarketClient({ marketBaseUrl, marketToken, fetchImpl = 
   const fetchCatalog = async (options = {}, rawInit) => {
     requireConfigured()
     if (typeof options === 'string' || options instanceof URL) {
-      try {
-        return await marketFetch(String(options), rawInit)
-      } catch {
-        throw new BotMarketError('Could not reach the Bot market.', 502)
-      }
+      return callMarket(String(options), rawInit)
     }
     const { url, init, force = false, cache = false, cachedOnly = false, signal } = options
-    let target = typeof url === 'string' && url !== '' ? url : `${base}catalog`
+    const requested = typeof url === 'string' && url !== '' ? url : baseRoot
+    let target = normalizeBotCatalogUrl(requested) || baseRoot
     const query = new URLSearchParams()
     if (force) query.set('force', '1')
     else if (cache || cachedOnly) query.set('cache', '1')
@@ -107,11 +175,7 @@ export function createBotMarketClient({ marketBaseUrl, marketToken, fetchImpl = 
     }
     const headers = new Headers(init?.headers)
     if (!headers.has('accept')) headers.set('accept', 'application/json')
-    try {
-      return await marketFetch(target, { signal, ...init, headers })
-    } catch {
-      throw new BotMarketError('Could not reach the Bot market.', 502)
-    }
+    return callMarket(target, { signal, ...init, headers })
   }
 
   const streamedPath = (id, version, action) => (
@@ -135,27 +199,17 @@ export function createBotMarketClient({ marketBaseUrl, marketToken, fetchImpl = 
     },
     async icon(id, version) {
       requireConfigured()
-      let response
-      try {
-        response = await marketFetch(`${base}${streamedPath(id, version, 'icon')}`, {
-          headers: { accept: 'image/png,image/jpeg,image/webp' }
-        })
-      } catch {
-        throw new BotMarketError('Could not reach the Bot market.', 502)
-      }
+      const response = await callMarket(`${base}${streamedPath(id, version, 'icon')}`, {
+        headers: { accept: 'image/png,image/jpeg,image/webp' }
+      })
       if (!response.ok) await errorFromResponse(response)
       return response
     },
     async download(id, version) {
       requireConfigured()
-      let response
-      try {
-        response = await marketFetch(`${base}${streamedPath(id, version, 'download')}`, {
-          headers: { accept: 'application/gzip,application/octet-stream' }
-        })
-      } catch {
-        throw new BotMarketError('Could not reach the Bot market.', 502)
-      }
+      const response = await callMarket(`${base}${streamedPath(id, version, 'download')}`, {
+        headers: { accept: 'application/gzip,application/octet-stream' }
+      })
       if (!response.ok) await errorFromResponse(response)
       const declared = Number(response.headers.get('content-length'))
       if (Number.isFinite(declared) && declared > MAX_BOT_PACKAGE_BYTES) {

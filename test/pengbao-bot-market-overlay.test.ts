@@ -38,7 +38,7 @@ describe('Pengbao bot market overlay', () => {
     expect(patches[0]).toMatchObject({
       id: 'pengbao-desktop-bots',
       config: {
-        catalogUrl: 'http://127.0.0.1:43129/desktop-bots/catalog',
+        catalogUrl: 'http://127.0.0.1:43129/desktop-bots',
         marketBaseUrl: 'http://127.0.0.1:43129/desktop-bots/',
         marketToken: lease.capabilityToken
       }
@@ -59,7 +59,7 @@ describe('Pengbao bot market overlay', () => {
     expect(tree[0].config).toMatchObject({
       root: "dshHomePath('desktop-bots')",
       botRoot: "dshHomePath('bot')",
-      catalogUrl: 'http://127.0.0.1:43129/desktop-bots/catalog',
+      catalogUrl: 'http://127.0.0.1:43129/desktop-bots',
       marketBaseUrl: 'http://127.0.0.1:43129/desktop-bots/',
       marketToken: lease.capabilityToken
     })

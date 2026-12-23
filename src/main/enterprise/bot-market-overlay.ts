@@ -42,7 +42,7 @@ export function pengbaoBotMarketOverlayText(lease: PengbaoBotMarketOverlayLease)
     config: {
       root: jsExpr("dshHomePath('desktop-bots')"),
       botRoot: jsExpr("dshHomePath('bot')"),
-      catalogUrl: `${lease.baseUrl}/catalog`,
+      catalogUrl: lease.baseUrl,
       marketBaseUrl: `${lease.baseUrl}/`,
       marketToken: lease.capabilityToken
     }

@@ -1,16 +1,26 @@
 import { mkdir, open, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import {
+  BOT_CATALOG_CACHE_MAX_AGE_MS,
+  BOT_MARKET_TIMEOUT_MS,
+  MAX_BOT_CATALOG_BYTES,
+  MAX_BOT_CATALOG_ENTRIES,
+  MAX_BOT_PACKAGE_BYTES,
+  PACKAGE_ID_PATTERN,
+  SEMVER_PATTERN,
+  SHA256_PATTERN,
+  normalizeBotCatalogUrl
+} from './constants.mjs'
 
-export const MAX_BOT_CATALOG_BYTES = 2 * 1024 * 1024
-export const MAX_BOT_CATALOG_ENTRIES = 500
-export const MAX_BOT_PACKAGE_BYTES = 8 * 1024 * 1024
-export const FETCH_TIMEOUT_MS = 30_000
-export const CACHE_MAX_AGE_MS = 15 * 60 * 1000
+export {
+  BOT_CATALOG_CACHE_MAX_AGE_MS as CACHE_MAX_AGE_MS,
+  BOT_MARKET_TIMEOUT_MS as FETCH_TIMEOUT_MS,
+  MAX_BOT_CATALOG_BYTES,
+  MAX_BOT_CATALOG_ENTRIES,
+  MAX_BOT_PACKAGE_BYTES
+} from './constants.mjs'
 
-const PACKAGE_ID = /^[a-z][a-z0-9._-]{2,99}$/u
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
-const SHA256 = /^[a-f0-9]{64}$/u
 const SOURCE_TYPES = Object.freeze(['enterprise', 'team'])
 const SUMMARY_FIELDS = Object.freeze(['skills', 'connectors', 'tasks', 'workdirInit'])
 
@@ -31,8 +41,7 @@ function validateCategory(category, categories) {
     fail('Invalid bot catalog category.')
   }
   const name = category.name
-  const validName = isText(name) || (isObject(name) && (isText(name.zh) || isText(name.en)))
-  if (!validName) fail('Invalid bot catalog category.')
+  if (!isObject(name) || !isText(name.zh) || !isText(name.en)) fail('Invalid bot catalog category.')
   categories.add(category.id)
 }
 
@@ -44,7 +53,7 @@ function validateSummary(summary) {
 }
 
 function validateEntry(entry) {
-  if (!isObject(entry) || !isText(entry.id) || !PACKAGE_ID.test(entry.packageId ?? '')) {
+  if (!isObject(entry) || !isText(entry.id) || !PACKAGE_ID_PATTERN.test(entry.packageId ?? '')) {
     fail('Invalid bot catalog entry.')
   }
   if (!SOURCE_TYPES.includes(entry.sourceType)) fail('Invalid bot catalog entry.')
@@ -58,18 +67,18 @@ function validateEntry(entry) {
     && (typeof entry.descriptionEn !== 'string' || entry.descriptionEn.length > 2000)) {
     fail('Invalid bot catalog entry.')
   }
-  if (typeof entry.version !== 'string' || !SEMVER.test(entry.version)
+  if (typeof entry.version !== 'string' || !SEMVER_PATTERN.test(entry.version)
     || typeof entry.category !== 'string' || typeof entry.license !== 'string') {
     fail('Invalid bot catalog entry.')
   }
   const distribution = entry.distribution
-  if (!isObject(distribution) || !SHA256.test(distribution.sha256 ?? '')
+  if (!isObject(distribution) || !SHA256_PATTERN.test(distribution.sha256 ?? '')
     || !Number.isSafeInteger(distribution.bytes) || distribution.bytes < 1
     || distribution.bytes > MAX_BOT_PACKAGE_BYTES) {
     fail('Invalid bot catalog entry.')
   }
   if (entry.minDesktopVersion !== undefined
-    && (typeof entry.minDesktopVersion !== 'string' || !SEMVER.test(entry.minDesktopVersion))) {
+    && (typeof entry.minDesktopVersion !== 'string' || !SEMVER_PATTERN.test(entry.minDesktopVersion))) {
     fail('Invalid bot catalog entry.')
   }
   validateSummary(entry.summary)
@@ -103,6 +112,43 @@ function withForce(url) {
   }
 }
 
+async function readBoundedBody(response, max) {
+  const declared = Number(response.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > max) {
+    await response.body?.cancel().catch(() => { /* Already closed. */ })
+    throw new CatalogError('Bot catalog is too large.', 502)
+  }
+  const reader = response.body?.getReader()
+  if (!reader) {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > max) throw new CatalogError('Bot catalog is too large.', 502)
+    return bytes
+  }
+  const chunks = []
+  let length = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      length += value.byteLength
+      if (length > max) {
+        await reader.cancel().catch(() => { /* Already closed. */ })
+        throw new CatalogError('Bot catalog is too large.', 502)
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const bytes = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
 export function createBotCatalogReader({
   url = 'disabled://bot-market',
   fetch: fetchCatalog = globalThis.fetch,
@@ -111,10 +157,11 @@ export function createBotCatalogReader({
   now = () => Date.now(),
   onWarning
 } = {}) {
-  const snapshotKey = cacheKey ?? url
+  const catalogUrl = normalizeBotCatalogUrl(url) || 'disabled://bot-market'
+  const snapshotKey = cacheKey ?? catalogUrl
   let cached
   let fetchedAt = 0
-  let pending
+  const pending = new Map()
   const warn = (stage, error) => onWarning?.(new Error(`Bot catalog ${stage}: ${error instanceof Error ? error.message : String(error)}`))
 
   const readSnapshot = async () => {
@@ -164,15 +211,20 @@ export function createBotCatalogReader({
 
   const fetchFresh = async (force) => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(new Error('Bot catalog request timed out.')), FETCH_TIMEOUT_MS)
+    const timeout = setTimeout(() => controller.abort(new Error('Bot catalog request timed out.')), BOT_MARKET_TIMEOUT_MS)
     try {
-      const response = await fetchCatalog(force ? withForce(url) : url, {
+      const response = await fetchCatalog(force ? withForce(catalogUrl) : catalogUrl, {
         headers: { accept: 'application/json' },
         signal: controller.signal
       })
-      if (!response.ok) throw new CatalogError(`Bot catalog returned HTTP ${response.status}.`, 502)
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      if (bytes.byteLength > MAX_BOT_CATALOG_BYTES) throw new CatalogError('Bot catalog is too large.', 502)
+      if (!response.ok) {
+        if (response.status === 401) {
+          await response.body?.cancel().catch(() => { /* Already closed. */ })
+          throw new CatalogError('Bot catalog returned HTTP 401.', 401)
+        }
+        throw new CatalogError(`Bot catalog returned HTTP ${response.status}.`, 502)
+      }
+      const bytes = await readBoundedBody(response, MAX_BOT_CATALOG_BYTES)
       let value
       try {
         value = JSON.parse(new TextDecoder().decode(bytes))
@@ -193,19 +245,23 @@ export function createBotCatalogReader({
       const snapshot = cached ?? await readSnapshot()
       return { catalog: snapshot ? structuredClone(snapshot) : null, stale: Boolean(snapshot) }
     }
-    if (!force && cached && now() - fetchedAt < CACHE_MAX_AGE_MS) {
+    if (!force && cached && now() - fetchedAt < BOT_CATALOG_CACHE_MAX_AGE_MS) {
       return { catalog: structuredClone(cached), stale: false }
     }
-    if (!pending) {
-      pending = fetchFresh(force).catch(async error => {
+    // Forced refreshes never join a plain in-flight read: they must reach the
+    // upstream instead of reusing a response the server may have cached.
+    const key = force ? 'force' : 'normal'
+    if (!pending.has(key)) {
+      const operation = fetchFresh(force).catch(async error => {
         warn('fetch failed', error)
         const fallback = cached ?? await readSnapshot()
         if (fallback) return { catalog: structuredClone(fallback), stale: true }
         if (error instanceof CatalogError) throw error
         throw new CatalogError('Could not read the Bot catalog.', 502)
-      }).finally(() => { pending = undefined })
+      }).finally(() => { pending.delete(key) })
+      pending.set(key, operation)
     }
-    return pending
+    return pending.get(key)
   }
 
   return { read }

@@ -1,6 +1,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { join } from 'node:path'
 import { CatalogError, createBotCatalogReader } from './catalog.mjs'
+import { BOT_ID_PATTERN, MAX_ICON_BYTES, SEMVER_PATTERN, normalizeBotCatalogUrl } from './constants.mjs'
 import { BotMarketError, createBotMarketClient } from './market-client.mjs'
 import { DesktopBotsError, createDesktopBotsStore } from './session-index.mjs'
 
@@ -15,10 +16,7 @@ export const Config = Schema.object({
 })
 
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
-const BOT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u
-const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
 const ICON_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
-const MAX_ICON_BYTES = 1024 * 1024
 
 function catalogReadOptions(request) {
   const params = new URL(request.url).searchParams
@@ -86,9 +84,9 @@ export function createBotsHost(config, deps = {}) {
     marketToken: config.marketToken,
     fetchImpl: deps.fetch
   })
-  const catalogUrl = typeof config.catalogUrl === 'string' && config.catalogUrl.trim() !== ''
-    ? config.catalogUrl
-    : ''
+  // The Phase 1A catalog endpoint is the market base path itself; strip legacy
+  // `/catalog` suffixes and fall back to marketBaseUrl when catalogUrl is absent.
+  const catalogUrl = normalizeBotCatalogUrl(config.catalogUrl) || normalizeBotCatalogUrl(config.marketBaseUrl)
   const catalogConfigured = catalogUrl !== '' && marketClient.configured !== false
   const readCatalog = createBotCatalogReader({
     url: catalogConfigured ? catalogUrl : 'disabled://bots',
@@ -109,7 +107,7 @@ export function createBotsHost(config, deps = {}) {
 
   const failure = (error, fallback) => {
     const known = error instanceof DesktopBotsError || error instanceof CatalogError || error instanceof BotMarketError
-    const unauthorized = error instanceof BotMarketError && error.status === 401
+    const unauthorized = (error instanceof BotMarketError || error instanceof CatalogError) && error.status === 401
     return Response.json({
       error: known ? (unauthorized ? '请重新登录鹏宝账号后再试。' : error.message) : fallback,
       ...(known && error.code !== undefined ? { code: error.code } : {})

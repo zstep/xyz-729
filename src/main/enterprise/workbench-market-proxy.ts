@@ -219,7 +219,10 @@ export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyO
     const rawUrl = typeof req.url === 'string' ? req.url : ''
     const queryIndex = rawUrl.indexOf('?')
     const pathname = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex)
-    if (!pathname.startsWith(`${routePrefix}/`) || req.method === undefined || !allowedMethods.has(req.method)) return fail(res, 404)
+    // The bare route prefix is a valid market base path (for example the bot
+    // catalog is `GET /desktop-bots?force=1`, not `/desktop-bots/catalog`).
+    if ((pathname !== routePrefix && !pathname.startsWith(`${routePrefix}/`)) ||
+      req.method === undefined || !allowedMethods.has(req.method)) return fail(res, 404)
 
     const supplied = Buffer.from(req.headers.authorization ?? '')
     const lease = [...leases].find(item => !item.revoked && supplied.length === item.credential.length && timingSafeEqual(supplied, item.credential))

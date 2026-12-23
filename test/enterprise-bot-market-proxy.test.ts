@@ -48,11 +48,11 @@ describe('Pengbao bot market proxy', () => {
     const lease = gateway.createBotMarketLease()
     expect(lease.baseUrl).toBe(`${gateway.url}/desktop-bots`)
 
-    const catalog = await request(`${gateway.url}/desktop-bots/catalog?force=1`, { headers: { Authorization: `Bearer ${lease.capabilityToken}` } })
+    const catalog = await request(`${gateway.url}/desktop-bots?force=1`, { headers: { Authorization: `Bearer ${lease.capabilityToken}` } })
     expect(catalog.status).toBe(200)
     expect(JSON.parse(catalog.body)).toMatchObject({ kind: 'catalog' })
     expect(calls[0]).toMatchObject({
-      url: 'https://pengbao.example/api/desktop/bots/catalog?force=1',
+      url: 'https://pengbao.example/api/desktop/bots?force=1',
       method: 'GET', auth: 'Bearer private-account-jwt'
     })
 
@@ -72,13 +72,14 @@ describe('Pengbao bot market proxy', () => {
     const workbenchLease = gateway.createWorkbenchMarketLease()
     const pluginLease = gateway.createTeamPluginMarketLease()
     const botLease = gateway.createBotMarketLease()
-    expect((await request(`${gateway.url}/desktop-bots/catalog`)).status).toBe(401)
-    expect((await request(`${gateway.url}/desktop-bots/catalog`, { headers: { Authorization: 'Bearer wrong' } })).status).toBe(401)
-    expect((await request(`${gateway.url}/desktop-bots/catalog`, { headers: { Authorization: `Bearer ${pluginLease.capabilityToken}` } })).status).toBe(401)
-    expect((await request(`${gateway.url}/desktop-bots/catalog`, { headers: { Authorization: `Bearer ${workbenchLease.capabilityToken}` } })).status).toBe(401)
+    expect((await request(`${gateway.url}/desktop-bots`)).status).toBe(401)
+    expect((await request(`${gateway.url}/desktop-bots?force=1`)).status).toBe(401)
+    expect((await request(`${gateway.url}/desktop-bots`, { headers: { Authorization: 'Bearer wrong' } })).status).toBe(401)
+    expect((await request(`${gateway.url}/desktop-bots`, { headers: { Authorization: `Bearer ${pluginLease.capabilityToken}` } })).status).toBe(401)
+    expect((await request(`${gateway.url}/desktop-bots`, { headers: { Authorization: `Bearer ${workbenchLease.capabilityToken}` } })).status).toBe(401)
     expect((await request(`${gateway.url}/desktop-workbenches/catalog`, { headers: { Authorization: `Bearer ${botLease.capabilityToken}` } })).status).toBe(401)
     botLease.revoke()
-    expect((await request(`${gateway.url}/desktop-bots/catalog`, { headers: { Authorization: `Bearer ${botLease.capabilityToken}` } })).status).toBe(401)
+    expect((await request(`${gateway.url}/desktop-bots`, { headers: { Authorization: `Bearer ${botLease.capabilityToken}` } })).status).toBe(401)
   })
 
   it('bot_market_proxy_keeps_delete_out_of_other_markets', async () => {
@@ -100,9 +101,28 @@ describe('Pengbao bot market proxy', () => {
     const fakeFetch = (async () => new Response(body, { headers: { 'content-type': 'application/json', 'content-length': '37' } })) as typeof fetch
     const gateway = await gatewayWith(fakeFetch)
     const lease = gateway.createBotMarketLease()
-    const response = await request(`${gateway.url}/desktop-bots/catalog`, { headers: { Authorization: `Bearer ${lease.capabilityToken}` } })
+    const response = await request(`${gateway.url}/desktop-bots`, { headers: { Authorization: `Bearer ${lease.capabilityToken}` } })
     expect(response.status).toBe(200)
     expect(response.headers['content-length']).toBeUndefined()
     expect(response.body).toBe(body)
+  })
+
+  it('bot_market_proxy_serves_the_base_catalog_path_without_redirecting', async () => {
+    const calls: Array<{ url: string; auth?: string }> = []
+    const fakeFetch = (async (input: any, init: any) => {
+      calls.push({ url: String(input), auth: init?.headers?.Authorization ?? init?.headers?.authorization })
+      return Response.json({ schemaVersion: 1, kind: 'bot-catalog', bots: [] })
+    }) as typeof fetch
+    const gateway = await gatewayWith(fakeFetch)
+    const lease = gateway.createBotMarketLease()
+    const headers = { Authorization: `Bearer ${lease.capabilityToken}` }
+
+    const plain = await request(`${gateway.url}/desktop-bots`, { headers })
+    expect(plain.status).toBe(200)
+    expect(calls[0]).toMatchObject({ url: 'https://pengbao.example/api/desktop/bots', auth: 'Bearer private-account-jwt' })
+
+    const forced = await request(`${gateway.url}/desktop-bots?force=1`, { headers })
+    expect(forced.status).toBe(200)
+    expect(calls[1]).toMatchObject({ url: 'https://pengbao.example/api/desktop/bots?force=1', auth: 'Bearer private-account-jwt' })
   })
 })
