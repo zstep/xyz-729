@@ -25,3 +25,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## DS Bot (ds-bot)
+
+Copyright 2026 Fei2411 and the DS Bot contributors
+
+Apache License, Version 2.0.
+
+来源：[Gitee `cheilpengtai/pengbao-bot`](https://gitee.com/cheilpengtai/pengbao-bot) 的 `prod` 分支（版本与提交固定在 `pengbao-bot.lock.json`）。随包 `ds-bot` 运行时已修改：去掉 client 面（不复制 `client.js`、`link.js`、`office.js`、`src/client/`、`test/`、`dev/`，并移除 `package.json` 的 `dsh.client` 与 `exports["./client"]`），并加入 `pengbao/` 适配层。原始 `LICENSE` 与 `NOTICE` 随 vendored 包保留在安装包的 `pengbao-bot/generation/node_modules/ds-bot/` 中。

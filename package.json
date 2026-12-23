@@ -25,7 +25,7 @@
   "scripts": {
     "postinstall": "patch-package && node scripts/release/install-brand-assets.mjs && install-electron --no",
     "dev": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && electron-vite dev",
-    "build": "npm run imagegen:prepare && npm run openui:build && npm run brand:generate && npm run icons:generate && npm run loader:generate && npm run office:prepare && npm run ppt:build && electron-vite build",
+    "build": "npm run imagegen:prepare && npm run openui:build && npm run bot:prepare && npm run brand:generate && npm run icons:generate && npm run loader:generate && npm run office:prepare && npm run ppt:build && electron-vite build",
     "cua:windows:verify": "node scripts/cua-windows/verify-official-payload.mjs",
     "icons:generate": "node scripts/release/generate-app-icons.mjs",
     "loader:generate": "node scripts/release/generate-loader-gifs.mjs",
@@ -54,7 +54,9 @@
     "test:fast": "vitest run --mode windows-parallel",
     "test:full": "vitest run --mode windows-parallel && vitest run --mode windows-serial",
     "pretest:full": "npm run pretest",
-    "openui:build": "node scripts/prepare-openui.mjs"
+    "openui:build": "node scripts/prepare-openui.mjs",
+    "bot:vendor": "node scripts/bot/vendor-pengbao-bot.mjs",
+    "bot:prepare": "node scripts/bot/prepare-pengbao-bot.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.2.0",
@@ -535,6 +537,10 @@
       {
         "from": "build/office-cli.mjs",
         "to": "office-cli.mjs"
+      },
+      {
+        "from": ".build/pengbao-bot",
+        "to": "pengbao-bot"
       },
       {
         "from": "THIRD_PARTY_NOTICES.md",

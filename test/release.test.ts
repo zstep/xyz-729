@@ -221,6 +221,10 @@ describe('GitHub release contract', () => {
       to: 'office-engine-resolution.mjs'
     })
     expect(packageJson.build.extraResources).toContainEqual({
+      from: '.build/pengbao-bot',
+      to: 'pengbao-bot'
+    })
+    expect(packageJson.build.extraResources).toContainEqual({
       from: 'build/splash.html',
       to: 'splash.html'
     })
