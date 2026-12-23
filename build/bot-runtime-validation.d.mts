@@ -10,5 +10,14 @@ export interface BotGenerationSummary {
   digest: string
 }
 
+export interface BotGenerationManifestBody {
+  pluginName: string
+  version: string
+  ref: string
+  tarballSha256: string
+  lockfileSha256: string
+}
+
 export function validateHostOnlyBotPackage(packageDir: string): HostOnlyBotPackage
+export function computeBotGenerationDigest(manifest: BotGenerationManifestBody): string
 export function assertBotGenerationDirectory(generationDir: string): BotGenerationSummary

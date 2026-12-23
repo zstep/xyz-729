@@ -32,4 +32,4 @@ Copyright 2026 Fei2411 and the DS Bot contributors
 
 Apache License, Version 2.0.
 
-来源：[Gitee `cheilpengtai/pengbao-bot`](https://gitee.com/cheilpengtai/pengbao-bot) 的 `prod` 分支（版本与提交固定在 `pengbao-bot.lock.json`）。随包 `ds-bot` 运行时已修改：去掉 client 面（不复制 `client.js`、`link.js`、`office.js`、`src/client/`、`test/`、`dev/`，并移除 `package.json` 的 `dsh.client` 与 `exports["./client"]`），并加入 `pengbao/` 适配层。原始 `LICENSE` 与 `NOTICE` 随 vendored 包保留在安装包的 `pengbao-bot/generation/node_modules/ds-bot/` 中。
+来源：[Gitee `cheilpengtai/pengbao-bot`](https://gitee.com/cheilpengtai/pengbao-bot) 的 `prod` 分支（版本与提交固定在 `pengbao-bot.lock.json`）。随包 `ds-bot` 运行时已修改：去掉 client 面（不复制 `client.js`、`office.js`、`src/client/`、`test/`、`dev/`，并移除 `package.json` 的 `dsh.client` 与 `exports["./client"]`），并加入 `pengbao/` 适配层。原始 `LICENSE` 与 `NOTICE` 随 vendored 包保留在安装包的 `pengbao-bot/generation/node_modules/ds-bot/` 中；随包保留的宿主侧 `link.js` 是上游构建的 Node bundle（供 `src/host/phone.js` 使用），内含 `@noble/ciphers`、`@noble/curves`、`@noble/hashes`（MIT，Paul Miller）、`@lukeburns/clatterjs`（MIT，Joni Lepistö）与 `ws`（MIT，contributors），详细许可清单见随包的 `NOTICE`。宿主 PWA 图标与 README 中的 DS Bot 品牌素材不在本任务处理范围，留给 Task 17/18 的品牌门禁处置。

@@ -3,7 +3,7 @@
   "version": "0.4.15",
   "ref": "6792d48cb5e652b826a9c2ab7b3fa8520bbe5c3d",
   "tarball": "vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz",
-  "sha256": "af5329895eba83dc6be4cde002aee837b1a9c04bc888745944442d21da0d259a",
+  "sha256": "a65f1bf26772fd22a15f5e1dad29c38da8e263d464c2e164ff2a01af29dd0d21",
   "lockfile": "vendor/pengbao-bot/pnpm-lock.yaml",
-  "lockfileSha256": "53927b61f8489e6075bef88f2962f240b7eb05f66fbbeff5b7663770fded2877"
+  "lockfileSha256": "fb4d4e657b0e8ebc634886ba9dbf261e84498a1fc26a02add067920832cd965c"
 }

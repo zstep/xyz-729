@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u
+const COMMIT_PATTERN = /^[0-9a-f]{40}$/u
+const SHA256_PATTERN = /^[0-9a-f]{64}$/u
 const HOST_ONLY_VIOLATION_CODE = 'BOT_HOST_ONLY_VIOLATION'
 
 /** Runtime dependencies the vendored host must expose at the top of its generation. */
@@ -69,6 +72,23 @@ export function validateHostOnlyBotPackage(packageDir) {
 }
 
 /**
+ * Recompute the generation digest from the immutable manifest fields. The
+ * generation assembler uses the same canonical object and key order.
+ *
+ * @param {{ pluginName: string, version: string, ref: string, tarballSha256: string, lockfileSha256: string }} manifest
+ * @returns {string} lowercase hex SHA-256 of the canonical manifest body.
+ */
+export function computeBotGenerationDigest(manifest) {
+  return createHash('sha256').update(JSON.stringify({
+    pluginName: manifest.pluginName,
+    version: manifest.version,
+    ref: manifest.ref,
+    tarballSha256: manifest.tarballSha256,
+    lockfileSha256: manifest.lockfileSha256
+  })).digest('hex')
+}
+
+/**
  * Assert that a prepared bot generation is complete, matches its manifest and
  * carries the host-only ds-bot package plus every runtime dependency the host
  * imports at the top level.
@@ -81,15 +101,31 @@ export function assertBotGenerationDirectory(generationDir) {
   if (manifest?.pluginName !== 'ds-bot') {
     throw new Error(`Expected bot generation pluginName "ds-bot", got ${JSON.stringify(manifest?.pluginName)}`)
   }
-  for (const field of ['version', 'ref', 'tarballSha256', 'lockfileSha256', 'digest']) {
-    if (typeof manifest[field] !== 'string' || manifest[field].trim() === '') {
-      throw new Error(`Bot generation manifest is missing ${field}`)
-    }
+  if (typeof manifest.version !== 'string' || !VERSION_PATTERN.test(manifest.version)) {
+    throw new Error(`Bot generation manifest version is invalid: ${JSON.stringify(manifest.version)}`)
+  }
+  if (typeof manifest.ref !== 'string' || !COMMIT_PATTERN.test(manifest.ref)) {
+    throw new Error(`Bot generation manifest ref must be a 40-character lowercase hex commit: ${JSON.stringify(manifest.ref)}`)
+  }
+  if (typeof manifest.tarballSha256 !== 'string' || !SHA256_PATTERN.test(manifest.tarballSha256)) {
+    throw new Error(`Bot generation manifest tarballSha256 must be a 64-character lowercase hex sha256: ${JSON.stringify(manifest.tarballSha256)}`)
+  }
+  if (typeof manifest.lockfileSha256 !== 'string' || !SHA256_PATTERN.test(manifest.lockfileSha256)) {
+    throw new Error(`Bot generation manifest lockfileSha256 must be a 64-character lowercase hex sha256: ${JSON.stringify(manifest.lockfileSha256)}`)
+  }
+  if (typeof manifest.digest !== 'string' || !SHA256_PATTERN.test(manifest.digest)) {
+    throw new Error(`Bot generation manifest digest must be a 64-character lowercase hex sha256: ${JSON.stringify(manifest.digest)}`)
   }
   const validated = validateHostOnlyBotPackage(join(generationDir, 'node_modules', 'ds-bot'))
   if (validated.version !== manifest.version) {
     throw new Error(
       `Bot generation manifest version ${manifest.version} does not match ds-bot package version ${validated.version}`
+    )
+  }
+  const recomputed = computeBotGenerationDigest(manifest)
+  if (recomputed !== manifest.digest) {
+    throw new Error(
+      `Bot generation manifest digest mismatch: manifest declares ${manifest.digest}, computed ${recomputed}`
     )
   }
   for (const dependency of REQUIRED_GENERATION_DEPENDENCIES) {
