@@ -347,7 +347,7 @@ export function HistorySection({
       id: sessionId,
       sessionId,
       snippet: typeof entry.snippet === 'string' ? entry.snippet : '',
-      title: sessionTitle(sessionsById[sessionId], sessionId)
+      title: sessionTitle(sessionsById[sessionId], '')
     }
   }), [search.items, sessionsById])
 
@@ -397,8 +397,8 @@ export function HistorySection({
         ? item.sessionId
         : ''
     if (id === '') return null
-    const title = sessionTitle(item, id)
     const isSearch = mode === 'search'
+    const title = sessionTitle(item, '') || (isSearch ? tr('history.untitled') : id)
     const updatedAt = Number(item.updatedAt)
     const hasTime = Number.isFinite(updatedAt) && !Number.isNaN(new Date(updatedAt).getTime())
     const relative = hasTime ? formatRelative(updatedAt, nowMs, localeName) : ''
@@ -578,6 +578,19 @@ export function CreateBotFromSessionDialog({
   const [instructions, setInstructions] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
+  // Partial-progress checkpoints so retries resume from the failed step
+  // instead of creating a duplicate Bot.
+  const [created, setCreated] = React.useState(null)
+  const [linkResult, setLinkResult] = React.useState(null)
+  const [assignedPrimary, setAssignedPrimary] = React.useState(false)
+  const [assignedOriginal, setAssignedOriginal] = React.useState(false)
+
+  const resetProgress = React.useCallback(() => {
+    setCreated(null)
+    setLinkResult(null)
+    setAssignedPrimary(false)
+    setAssignedOriginal(false)
+  }, [])
 
   React.useEffect(() => {
     if (!open) return
@@ -586,7 +599,8 @@ export function CreateBotFromSessionDialog({
     setInstructions('')
     setBusy(false)
     setError('')
-  }, [open, sessionId, displayTitle])
+    resetProgress()
+  }, [open, sessionId, displayTitle, resetProgress])
 
   if (!open) return null
 
@@ -598,26 +612,51 @@ export function CreateBotFromSessionDialog({
     && charLength(trimmedRole) <= MAX_ROLE_LENGTH
     && typeof sessionId === 'string' && sessionId !== ''
 
+  function handleClose() {
+    if (busy) return
+    resetProgress()
+    onClose?.()
+  }
+
   async function handleSubmit(event) {
     if (event && typeof event.preventDefault === 'function') event.preventDefault()
     if (busy || !valid) return
     setBusy(true)
     setError('')
+    let bot = created
+    let linked = linkResult
+    let primaryDone = assignedPrimary
+    let originalDone = assignedOriginal
     try {
-      const created = await runtime.createBot({
-        name: trimmedName,
-        role: trimmedRole,
-        instructions: trimmedInstructions,
-        workDir: `~/鹏宝 Bot/${trimmedName}`
-      })
-      const linked = (await runtime.linkSession({ botId: created.id, sessionId, makeCurrent: true })) ?? {}
+      if (!bot) {
+        const result = await runtime.createBot({
+          name: trimmedName,
+          role: trimmedRole,
+          instructions: trimmedInstructions,
+          workDir: `~/鹏宝 Bot/${trimmedName}`
+        })
+        bot = { id: result.id, sessionId: result.sessionId }
+        setCreated(bot)
+      }
+      if (!linked) {
+        const result = (await runtime.linkSession({ botId: bot.id, sessionId, makeCurrent: true })) ?? {}
+        linked = { sessionId: result.sessionId }
+        setLinkResult(linked)
+      }
       const linkedSessionId = linked.sessionId
-      const primarySessionId = linkedSessionId ?? created.sessionId
-      await api.assignSession({ sessionId: primarySessionId, botId: created.id, source: 'history-create' })
-      if (linkedSessionId !== sessionId) {
-        await api.assignSession({ sessionId, botId: created.id, source: 'history-create' })
+      const primarySessionId = linkedSessionId ?? bot.sessionId
+      if (!primaryDone) {
+        await api.assignSession({ sessionId: primarySessionId, botId: bot.id, source: 'history-create' })
+        primaryDone = true
+        setAssignedPrimary(true)
+      }
+      if (linkedSessionId !== sessionId && !originalDone) {
+        await api.assignSession({ sessionId, botId: bot.id, source: 'history-create' })
+        originalDone = true
+        setAssignedOriginal(true)
       }
       await refreshStore(store)
+      resetProgress()
       setBusy(false)
       if (typeof onDone === 'function') onDone(linkedSessionId)
     } catch (failure) {
@@ -637,7 +676,7 @@ export function CreateBotFromSessionDialog({
       >
         <div className="dshBotsModalHead">
           <h3 id="dsh-bots-create-from-session-title" className="dshBotsModalTitle">{tr('history.createTitle')}</h3>
-          <button type="button" className="dshBotsBtn dshBotsBtnSmall" disabled={busy} onClick={() => onClose?.()}>
+          <button type="button" className="dshBotsBtn dshBotsBtnSmall" disabled={busy} onClick={handleClose}>
             {tr('history.cancel')}
           </button>
         </div>
@@ -684,7 +723,7 @@ export function CreateBotFromSessionDialog({
             ) : null}
           </div>
           <div className="dshBotsModalFooter">
-            <button type="button" className="dshBotsBtn" disabled={busy} onClick={() => onClose?.()}>
+            <button type="button" className="dshBotsBtn" disabled={busy} onClick={handleClose}>
               {tr('history.cancel')}
             </button>
             <button
@@ -731,12 +770,14 @@ export function LinkSessionDialog({
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
   const [linked, setLinked] = React.useState('')
+  const [linkedBotId, setLinkedBotId] = React.useState(null)
 
   React.useEffect(() => {
     if (!open) return
     setBusy(false)
     setError('')
     setLinked('')
+    setLinkedBotId(null)
     setSelectedId(prev => {
       if (typeof prev === 'string' && prev !== '' && ordered.some(bot => bot.id === prev)) return prev
       return ordered.length > 0 ? ordered[0].id : ''
@@ -748,13 +789,27 @@ export function LinkSessionDialog({
   if (!open) return null
 
   const valid = typeof sessionId === 'string' && sessionId !== '' && ordered.length > 0 && selectedId !== ''
+  const confirmed = linkedBotId !== null
+
+  function handleClose() {
+    if (busy) return
+    setLinked('')
+    setLinkedBotId(null)
+    onClose?.()
+  }
+
+  function handleConfirm() {
+    if (busy || linkedBotId === null) return
+    if (typeof onDone === 'function') onDone(linkedBotId)
+  }
 
   async function handleSubmit(event) {
     if (event && typeof event.preventDefault === 'function') event.preventDefault()
-    if (busy || !valid) return
+    if (busy || !valid || confirmed) return
     setBusy(true)
     setError('')
     setLinked('')
+    setLinkedBotId(null)
     try {
       const bot = ordered.find(candidate => candidate.id === selectedId)
       await runtime.linkSession({ botId: selectedId, sessionId, makeCurrent: false })
@@ -763,7 +818,7 @@ export function LinkSessionDialog({
       setBusy(false)
       const name = bot && typeof bot.name === 'string' && bot.name.trim() !== '' ? bot.name.trim() : selectedId
       setLinked(tr('history.linked', { name }))
-      if (typeof onDone === 'function') onDone(selectedId)
+      setLinkedBotId(selectedId)
     } catch (failure) {
       setBusy(false)
       setError(errorMessage(tr, failure))
@@ -781,7 +836,7 @@ export function LinkSessionDialog({
       >
         <div className="dshBotsModalHead">
           <h3 id="dsh-bots-link-session-title" className="dshBotsModalTitle">{tr('history.linkTitle')}</h3>
-          <button type="button" className="dshBotsBtn dshBotsBtnSmall" disabled={busy} onClick={() => onClose?.()}>
+          <button type="button" className="dshBotsBtn dshBotsBtnSmall" disabled={busy} onClick={handleClose}>
             {tr('history.cancel')}
           </button>
         </div>
@@ -803,6 +858,7 @@ export function LinkSessionDialog({
                         name="dsh-bots-link-bot"
                         value={bot.id}
                         checked={selectedId === bot.id}
+                        disabled={confirmed || busy}
                         onChange={() => setSelectedId(bot.id)}
                       />
                       <span className="dshBotsHistoryRadioName">{name}</span>
@@ -822,17 +878,29 @@ export function LinkSessionDialog({
             ) : null}
           </div>
           <div className="dshBotsModalFooter">
-            <button type="button" className="dshBotsBtn" disabled={busy} onClick={() => onClose?.()}>
+            <button type="button" className="dshBotsBtn" disabled={busy} onClick={handleClose}>
               {tr('history.cancel')}
             </button>
-            <button
-              type="submit"
-              className="dshBotsBtn dshBotsBtnPrimary"
-              data-bot-dialog-submit
-              disabled={busy || !valid}
-            >
-              {busy ? tr('history.busy') : tr('history.submit')}
-            </button>
+            {confirmed ? (
+              <button
+                type="button"
+                className="dshBotsBtn dshBotsBtnPrimary"
+                data-bot-dialog-confirm
+                disabled={busy}
+                onClick={handleConfirm}
+              >
+                {tr('common.confirm')}
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="dshBotsBtn dshBotsBtnPrimary"
+                data-bot-dialog-submit
+                disabled={busy || !valid}
+              >
+                {busy ? tr('history.busy') : tr('history.submit')}
+              </button>
+            )}
           </div>
         </form>
       </div>

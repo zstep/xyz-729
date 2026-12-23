@@ -273,7 +273,8 @@ describe('history section', () => {
         value: {
           items: [
             { sessionId: 'bot-sess', snippet: 'bot 片段' },
-            { sessionId: 'hist-1', snippet: '历史片段' }
+            { sessionId: 'hist-1', snippet: '历史片段' },
+            { sessionId: 'missing-1', snippet: '未知片段' }
           ],
           hasMore: false
         }
@@ -321,6 +322,11 @@ describe('history section', () => {
       expect(historyRow).toBeTruthy()
       expect(historyRow.textContent).toContain('历史片段')
       expect(container.textContent).toContain('bot 片段')
+      const unknownRow = container.querySelector('[data-bot-search-row][data-session-id="missing-1"]')
+      expect(unknownRow).toBeTruthy()
+      expect(unknownRow.querySelector('.dshBotsHistoryTitle')?.textContent).toBe(zhT('history.untitled'))
+      expect(unknownRow.textContent).not.toContain('missing-1')
+      expect(unknownRow.textContent).toContain('未知片段')
 
       await act(async () => {
         setNativeValue(input, 'abcd')
@@ -485,6 +491,146 @@ describe('create bot from session dialog', () => {
     expect(container.querySelector('[data-bot-dialog="create-from-session"]')).toBeTruthy()
     expect(failDialog.textContent).toContain(zhT('error.refused'))
   })
+
+  it('create_from_session_retries_link_without_duplicating_create', async () => {
+    const order = []
+    let linkAttempts = 0
+    const runtime = {
+      createBot: vi.fn(async () => {
+        order.push('createBot')
+        return { id: 'new-bot', sessionId: 'created-sess' }
+      }),
+      linkSession: vi.fn(async args => {
+        linkAttempts += 1
+        order.push(`linkSession${linkAttempts}`)
+        expect(args).toEqual({ botId: 'new-bot', sessionId: 'hist-1', makeCurrent: true })
+        if (linkAttempts === 1) throw new BotRpcError('bot/refused', 'denied', 403)
+        return { sessionId: 'linked-1' }
+      })
+    }
+    const api = {
+      assignSession: vi.fn(async args => {
+        order.push(`assignSession:${args.sessionId}`)
+        return { sessions: {} }
+      })
+    }
+    const store = createFakeStore(snapshotFixture({ bots: [] }), {
+      refreshBots: vi.fn(async () => {
+        order.push('refreshBots')
+      }),
+      refreshDesktop: vi.fn(async () => {
+        order.push('refreshDesktop')
+      })
+    })
+    const onDone = vi.fn()
+    await renderElement(React.createElement(CreateBotFromSessionDialog, {
+      open: true,
+      sessionId: 'hist-1',
+      displayTitle: '历史会话',
+      bots: [],
+      store,
+      runtime,
+      api,
+      ui: {},
+      t: zhT,
+      onClose: vi.fn(),
+      onDone
+    }))
+
+    const dialog = container.querySelector('[data-bot-dialog="create-from-session"]')
+    const submit = async () => {
+      await act(async () => {
+        dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+        await new Promise(resolve => setTimeout(resolve, 0))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      await flush()
+    }
+
+    await submit()
+    expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    expect(runtime.linkSession).toHaveBeenCalledTimes(1)
+    expect(api.assignSession).not.toHaveBeenCalled()
+    expect(store.refreshBots).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(dialog.textContent).toContain(zhT('error.refused'))
+
+    await submit()
+    expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    expect(runtime.linkSession).toHaveBeenCalledTimes(2)
+    expect(api.assignSession.mock.calls.map(([args]) => args)).toEqual([
+      { sessionId: 'linked-1', botId: 'new-bot', source: 'history-create' },
+      { sessionId: 'hist-1', botId: 'new-bot', source: 'history-create' }
+    ])
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(onDone).toHaveBeenCalledWith('linked-1')
+    expect(order).toEqual([
+      'createBot',
+      'linkSession1',
+      'linkSession2',
+      'assignSession:linked-1',
+      'assignSession:hist-1',
+      'refreshBots',
+      'refreshDesktop'
+    ])
+  })
+
+  it('create_from_session_retries_assign_without_repeating_link', async () => {
+    let assignAttempts = 0
+    const runtime = {
+      createBot: vi.fn(async () => ({ id: 'new-bot', sessionId: 'created-sess' })),
+      linkSession: vi.fn(async () => ({ sessionId: 'linked-1' }))
+    }
+    const api = {
+      assignSession: vi.fn(async () => {
+        assignAttempts += 1
+        if (assignAttempts === 1) throw new BotRpcError('bot/refused', 'denied', 403)
+        return { sessions: {} }
+      })
+    }
+    const store = createFakeStore(snapshotFixture({ bots: [] }))
+    const onDone = vi.fn()
+    await renderElement(React.createElement(CreateBotFromSessionDialog, {
+      open: true,
+      sessionId: 'hist-1',
+      displayTitle: '历史会话',
+      bots: [],
+      store,
+      runtime,
+      api,
+      ui: {},
+      t: zhT,
+      onClose: vi.fn(),
+      onDone
+    }))
+    const dialog = container.querySelector('[data-bot-dialog="create-from-session"]')
+    const submit = async () => {
+      await act(async () => {
+        dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+        await new Promise(resolve => setTimeout(resolve, 0))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      await flush()
+    }
+    await submit()
+    expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    expect(runtime.linkSession).toHaveBeenCalledTimes(1)
+    expect(api.assignSession).toHaveBeenCalledTimes(1)
+    expect(onDone).not.toHaveBeenCalled()
+
+    await submit()
+    expect(runtime.createBot).toHaveBeenCalledTimes(1)
+    expect(runtime.linkSession).toHaveBeenCalledTimes(1)
+    expect(api.assignSession).toHaveBeenCalledTimes(3)
+    expect(api.assignSession.mock.calls.map(([args]) => args)).toEqual([
+      { sessionId: 'linked-1', botId: 'new-bot', source: 'history-create' },
+      { sessionId: 'linked-1', botId: 'new-bot', source: 'history-create' },
+      { sessionId: 'hist-1', botId: 'new-bot', source: 'history-create' }
+    ])
+    expect(onDone).toHaveBeenCalledWith('linked-1')
+  })
 })
 
 describe('link session dialog', () => {
@@ -549,10 +695,14 @@ describe('link session dialog', () => {
 
     expect(runtime.linkSession).toHaveBeenCalledTimes(1)
     expect(api.assignSession).toHaveBeenCalledTimes(1)
+    expect(onDone).not.toHaveBeenCalled()
+    expect(order).toEqual(['linkSession', 'assignSession', 'refreshBots', 'refreshDesktop'])
+    expect(container.textContent).toContain(zhT('history.linked', { name: '销售助手' }))
+    expect(container.querySelector('[data-bot-dialog-linked]')?.textContent).toBe(zhT('history.linked', { name: '销售助手' }))
+    expect(container.querySelector('[data-bot-dialog-submit]')).toBeNull()
+    await click(container.querySelector('[data-bot-dialog-confirm]'))
     expect(onDone).toHaveBeenCalledTimes(1)
     expect(onDone).toHaveBeenCalledWith('b2')
-    expect(order).toEqual(['linkSession', 'assignSession', 'refreshBots', 'refreshDesktop', 'onDone'])
-    expect(container.textContent).toContain(zhT('history.linked', { name: '销售助手' }))
 
     // No bots: submit disabled and noBots hint shown.
     const noBotsRuntime = { linkSession: vi.fn(async () => ({})) }
@@ -758,5 +908,88 @@ describe('bot shell history dialogs', () => {
     expect(linkDialog.textContent).toContain('鹏宝')
     await click(findButton(linkDialog, zhT('history.cancel')))
     expect(container.querySelector('[data-bot-dialog="link-session"]')).toBeNull()
+  })
+
+  it('shell_link_flow_shows_confirmation_before_navigating', async () => {
+    const bot = botFixture({ id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: 'session-b1' })
+    const store = createFakeStore(snapshotFixture({ bots: [bot], mainBotId: 'b1' }))
+    const sessions = fakeSessions({ ids: [], byId: {} })
+    const ui = { openSession: vi.fn(), startSession: vi.fn() }
+    const api = { assignSession: vi.fn(async () => ({ sessions: {} })) }
+    const runtime = {
+      avatar: vi.fn(async () => null),
+      linkSession: vi.fn(async () => ({ sessionId: 'linked-9' })),
+      answerApproval: vi.fn(async () => ({}))
+    }
+    const menuActionStore = createBotMenuActionStore()
+    await renderElement(React.createElement(BotsShell, {
+      store,
+      api,
+      runtime,
+      sessions,
+      ui,
+      locale: null,
+      t: zhT,
+      layout: { selectPanel: vi.fn() },
+      menuActionStore
+    }))
+
+    await act(async () => {
+      menuActionStore.dispatch('link-session', { sessionId: 'hist-9', displayTitle: '并入会话' })
+    })
+    const dialog = container.querySelector('[data-bot-dialog="link-session"]')
+    expect(dialog).toBeTruthy()
+    await act(async () => {
+      dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await flush()
+
+    expect(runtime.linkSession).toHaveBeenCalledWith({ botId: 'b1', sessionId: 'hist-9', makeCurrent: false })
+    expect(api.assignSession).toHaveBeenCalledWith({ sessionId: 'hist-9', botId: 'b1', source: 'bot-link' })
+    // The dialog stays open with the confirmation so the user actually sees it.
+    expect(container.querySelector('[data-bot-dialog="link-session"]')).toBeTruthy()
+    expect(container.querySelector('[data-bot-dialog-linked]')?.textContent).toBe(zhT('history.linked', { name: '鹏宝' }))
+    expect(ui.openSession).not.toHaveBeenCalled()
+    expect(sessions.refresh).not.toHaveBeenCalled()
+    expect(menuActionStore.getSnapshot()).not.toBeNull()
+
+    await click(container.querySelector('[data-bot-dialog-confirm]'))
+    await flush()
+    expect(container.querySelector('[data-bot-dialog="link-session"]')).toBeNull()
+    expect(menuActionStore.getSnapshot()).toBeNull()
+    expect(sessions.refresh).toHaveBeenCalled()
+    expect(ui.openSession).toHaveBeenCalledWith('session-b1', 'explicit-session')
+  })
+
+  it('invalid_menu_action_clears_without_opening_dialog', async () => {
+    const bot = botFixture({ id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: 'session-b1' })
+    const store = createFakeStore(snapshotFixture({ bots: [bot], mainBotId: 'b1' }))
+    const menuActionStore = createBotMenuActionStore()
+    await renderElement(React.createElement(BotsShell, {
+      store,
+      api: { assignSession: vi.fn() },
+      runtime: { avatar: vi.fn(async () => null), linkSession: vi.fn() },
+      sessions: fakeSessions(),
+      ui: { openSession: vi.fn(), startSession: vi.fn() },
+      locale: null,
+      t: zhT,
+      layout: { selectPanel: vi.fn() },
+      menuActionStore
+    }))
+
+    await act(async () => {
+      menuActionStore.dispatch('create-from-session', { sessionId: '   ', displayTitle: '坏会话' })
+    })
+    expect(container.querySelector('[data-bot-dialog]')).toBeNull()
+    expect(menuActionStore.getSnapshot()).toBeNull()
+
+    await act(async () => {
+      menuActionStore.dispatch('link-session', { sessionId: undefined, displayTitle: '坏会话' })
+    })
+    expect(container.querySelector('[data-bot-dialog]')).toBeNull()
+    expect(menuActionStore.getSnapshot()).toBeNull()
   })
 })

@@ -999,10 +999,13 @@ export function BotsShell(props = {}) {
   React.useEffect(() => {
     if (pendingMenuAction === null || pendingMenuAction === undefined) return
     const sessionId = pendingMenuAction.sessionId
-    if (typeof sessionId !== 'string' || sessionId === '') return
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') {
+      clearMenuAction()
+      return
+    }
     const kind = pendingMenuAction.kind === 'link-session' ? 'link-session' : 'create-from-session'
     setHistoryDialog({ kind, sessionId, displayTitle: pendingMenuAction.displayTitle })
-  }, [pendingMenuAction])
+  }, [pendingMenuAction, clearMenuAction])
 
   const closeHistoryDialog = React.useCallback(() => {
     setHistoryDialog(null)
