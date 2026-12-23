@@ -839,7 +839,7 @@ describe('bot market page', () => {
     expect(container.querySelector('[data-market-detail]')).toBeNull()
   })
 
-  it('shell_wires_create_wizard_back_home_and_publish_notice', async () => {
+  it('shell_wires_create_wizard_back_home_and_publish_picker', async () => {
     const active = manageEntry({ id: 'm1', title: '销售 Bot', status: 'active' })
     const store = createFakeStore(snapshotFixture({ entries: [], categories: [] }))
     const api = defaultApi({
@@ -878,18 +878,20 @@ describe('bot market page', () => {
     const row = container.querySelector('[data-market-manage-row="m1"]')
     expect(row).toBeTruthy()
     await click(findExactButton(row, zhT('market.publishNewVersion')))
-    const notice = container.querySelector('[data-market-notice]')
-    expect(notice).toBeTruthy()
-    expect(notice.textContent).toContain(zhT('home.comingSoon'))
-
-    // The notice can be dismissed explicitly.
-    await click(container.querySelector('[data-market-notice-close]'))
+    // With no local Bots the publish target picker explains why nothing can be published.
+    const picker = container.querySelector('[data-bot-dialog="publish-picker"]')
+    expect(picker).toBeTruthy()
+    expect(picker.textContent).toContain(zhT('publish.noLocalBots'))
+    expect(picker.querySelector('[data-publish-picker-next]').disabled).toBe(true)
     expect(container.querySelector('[data-market-notice]')).toBeNull()
+    await click(picker.querySelector('[data-publish-picker-close]'))
+    expect(container.querySelector('[data-bot-dialog="publish-picker"]')).toBeNull()
 
-    // Switching tabs clears any pending publish notice.
+    // Switching tabs clears any open publish request.
     await click(findExactButton(container.querySelector('[data-market-manage-row="m1"]'), zhT('market.publishNewVersion')))
-    expect(container.querySelector('[data-market-notice]')).toBeTruthy()
+    expect(container.querySelector('[data-bot-dialog="publish-picker"]')).toBeTruthy()
     await click(container.querySelector('[data-market-tab="all"]'))
+    expect(container.querySelector('[data-bot-dialog="publish-picker"]')).toBeNull()
     expect(container.querySelector('[data-market-notice]')).toBeNull()
   })
 

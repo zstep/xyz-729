@@ -6,6 +6,7 @@ import {
   LinkSessionDialog
 } from './bot-history.jsx'
 import { BotCreateWizard } from './bot-create.jsx'
+import { BotPublishDialog } from './bot-publish.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -1049,10 +1050,14 @@ export function BotsShell(props = {}) {
   const [historyDialog, setHistoryDialog] = React.useState(null)
   const [createState, setCreateState] = React.useState({ open: false, mode: 'blank', entry: null })
   const [createNotice, setCreateNotice] = React.useState('')
+  const [publishState, setPublishState] = React.useState({ open: false, bot: null, existing: null })
+  const [publishNotice, setPublishNotice] = React.useState('')
 
   const openCreate = React.useCallback((mode, entry) => {
     const nextMode = mode === 'market' ? 'market' : 'blank'
     setCreateNotice('')
+    setPublishNotice('')
+    setPublishState(prev => ({ ...prev, open: false }))
     setCreateState({ open: true, mode: nextMode, entry: entry ?? null })
     if (typeof onOpenCreate === 'function') onOpenCreate(nextMode, entry)
   }, [onOpenCreate])
@@ -1172,7 +1177,44 @@ export function BotsShell(props = {}) {
       // The market panel is not registered yet.
     }
   }, [layout, onOpenMarket])
+
+  const openPublishDialog = React.useCallback((bot, existing) => {
+    const candidate = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : null
+    const entry = candidate && candidate.entry && typeof candidate.entry === 'object' && !Array.isArray(candidate.entry)
+      ? candidate.entry
+      : candidate
+    setCreateNotice('')
+    setPublishState({
+      open: true,
+      bot: bot && typeof bot === 'object' && !Array.isArray(bot) ? bot : null,
+      existing: entry
+    })
+    if (typeof onOpenPublish === 'function') onOpenPublish(bot, existing)
+  }, [onOpenPublish])
+
+  const closePublishDialog = React.useCallback(() => {
+    setPublishState(prev => ({ ...prev, open: false }))
+  }, [])
+
+  const handlePublished = React.useCallback(async result => {
+    setPublishState(prev => ({ ...prev, open: false }))
+    const version = typeof result?.version === 'string' ? result.version : ''
+    const scope = result?.scope === 'enterprise' ? 'enterprise' : 'team'
+    const scopeLabel = tr(
+      scope === 'enterprise' ? 'publish.publishedScopeEnterprise' : 'publish.publishedScopeTeam'
+    )
+    setPublishNotice(tr('publish.published', { version, scope: scopeLabel }))
+    try {
+      if (store && typeof store.refreshCatalog === 'function') await store.refreshCatalog({ force: true })
+    } catch {
+      // Catalog refresh is best-effort; the publication already succeeded.
+    }
+  }, [tr, store])
+
   const noop = React.useCallback(() => undefined, [])
+  const shellNotice = [publishNotice, createNotice]
+    .filter(text => typeof text === 'string' && text.trim() !== '')
+    .join(' ')
   return (
     <React.Fragment>
       <BotHomePage
@@ -1184,10 +1226,10 @@ export function BotsShell(props = {}) {
         locale={locale}
         t={t}
         now={now}
-        notice={createNotice}
+        notice={shellNotice}
         onOpenCreate={openCreate}
         onOpenSettings={typeof onOpenSettings === 'function' ? onOpenSettings : noop}
-        onOpenPublish={typeof onOpenPublish === 'function' ? onOpenPublish : noop}
+        onOpenPublish={openPublishDialog}
         onOpenMarket={openMarket}
         historySlot={historySlot}
         pendingMenuAction={pendingMenuAction}
@@ -1210,6 +1252,19 @@ export function BotsShell(props = {}) {
         t={tr}
         onClose={closeCreate}
         onCreated={handleWizardCreated}
+      />
+      <BotPublishDialog
+        open={publishState.open}
+        bot={publishState.bot}
+        existing={publishState.existing}
+        bots={shellBots}
+        runtime={runtime}
+        api={api}
+        locale={locale}
+        t={tr}
+        categories={storeSnapshot?.catalog?.categories ?? null}
+        onClose={closePublishDialog}
+        onPublished={handlePublished}
       />
       {historyDialog !== null && historyDialog.kind === 'create-from-session' ? (
         <CreateBotFromSessionDialog

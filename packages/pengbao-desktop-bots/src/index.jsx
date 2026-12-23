@@ -8,6 +8,7 @@ import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
 import { BotGlyph, BotsShell } from './bot-home.jsx'
 import { BotCreateWizard } from './bot-create.jsx'
 import { BotMarketPage } from './bot-market.jsx'
+import { BotPublishDialog, BotPublishTargetPicker } from './bot-publish.jsx'
 import { openBotConversation } from './bot-model.js'
 import {
   BotWorkspacesCollection,
@@ -287,11 +288,13 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
   }, [snapshot])
   const [createState, setCreateState] = React.useState({ open: false, mode: 'blank', entry: null })
   const [notice, setNotice] = React.useState('')
-  const [pendingPublish, setPendingPublish] = React.useState(null)
+  const [publishPicker, setPublishPicker] = React.useState({ open: false, existing: null })
+  const [publishDialog, setPublishDialog] = React.useState({ open: false, bot: null, existing: null })
 
   const openCreate = React.useCallback((mode, entry) => {
     const nextMode = mode === 'market' ? 'market' : 'blank'
-    setPendingPublish(null)
+    setPublishPicker({ open: false, existing: null })
+    setPublishDialog(prev => ({ ...prev, open: false }))
     setNotice('')
     setCreateState({ open: true, mode: nextMode, entry: entry ?? null })
   }, [])
@@ -327,15 +330,58 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
   }, [locale, t, store, ui, sessions, layout])
 
   const handleOpenPublish = React.useCallback((bot, existing) => {
-    setPendingPublish({ bot: bot ?? null, existing: existing ?? null })
+    const candidate = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : null
+    const entry = candidate && candidate.entry && typeof candidate.entry === 'object' && !Array.isArray(candidate.entry)
+      ? candidate.entry
+      : candidate
+    setNotice('')
+    if (bot && typeof bot === 'object' && !Array.isArray(bot)) {
+      setPublishPicker({ open: false, existing: null })
+      setPublishDialog({ open: true, bot, existing: entry })
+      return
+    }
+    setPublishDialog(prev => ({ ...prev, open: false }))
+    setPublishPicker({ open: true, existing: entry })
   }, [])
 
+  const closePublishPicker = React.useCallback(() => {
+    setPublishPicker({ open: false, existing: null })
+  }, [])
+
+  const handlePublishTarget = React.useCallback(bot => {
+    const entry = publishPicker.existing
+    setPublishPicker({ open: false, existing: null })
+    setPublishDialog({ open: true, bot, existing: entry })
+  }, [publishPicker.existing])
+
+  const closePublishDialog = React.useCallback(() => {
+    setPublishDialog(prev => ({ ...prev, open: false }))
+  }, [])
+
+  const handlePublished = React.useCallback(async result => {
+    setPublishDialog(prev => ({ ...prev, open: false }))
+    const version = typeof result?.version === 'string' ? result.version : ''
+    const scope = result?.scope === 'enterprise' ? 'enterprise' : 'team'
+    const scopeLabel = translateFor(
+      locale,
+      t,
+      scope === 'enterprise' ? 'publish.publishedScopeEnterprise' : 'publish.publishedScopeTeam'
+    )
+    setNotice(translateFor(locale, t, 'publish.published', { version, scope: scopeLabel }))
+    try {
+      if (store && typeof store.refreshCatalog === 'function') await store.refreshCatalog({ force: true })
+    } catch {
+      // Catalog refresh is best-effort; the publication already succeeded.
+    }
+  }, [locale, t, store])
+
   const handleTabChange = React.useCallback(() => {
-    setPendingPublish(null)
+    setNotice('')
+    setPublishPicker({ open: false, existing: null })
+    setPublishDialog(prev => ({ ...prev, open: false }))
   }, [])
 
   const handleDismissNotice = React.useCallback(() => {
-    setPendingPublish(null)
     setNotice('')
   }, [])
 
@@ -347,9 +393,7 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
     }
   }, [layout])
 
-  const activeNotice = pendingPublish !== null
-    ? translateFor(locale, t, 'home.comingSoon')
-    : notice
+  const activeNotice = notice
 
   return (
     <React.Fragment>
@@ -381,6 +425,28 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
         t={t}
         onClose={closeCreate}
         onCreated={handleWizardCreated}
+      />
+      <BotPublishTargetPicker
+        open={publishPicker.open}
+        bots={bots}
+        existing={publishPicker.existing}
+        locale={locale}
+        t={t}
+        onClose={closePublishPicker}
+        onSelect={handlePublishTarget}
+      />
+      <BotPublishDialog
+        open={publishDialog.open}
+        bot={publishDialog.bot}
+        existing={publishDialog.existing}
+        bots={bots}
+        runtime={runtime}
+        api={api}
+        locale={locale}
+        t={t}
+        categories={snapshot?.catalog?.categories ?? null}
+        onClose={closePublishDialog}
+        onPublished={handlePublished}
       />
     </React.Fragment>
   )
