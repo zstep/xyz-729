@@ -9,6 +9,7 @@ import {
   resolvePluginInstallTarget
 } from './market-install.mjs'
 import { packInstalledPlugin, resolveInstalledPluginPackage } from './pack.mjs'
+import { applyPluginShareDataToProfile, collectPluginShareData, normalizePluginShareData } from './plugin-share-data.mjs'
 
 export const name = 'pengbao-desktop-team-plugins'
 export const inject = ['connection']
@@ -232,8 +233,12 @@ export function createTeamPluginMarket(config, deps = {}) {
         if (!descriptionZh || descriptionZh.length > 2000) throw new MarketInstallError('插件简介需为 1-2000 个字符。', 400)
         if (text(payload.descriptionEn).length > 2000) throw new MarketInstallError('插件简介过长。', 400)
         const packed = await packInstalledPlugin(pluginName, home)
+        let shareData
+        try { shareData = await collectPluginShareData(pluginName, home) }
+        catch (error) { throw new MarketInstallError(error instanceof Error ? error.message : '插件共享数据无效。', 400) }
         const body = {
           package: packed.bytes.toString('base64'),
+          pluginData: shareData ?? {},
           title,
           descriptionZh,
           descriptionEn: text(payload.descriptionEn).trim() || descriptionZh,
@@ -301,6 +306,12 @@ export function createTeamPluginMarket(config, deps = {}) {
             fingerprint: await fingerprintInstalledPlugin(target.expectedPluginName, home)
           }
           await installs.record(id, install)
+        }
+        if (install && entry.pluginData !== undefined) {
+          try {
+            const shared = normalizePluginShareData(entry.pluginData, target.expectedPluginName)
+            if (shared !== undefined) await applyPluginShareDataToProfile(shared, home)
+          } catch (error) { deps.onWarning?.(error) }
         }
         return await lifecycleResponse(result, install ? { install } : {})
       } catch (error) { return failure(error, 'Could not install the team plugin.') }
