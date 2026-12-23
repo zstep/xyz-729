@@ -2,10 +2,13 @@ import React from 'react'
 import { createBotFeed } from './bot-feed.js'
 import { createDesktopBotsApi } from './bot-desktop-api.js'
 import { createBotRuntime } from './bot-runtime.js'
-import { dictionaries, LOCALE_NS } from './locales.js'
+import { dictionaries, LOCALE_NS, resolveMessage } from './locales.js'
 import { createBotsStore } from './store.js'
 import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
 import { BotGlyph, BotsShell } from './bot-home.jsx'
+import { BotCreateWizard } from './bot-create.jsx'
+import { BotMarketPage } from './bot-market.jsx'
+import { openBotConversation } from './bot-model.js'
 import {
   BotWorkspacesCollection,
   createBotMenuActionStore,
@@ -125,8 +128,8 @@ export function apply(ctx) {
       name: 'main',
       key: 'bot-market',
       locale: LOCALE_NS,
-      inject: () => ({ t })
-    }, BotMarketPlaceholder)
+      inject: () => ({ store, api, runtime, sessions: sessionsService, ui: workspaceUi, t, locale: ctx.locale })
+    }, BotMarketPanel)
     mainReady = true
     selectHomePanel()
     return () => {
@@ -183,6 +186,203 @@ export function BotHomePanel(ownerProps) {
 
 export function BotMarketGlyph(ownerProps) {
   return <BotGlyph {...ownerProps} variant="market" />
+}
+
+function localeTagOf(locale) {
+  if (typeof locale === 'string' && locale.trim() !== '') return locale.trim()
+  if (locale && typeof locale === 'object') {
+    try {
+      if (typeof locale.getSnapshot === 'function') {
+        const snapshot = locale.getSnapshot()
+        if (typeof snapshot === 'string' && snapshot.trim() !== '') return snapshot.trim()
+        if (snapshot && typeof snapshot === 'object' && typeof snapshot.active === 'string' && snapshot.active.trim() !== '') {
+          return snapshot.active.trim()
+        }
+      }
+    } catch {
+      // Fall through to the other locale shapes.
+    }
+    if (typeof locale.active === 'string' && locale.active.trim() !== '') return locale.active.trim()
+  }
+  return ''
+}
+
+function translateFor(locale, t, key, params) {
+  if (typeof t === 'function') {
+    try {
+      const value = t(key, params)
+      if (typeof value === 'string' && value !== '' && value !== key) return value
+    } catch {
+      // Fall through to the bundled dictionaries.
+    }
+  }
+  return resolveMessage(localeTagOf(locale) || 'en', key, params)
+}
+
+function sessionIdForBot(store, bot) {
+  let sessionId = typeof bot?.sessionId === 'string' && bot.sessionId.trim() !== '' ? bot.sessionId.trim() : ''
+  const id = typeof bot?.id === 'string' ? bot.id.trim() : ''
+  if (id === '') return sessionId
+  try {
+    const snapshot = store && typeof store.getSnapshot === 'function' ? store.getSnapshot() : null
+    const list = snapshot?.bots?.value?.bots
+    const match = Array.isArray(list) ? list.find(candidate => candidate && candidate.id === id) : null
+    if (match && typeof match.sessionId === 'string' && match.sessionId.trim() !== '') {
+      sessionId = match.sessionId.trim()
+    }
+  } catch {
+    // Fall through to the session map lookup.
+  }
+  if (sessionId !== '') return sessionId
+  try {
+    const mapResult = store && typeof store.botSessionMap === 'function' ? store.botSessionMap() : null
+    const entries = mapResult instanceof Map
+      ? mapResult
+      : mapResult && mapResult.map instanceof Map
+        ? mapResult.map
+        : null
+    if (entries) {
+      for (const [candidateSessionId, candidateBotId] of entries.entries()) {
+        if (candidateBotId === id && typeof candidateSessionId === 'string' && candidateSessionId.trim() !== '') {
+          return candidateSessionId.trim()
+        }
+      }
+    }
+  } catch {
+    // Leave the session unresolved; the caller shows a visible notice.
+  }
+  return ''
+}
+
+/**
+ * Market panel shell: renders the market page and hosts the shared create
+ * wizard so creating from the market uses the same flow as the home panel.
+ * Task 15 plugs the publish dialog into `handleOpenPublish`.
+ */
+function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, layout }) {
+  const subscribeStore = React.useCallback(listener => {
+    if (store && typeof store.subscribe === 'function') {
+      const unsubscribe = store.subscribe(listener)
+      return typeof unsubscribe === 'function' ? unsubscribe : () => {}
+    }
+    return () => {}
+  }, [store])
+  const getStoreSnapshot = React.useCallback(() => {
+    if (store && typeof store.getSnapshot === 'function') {
+      try {
+        const snapshot = store.getSnapshot()
+        return snapshot && typeof snapshot === 'object' ? snapshot : null
+      } catch {
+        return null
+      }
+    }
+    return null
+  }, [store])
+  const snapshot = React.useSyncExternalStore(subscribeStore, getStoreSnapshot, getStoreSnapshot)
+  const bots = React.useMemo(() => {
+    const state = snapshot?.bots?.value ?? null
+    return Array.isArray(state?.bots)
+      ? state.bots.filter(bot => bot && typeof bot === 'object' && typeof bot.id === 'string' && bot.id !== '')
+      : []
+  }, [snapshot])
+  const [createState, setCreateState] = React.useState({ open: false, mode: 'blank', entry: null })
+  const [notice, setNotice] = React.useState('')
+  const [pendingPublish, setPendingPublish] = React.useState(null)
+
+  const openCreate = React.useCallback((mode, entry) => {
+    const nextMode = mode === 'market' ? 'market' : 'blank'
+    setPendingPublish(null)
+    setNotice('')
+    setCreateState({ open: true, mode: nextMode, entry: entry ?? null })
+  }, [])
+
+  const closeCreate = React.useCallback(() => {
+    setCreateState(prev => ({ ...prev, open: false }))
+  }, [])
+
+  const handleWizardCreated = React.useCallback(async (bot, options) => {
+    setCreateState(prev => ({ ...prev, open: false }))
+    if (options && options.credentialsHint === true) {
+      setNotice(translateFor(locale, t, 'create.credentialsHint'))
+    }
+    const sessionId = sessionIdForBot(store, bot)
+    if (sessionId !== '') {
+      try {
+        await openBotConversation({
+          bot: { ...(bot && typeof bot === 'object' ? bot : {}), sessionId },
+          ui,
+          sessions
+        })
+        return
+      } catch {
+        // Fall through to the visible notice.
+      }
+    }
+    setNotice(translateFor(locale, t, 'create.botNotFound'))
+    try {
+      layout?.selectPanel?.('bots')
+    } catch {
+      // The home panel is already available in the panel list.
+    }
+  }, [locale, t, store, ui, sessions, layout])
+
+  const handleOpenPublish = React.useCallback((bot, existing) => {
+    setPendingPublish({ bot: bot ?? null, existing: existing ?? null })
+  }, [])
+
+  const handleBackHome = React.useCallback(() => {
+    try {
+      layout?.selectPanel?.('bots')
+    } catch {
+      // The home panel is not selectable in this host.
+    }
+  }, [layout])
+
+  const activeNotice = pendingPublish !== null
+    ? translateFor(locale, t, 'home.comingSoon')
+    : notice
+
+  return (
+    <React.Fragment>
+      <BotMarketPage
+        store={store}
+        api={api}
+        sessions={sessions}
+        ui={ui}
+        locale={locale}
+        t={t}
+        notice={activeNotice}
+        onOpenCreate={openCreate}
+        onOpenPublish={handleOpenPublish}
+        onBackHome={handleBackHome}
+      />
+      <BotCreateWizard
+        open={createState.open}
+        mode={createState.mode}
+        entry={createState.entry}
+        bots={bots}
+        catalog={snapshot?.catalog ?? null}
+        store={store}
+        runtime={runtime}
+        api={api}
+        ui={ui}
+        locale={locale}
+        t={t}
+        onClose={closeCreate}
+        onCreated={handleWizardCreated}
+      />
+    </React.Fragment>
+  )
+}
+
+export function BotMarketPanel(ownerProps) {
+  return (
+    <BotMarketShell
+      {...ownerProps}
+      locale={currentHostLocale()}
+      layout={currentLayout()}
+    />
+  )
 }
 
 export function BotMarketPlaceholder({ t }) {
