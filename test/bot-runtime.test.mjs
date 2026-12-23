@@ -139,6 +139,58 @@ describe('createBotRuntime', () => {
     ])
   })
 
+  it('sends the exact connector and secret endpoint payloads', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: { connectors: [] } }))
+    const runtime = createBotRuntime({ fetchImpl })
+    const addPayload = {
+      name: 'mymcp',
+      url: 'https://example.com/mcp',
+      headers: { Authorization: 'Bearer abc' }
+    }
+    await runtime.connectors()
+    await runtime.connectorConnect('github')
+    await runtime.connectorConnect('amap', { key: 'sk-1' })
+    await runtime.connectorConnect('github', { token: 'ghp_1' })
+    await runtime.connectorClient('figma', { clientId: 'cid', clientSecret: 'cs-value' })
+    await runtime.connectorClient('figma', { clientId: 'cid' })
+    await runtime.connectorSignInCode('github', 'http://127.0.0.1:38517/callback?code=abc&state=xyz')
+    await runtime.connectorCancel('github')
+    await runtime.connectorDisconnect('github')
+    await runtime.connectorRetry('github')
+    await runtime.connectorSet('github', { readOnly: true })
+    await runtime.connectorSet('github', { offFor: ['b1'] })
+    await runtime.connectorAdd(addPayload)
+    await runtime.connectorRemove('mymcp')
+    await runtime.connectorRequestCancel('req-1')
+    await runtime.secretSet({ requestId: 'sr-1', value: 'v1', scope: 'all' })
+    await runtime.secretSet({ requestId: 'sr-2', value: 'v2' })
+    await runtime.secretCancel('sr-1')
+
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'connectors', payload: {} },
+      { endpoint: 'connector-connect', payload: { id: 'github' } },
+      { endpoint: 'connector-connect', payload: { id: 'amap', key: 'sk-1' } },
+      { endpoint: 'connector-connect', payload: { id: 'github', token: 'ghp_1' } },
+      { endpoint: 'connector-client', payload: { id: 'figma', clientId: 'cid', clientSecret: 'cs-value' } },
+      { endpoint: 'connector-client', payload: { id: 'figma', clientId: 'cid' } },
+      {
+        endpoint: 'connector-sign-in-code',
+        payload: { id: 'github', input: 'http://127.0.0.1:38517/callback?code=abc&state=xyz' }
+      },
+      { endpoint: 'connector-cancel', payload: { id: 'github' } },
+      { endpoint: 'connector-disconnect', payload: { id: 'github' } },
+      { endpoint: 'connector-retry', payload: { id: 'github' } },
+      { endpoint: 'connector-set', payload: { id: 'github', readOnly: true } },
+      { endpoint: 'connector-set', payload: { id: 'github', offFor: ['b1'] } },
+      { endpoint: 'connector-add', payload: addPayload },
+      { endpoint: 'connector-remove', payload: { id: 'mymcp' } },
+      { endpoint: 'connector-request-cancel', payload: { requestId: 'req-1' } },
+      { endpoint: 'secret-set', payload: { requestId: 'sr-1', value: 'v1', scope: 'all' } },
+      { endpoint: 'secret-set', payload: { requestId: 'sr-2', value: 'v2' } },
+      { endpoint: 'secret-cancel', payload: { requestId: 'sr-1' } }
+    ])
+  })
+
   it('sends the remaining runtime endpoint payloads', async () => {
     const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: null }))
     const runtime = createBotRuntime({ fetchImpl })

@@ -410,6 +410,13 @@ describe('client source static audit', () => {
       }
     }
   })
+
+  it('includes bot-connectors.jsx in the static audit and keeps secrets out of renderer storage and logging', () => {
+    const entry = sources.find(item => item.name === 'bot-connectors.jsx')
+    expect(entry).toBeTruthy()
+    expect(entry.source).not.toMatch(/localStorage|sessionStorage/u)
+    expect(entry.source).not.toMatch(/\bconsole\s*\./u)
+  })
 })
 
 describe('built client plugin', () => {

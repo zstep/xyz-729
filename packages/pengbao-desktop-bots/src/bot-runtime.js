@@ -126,6 +126,74 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
         botId,
         ...(cursor === undefined ? {} : { cursor })
       })
+    },
+    async connectors() {
+      try {
+        return await call('connectors', {})
+      } catch (failure) {
+        // Older hosts embed the same connector view in `state`; fall back to it
+        // when the dedicated endpoint is not registered.
+        if (failure instanceof BotRpcError && failure.code === 'bot/not-found') {
+          const state = await call('state', { avatars: 'ref' })
+          const connectors = state !== null && typeof state === 'object' ? state.connectors : undefined
+          if (connectors !== null && typeof connectors === 'object') {
+            return {
+              connectors: Array.isArray(connectors.connectors) ? connectors.connectors : [],
+              mail: connectors.mail ?? { accounts: [] }
+            }
+          }
+          return { connectors: [], mail: { accounts: [] } }
+        }
+        throw failure
+      }
+    },
+    connectorConnect(id, input = {}) {
+      const options = input !== null && typeof input === 'object' ? input : {}
+      return call('connector-connect', { ...options, id })
+    },
+    connectorClient(id, input = {}) {
+      const options = input !== null && typeof input === 'object' ? input : {}
+      return call('connector-client', {
+        id,
+        clientId: options.clientId,
+        ...(options.clientSecret === undefined ? {} : { clientSecret: options.clientSecret })
+      })
+    },
+    connectorSignInCode(id, input) {
+      return call('connector-sign-in-code', { id, input })
+    },
+    connectorCancel(id) {
+      return call('connector-cancel', { id })
+    },
+    connectorDisconnect(id) {
+      return call('connector-disconnect', { id })
+    },
+    connectorRetry(id) {
+      return call('connector-retry', { id })
+    },
+    connectorSet(id, patch) {
+      const options = patch !== null && typeof patch === 'object' ? patch : {}
+      return call('connector-set', { ...options, id })
+    },
+    connectorAdd(payload) {
+      return call('connector-add', payload ?? {})
+    },
+    connectorRemove(id) {
+      return call('connector-remove', { id })
+    },
+    connectorRequestCancel(requestId) {
+      return call('connector-request-cancel', { requestId })
+    },
+    secretSet(input = {}) {
+      const options = input !== null && typeof input === 'object' ? input : {}
+      return call('secret-set', {
+        requestId: options.requestId,
+        value: options.value,
+        ...(options.scope === undefined ? {} : { scope: options.scope })
+      })
+    },
+    secretCancel(requestId) {
+      return call('secret-cancel', { requestId })
     }
   }
 }

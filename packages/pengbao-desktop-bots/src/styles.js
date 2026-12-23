@@ -723,6 +723,114 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   flex-direction: column;
   gap: 16px;
 }
+.dshBotsConnectorSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dshBotsConnectorRow {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dshBotsConnectorHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsConnectorName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsConnectorPending,
+.dshBotsConnectorRequest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.dshBotsConnectorInline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsConnectorActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsConnectorForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.dshBotsConnectorField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsConnectorCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.dshBotsConnectorInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dshBotsConnectorInline .dshBotsConnectorInput {
+  flex: 1;
+  width: auto;
+  min-width: 160px;
+}
+.dshBotsConnectorInput::placeholder {
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
+}
+.dshBotsConnectorPairs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dshBotsConnectorPair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsConnectorPair .dshBotsConnectorInput {
+  flex: 1;
+  width: auto;
+  min-width: 120px;
+}
 .dshBotsHistoryRadio {
   cursor: pointer;
 }

@@ -214,6 +214,7 @@ function runtimeFixture(overrides = {}) {
       : { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'low' })),
     importTemplate: vi.fn(async () => ({ botId: 'b1', created: false, updated: true })),
     avatar: vi.fn(async () => ({ image: null, ref: null })),
+    connectors: vi.fn(async () => ({ connectors: [], mail: { accounts: [] } })),
     ...overrides
   }
 }
@@ -422,8 +423,9 @@ describe('bot settings dialog', () => {
     expect(connectors.textContent).toContain('API 密钥')
     expect(connectors.textContent).toContain('访问令牌')
     expect(connectors.textContent).toContain('https://docs.example.com/crm')
-    expect(connectors.textContent).toContain(resolveMessage('zh', 'settings.connectorsPhase2'))
-    expect(connectors.querySelectorAll('input, textarea')).toHaveLength(0)
+    expect(connectors.textContent).toContain(resolveMessage('zh', 'settings.connectorNotInCatalog'))
+    expect(connectors.textContent).not.toContain(resolveMessage('zh', 'settings.connectorsPhase2'))
+    expect(connectors.querySelector('[data-manifest-connector="crm"]').querySelectorAll('input, textarea')).toHaveLength(0)
 
     const tasks = container.querySelector('[data-settings-section="tasks"]')
     expect(tasks.textContent).toContain('每日跟进')
@@ -464,7 +466,7 @@ describe('bot settings dialog', () => {
     expect(container.querySelector('[data-settings-section="skills"]').textContent)
       .toContain(resolveMessage('zh', 'settings.noInlineSkills'))
     expect(container.querySelector('[data-settings-section="connectors"]').textContent)
-      .toContain(resolveMessage('zh', 'settings.connectorsPhase2'))
+      .toContain(resolveMessage('zh', 'settings.connectorsEmpty'))
     expect(container.querySelector('[data-settings-section="tasks"]').textContent)
       .toContain(resolveMessage('zh', 'settings.tasksEmpty'))
   })

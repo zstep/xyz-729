@@ -2,6 +2,7 @@ import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
 import { MAX_AVATAR_BYTES, MAX_AVATAR_IMAGE, semverLt } from './bot-create.jsx'
 import { BotSkillsSection } from './bot-skills.jsx'
+import { BotConnectorsSection } from './bot-connectors.jsx'
 
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
@@ -732,7 +733,9 @@ export function BotSettingsDialog({
 
   const activeManifest = binding === null ? null : manifestOfTemplate(templateState.entry)
   const skills = Array.isArray(activeManifest?.skills) ? activeManifest.skills.filter(isObject) : []
-  const connectors = Array.isArray(activeManifest?.connectors) ? activeManifest.connectors.filter(isObject) : []
+  const manifestConnectors = Array.isArray(activeManifest?.connectors) ? activeManifest.connectors.filter(isObject) : []
+  const connectorRequests = isObject(snapshot?.bots?.value?.connectorRequests) ? snapshot.bots.value.connectorRequests : {}
+  const secretRequests = isObject(snapshot?.bots?.value?.secretRequests) ? snapshot.bots.value.secretRequests : {}
   const tasks = Array.isArray(activeManifest?.tasks) ? activeManifest.tasks.filter(isObject) : []
 
   const packageId = binding === null ? '' : firstString(binding.packageId, activeManifest?.id)
@@ -1380,60 +1383,18 @@ export function BotSettingsDialog({
               <p className="dshBotsError" role="alert">{errorMessage(tr, templateState.error)}</p>
             ) : templateUnavailable ? (
               <p className="dshBotsHint" data-settings-template-unavailable>{tr('settings.templateUnavailable')}</p>
-            ) : connectors.length > 0 ? (
-              <ul className="dshBotsList">
-                {connectors.map((connector, index) => {
-                  const name = firstString(connector.name, connector.id) || `#${index + 1}`
-                  const kind = firstString(connector.kind)
-                  const authKind = firstString(connector.authKind)
-                  const secrets = Array.isArray(connector.requiredSecrets)
-                    ? connector.requiredSecrets.filter(isObject)
-                    : []
-                  const labels = secrets.map(secret => firstString(secret.label, secret.name)).filter(label => label !== '')
-                  const docsUrl = firstString(connector.docsUrl)
-                  return (
-                    <li
-                      key={`${firstString(connector.id, name)}-${index}`}
-                      className="dshBotsListItem"
-                      data-settings-connector={firstString(connector.id, name)}
-                    >
-                      <div className="dshBotsGroup">
-                        <div className="dshBotsRow">
-                          <span>{name}</span>
-                          {kind !== '' ? <span className="dshBotsBadge">{kind}</span> : null}
-                          {authKind !== '' ? <span className="dshBotsBadge">{authKind}</span> : null}
-                        </div>
-                        {labels.length > 0 ? (
-                          <span className="dshBotsCardMeta" data-settings-connector-secrets>
-                            {tr('settings.secretsLabel', { labels: labels.join(', ') })}
-                          </span>
-                        ) : null}
-                        {docsUrl !== '' ? (
-                          /^https?:\/\//iu.test(docsUrl) ? (
-                            <a
-                              className="dshBotsCardMeta"
-                              data-settings-connector-docs
-                              href={docsUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {`${tr('settings.docsLink')}: ${docsUrl}`}
-                            </a>
-                          ) : (
-                            <span className="dshBotsCardMeta" data-settings-connector-docs>
-                              {`${tr('settings.docsLink')}: ${docsUrl}`}
-                            </span>
-                          )
-                        ) : null}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
             ) : (
-              <p className="dshBotsHint">{tr('settings.connectorsEmpty')}</p>
+              <BotConnectorsSection
+                bot={bot}
+                runtime={runtime}
+                manifestConnectors={manifestConnectors}
+                connectorRequests={connectorRequests}
+                secretRequests={secretRequests}
+                t={tr}
+                locale={locale}
+                onChanged={refreshAfterChange}
+              />
             )}
-            <p className="dshBotsHint" data-settings-connectors-note>{tr('settings.connectorsPhase2')}</p>
           </section>
 
           <section className="dshBotsSection" data-settings-section="tasks">
