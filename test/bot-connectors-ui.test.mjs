@@ -11,6 +11,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createRoot } = await import('react-dom/client')
 
 import { BotConnectorsSection, connectorRowOf, connectorStatusLabel } from '../packages/pengbao-desktop-bots/src/bot-connectors.jsx'
+import { BotRpcError } from '../packages/pengbao-desktop-bots/src/bot-runtime.js'
 import { resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 
 function zhT(key, params) {
@@ -202,6 +203,16 @@ async function toggleCheckbox(element) {
 
 function findButton(scope, text) {
   return [...scope.querySelectorAll('button')].find(button => (button.textContent || '').trim().includes(text))
+}
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
 function attributeValuesContain(element, secret) {
@@ -510,6 +521,182 @@ describe('bot connectors section', () => {
     await click(container.querySelector('[data-connector-remove-confirm="localmock"]'))
     await flush()
     expect(runtime.connectorRemove).toHaveBeenCalledWith('localmock')
+  })
+
+  it('shows device flow user code with a safe verification link and no code-paste form', async () => {
+    const { runtime, state } = runtimeFixture()
+    const verificationUri = 'https://github.com/login/device'
+    state.rows = [{
+      ...githubRow,
+      id: 'github-device',
+      name: 'GitHub Device',
+      state: 'connecting',
+      pending: { kind: 'device', userCode: 'ABCD-1234', verificationUri }
+    }]
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-connector="github-device"]'))
+
+    const row = container.querySelector('[data-connector="github-device"]')
+    expect(row.querySelector('[data-connector-code-input]')).toBeNull()
+    expect(row.querySelector('[data-connector-code-submit]')).toBeNull()
+    expect(row.querySelector('[data-connector-user-code]').textContent).toContain('ABCD-1234')
+    expect(row.querySelector('[data-connector-verification-uri]').textContent).toContain(verificationUri)
+    expect(row.textContent).toContain(resolveMessage('zh', 'settings.deviceWaiting'))
+    const open = row.querySelector('[data-connector-open-verification]')
+    expect(open).toBeTruthy()
+    expect(open.textContent).toContain(resolveMessage('zh', 'settings.openVerification'))
+    await click(open)
+    expect(dom.window.open).toHaveBeenCalledWith(verificationUri, '_blank', 'noopener')
+    expect(runtime.connectorSignInCode).not.toHaveBeenCalled()
+    await waitFor(() => container.textContent.includes(resolveMessage('zh', 'settings.loginOpened')))
+    expect(findButton(container.querySelector('[data-connector="github-device"]'), resolveMessage('zh', 'settings.reopenLogin'))).toBeTruthy()
+
+    // Without a verification address the row only explains that it is waiting.
+    await act(async () => {
+      root.render(null)
+    })
+    dom.window.open.mockClear()
+    state.rows = [{
+      ...githubRow,
+      id: 'github-device',
+      name: 'GitHub Device',
+      state: 'connecting',
+      pending: { kind: 'device', userCode: 'WXYZ-9876' }
+    }]
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-connector="github-device"]'))
+    const minimal = container.querySelector('[data-connector="github-device"]')
+    expect(minimal.querySelector('[data-connector-code-input]')).toBeNull()
+    expect(minimal.querySelector('[data-connector-open-verification]')).toBeNull()
+    expect(minimal.textContent).toContain('WXYZ-9876')
+    expect(minimal.textContent).toContain(resolveMessage('zh', 'settings.deviceWaiting'))
+
+    // A non-http verification address is never opened.
+    await act(async () => {
+      root.render(null)
+    })
+    state.rows = [{
+      ...githubRow,
+      id: 'github-device',
+      name: 'GitHub Device',
+      state: 'connecting',
+      pending: { kind: 'device', userCode: 'BAD-0000', verificationUri: 'javascript:alert(1)' }
+    }]
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-connector="github-device"]'))
+    await click(container.querySelector('[data-connector="github-device"] [data-connector-open-verification]'))
+    expect(dom.window.open).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-connector-section-error]').textContent)
+      .toContain(resolveMessage('zh', 'settings.invalidUrl'))
+  })
+
+  it('shows host validation messages, ignores re-entrant clicks and releases busy after failures', async () => {
+    const { runtime, state } = runtimeFixture()
+    state.rows = [githubRow]
+    const gate = deferred()
+    runtime.connectorConnect = vi.fn(() => gate.promise)
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-connector="github"]'))
+
+    const connect = container.querySelector('[data-connector="github"] [data-connector-action="connect"]')
+    await act(async () => {
+      connect.click()
+      connect.click()
+      await Promise.resolve()
+    })
+    expect(runtime.connectorConnect).toHaveBeenCalledTimes(1)
+    expect(runtime.connectorConnect).toHaveBeenCalledWith('github', {})
+    expect(container.querySelector('[data-connector="github"] [data-connector-action="connect"]').disabled).toBe(true)
+
+    const serverMessage = 'Connectors are not connected in PengBao Bot yet'
+    await act(async () => {
+      gate.reject(new BotRpcError('bot/refused', serverMessage, 403))
+      await Promise.resolve()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await waitFor(() => container.querySelector('[data-connector-section-error]'))
+    expect(container.querySelector('[data-connector-section-error]').textContent).toContain(serverMessage)
+    const recovered = container.querySelector('[data-connector="github"] [data-connector-action="connect"]')
+    expect(recovered.disabled).toBe(false)
+
+    state.rows = [{ ...githubRow, state: 'ready', tools: 1 }]
+    runtime.connectorConnect = vi.fn(async () => viewOf(state.rows))
+    await click(recovered)
+    await waitFor(() => container.querySelector('[data-connector="github"]')?.getAttribute('data-connector-state') === 'ready')
+    expect(runtime.connectorConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps custom MCP busy guarded and surfaces server rejection reasons', async () => {
+    const { runtime, state } = runtimeFixture()
+    state.rows = []
+    const gate = deferred()
+    runtime.connectorAdd = vi.fn(() => gate.promise)
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-custom-mcp]'))
+
+    const form = container.querySelector('[data-custom-mcp]')
+    await changeValue(form.querySelector('[data-custom-field="name"]'), 'mymcp')
+    await changeValue(form.querySelector('[data-custom-field="url"]'), 'https://example.com/mcp')
+    const submit = form.querySelector('[data-custom-submit]')
+    await act(async () => {
+      submit.click()
+      submit.click()
+      await Promise.resolve()
+    })
+    expect(runtime.connectorAdd).toHaveBeenCalledTimes(1)
+    expect(runtime.connectorAdd).toHaveBeenCalledWith({ name: 'mymcp', url: 'https://example.com/mcp' })
+
+    const serverMessage = 'Enter an address or a command'
+    await act(async () => {
+      gate.reject(new BotRpcError('bot/invalid', serverMessage, 400))
+      await Promise.resolve()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await waitFor(() => container.querySelector('[data-connector-section-error]'))
+    expect(container.querySelector('[data-connector-section-error]').textContent).toContain(serverMessage)
+    expect(container.querySelector('[data-custom-submit]').disabled).toBe(false)
+  })
+
+  it('blocks the reserved pengbao_data connector name in custom forms and reserved rows', async () => {
+    const { runtime, state } = runtimeFixture()
+    state.rows = []
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-custom-mcp]'))
+
+    const form = container.querySelector('[data-custom-mcp]')
+    await changeValue(form.querySelector('[data-custom-field="name"]'), 'pengbao_data')
+    await changeValue(form.querySelector('[data-custom-field="url"]'), 'https://example.com/mcp')
+    await click(form.querySelector('[data-custom-submit]'))
+    expect(runtime.connectorAdd).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-connector-section-error]').textContent)
+      .toContain(resolveMessage('zh', 'settings.reservedName'))
+
+    await changeValue(form.querySelector('[data-custom-field="name"]'), 'pengbao-data')
+    await click(form.querySelector('[data-custom-submit]'))
+    expect(runtime.connectorAdd).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-connector-section-error]').textContent)
+      .toContain(resolveMessage('zh', 'settings.reservedName'))
+
+    await act(async () => {
+      root.render(null)
+    })
+    state.rows = [{
+      id: 'pengbao_data',
+      name: 'PENGBao Data',
+      auth: { kind: 'custom' },
+      state: 'off',
+      tools: 0,
+      offFor: [],
+      custom: true
+    }]
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-connector="pengbao_data"]'))
+    const row = container.querySelector('[data-connector="pengbao_data"]')
+    expect(row.querySelector('[data-connector-reserved]').textContent)
+      .toContain(resolveMessage('zh', 'settings.reservedName'))
+    expect(row.querySelector('[data-connector-action="connect"]')).toBeNull()
+    expect(row.querySelector('[data-connector-action="disconnect"]')).toBeTruthy()
+    expect(row.querySelector('[data-connector-action="remove"]')).toBeTruthy()
   })
 
   it('handles code sign-in and local command custom MCP submission', async () => {

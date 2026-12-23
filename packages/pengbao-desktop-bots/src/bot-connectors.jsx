@@ -142,15 +142,34 @@ function createEmptyCustom() {
 }
 
 function pairsToObject(pairs) {
-  const result = {}
-  if (!Array.isArray(pairs)) return result
+  if (!Array.isArray(pairs)) return {}
+  const entries = []
   for (const pair of pairs) {
     if (!isObject(pair)) continue
     const key = textOf(pair.key).trim()
     if (key === '') continue
-    result[key] = textOf(pair.value)
+    entries.push([key, textOf(pair.value)])
   }
-  return result
+  return Object.fromEntries(entries)
+}
+
+const RESERVED_CONNECTOR_NAMES = Object.freeze(new Set(['pengbao_data']))
+
+function canonicalConnectorName(value) {
+  return String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+}
+
+function isReservedConnectorName(value) {
+  return RESERVED_CONNECTOR_NAMES.has(canonicalConnectorName(value))
+}
+
+function connectorErrorText(tr, failure) {
+  if (failure !== null && typeof failure === 'object') {
+    const message = typeof failure.message === 'string' ? failure.message.trim() : ''
+    const code = typeof failure.code === 'string' ? failure.code : ''
+    if (message !== '' && (failure.name === 'BotRpcError' || code.startsWith('bot/'))) return message
+  }
+  return errorMessage(tr, failure)
 }
 
 function requestsForBot(source, botId) {
@@ -208,7 +227,6 @@ export function BotConnectorsSection({
   const [view, setView] = React.useState({ status: 'loading', value: EMPTY_VIEW, error: null })
   const [busy, setBusy] = React.useState('')
   const [error, setError] = React.useState('')
-  const [notice, setNotice] = React.useState('')
   const [keyOpen, setKeyOpen] = React.useState({})
   const [keyValues, setKeyValues] = React.useState({})
   const [clientForms, setClientForms] = React.useState({})
@@ -247,7 +265,6 @@ export function BotConnectorsSection({
     busyRef.current = ''
     setBusy('')
     setError('')
-    setNotice('')
     setKeyOpen({})
     setKeyValues({})
     setClientForms({})
@@ -296,18 +313,23 @@ export function BotConnectorsSection({
     return null
   }
 
+  function isReservedRow(id) {
+    if (isReservedConnectorName(id)) return true
+    const row = connectorRowOf(view.value, id)
+    return row !== null && isReservedConnectorName(row.name)
+  }
+
   async function runAction(token, operation) {
     if (busyRef.current !== '') return
     startBusy(token)
     setError('')
-    setNotice('')
     setConfirmRemove('')
     try {
       const result = await operation()
       await refreshView(result)
       await safeOnChanged()
     } catch (failure) {
-      setError(errorMessage(tr, failure))
+      setError(connectorErrorText(tr, failure))
     } finally {
       finishBusy()
     }
@@ -315,9 +337,12 @@ export function BotConnectorsSection({
 
   async function connect(id, input = {}) {
     if (busyRef.current !== '' || id === '') return
+    if (isReservedRow(id)) {
+      setError(tr('settings.reservedName'))
+      return
+    }
     startBusy(`connect:${id}`)
     setError('')
-    setNotice('')
     setConfirmRemove('')
     try {
       let result
@@ -339,13 +364,22 @@ export function BotConnectorsSection({
       }
       await safeOnChanged()
     } catch (failure) {
-      setError(errorMessage(tr, failure))
+      setError(connectorErrorText(tr, failure))
     } finally {
       finishBusy()
     }
   }
 
   function reopenLogin(id, url) {
+    if (openExternalUrl(url)) {
+      setLoginOpened(previous => ({ ...previous, [id]: url }))
+      setError('')
+    } else {
+      setError(tr('settings.invalidUrl'))
+    }
+  }
+
+  function reopenVerification(id, url) {
     if (openExternalUrl(url)) {
       setLoginOpened(previous => ({ ...previous, [id]: url }))
       setError('')
@@ -367,6 +401,10 @@ export function BotConnectorsSection({
 
   async function submitClient(id) {
     if (busyRef.current !== '' || id === '') return
+    if (isReservedRow(id)) {
+      setError(tr('settings.reservedName'))
+      return
+    }
     const form = isObject(clientForms[id]) ? clientForms[id] : { clientId: '', clientSecret: '' }
     const clientId = textOf(form.clientId).trim()
     const clientSecret = textOf(form.clientSecret)
@@ -380,6 +418,10 @@ export function BotConnectorsSection({
 
   async function submitCode(id) {
     if (busyRef.current !== '' || id === '') return
+    if (isReservedRow(id)) {
+      setError(tr('settings.reservedName'))
+      return
+    }
     const input = textOf(codeValues[id])
     setCodeValues(previous => clearSecretValue(previous, id))
     if (input.trim() === '') {
@@ -405,13 +447,12 @@ export function BotConnectorsSection({
     startBusy(`dismiss:${requestId}`)
     setDismissedRequests(previous => ({ ...previous, [requestId]: true }))
     setError('')
-    setNotice('')
     try {
       await runtime.connectorRequestCancel(requestId)
       await safeOnChanged()
     } catch (failure) {
       setDismissedRequests(previous => clearSecretValue(previous, requestId))
-      setError(errorMessage(tr, failure))
+      setError(connectorErrorText(tr, failure))
     } finally {
       finishBusy()
     }
@@ -423,13 +464,12 @@ export function BotConnectorsSection({
     setSecretValues(previous => clearSecretValue(previous, requestId))
     setDismissedRequests(previous => ({ ...previous, [requestId]: true }))
     setError('')
-    setNotice('')
     try {
       await runtime.secretCancel(requestId)
       await safeOnChanged()
     } catch (failure) {
       setDismissedRequests(previous => clearSecretValue(previous, requestId))
-      setError(errorMessage(tr, failure))
+      setError(connectorErrorText(tr, failure))
     } finally {
       finishBusy()
     }
@@ -482,6 +522,10 @@ export function BotConnectorsSection({
       setError(tr('settings.customName'))
       return
     }
+    if (isReservedConnectorName(name)) {
+      setError(tr('settings.reservedName'))
+      return
+    }
     let payload
     if (custom.mode === 'local') {
       const command = textOf(custom.command).trim()
@@ -515,7 +559,6 @@ export function BotConnectorsSection({
     setCustom(previous => ({ ...createEmptyCustom(), mode: previous.mode }))
     startBusy('custom')
     setError('')
-    setNotice('')
     setConfirmRemove('')
     try {
       if (runtime && typeof runtime.connectorAdd === 'function') {
@@ -524,7 +567,7 @@ export function BotConnectorsSection({
       }
       await safeOnChanged()
     } catch (failure) {
-      setError(errorMessage(tr, failure))
+      setError(connectorErrorText(tr, failure))
     } finally {
       finishBusy()
     }
@@ -606,6 +649,7 @@ export function BotConnectorsSection({
     const state = textOf(row.state) || 'off'
     const authKind = isObject(row.auth) ? textOf(row.auth.kind) : ''
     const isCustom = row.custom === true
+    const reserved = isReservedConnectorName(id) || isReservedConnectorName(row.name)
     const disabled = busy !== ''
     const actions = []
     if (state === 'ready' || state === 'error') {
@@ -621,18 +665,20 @@ export function BotConnectorsSection({
           {tr('settings.disconnect')}
         </button>
       )
-      actions.push(
-        <button
-          key="retry"
-          type="button"
-          className="dshBotsBtn dshBotsBtnSmall"
-          data-connector-action="retry"
-          disabled={disabled}
-          onClick={() => { void runAction(`retry:${id}`, () => runtime.connectorRetry(id)) }}
-        >
-          {tr('settings.retry')}
-        </button>
-      )
+      if (!reserved) {
+        actions.push(
+          <button
+            key="retry"
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-connector-action="retry"
+            disabled={disabled}
+            onClick={() => { void runAction(`retry:${id}`, () => runtime.connectorRetry(id)) }}
+          >
+            {tr('settings.retry')}
+          </button>
+        )
+      }
     } else if (state === 'connecting') {
       actions.push(
         <button
@@ -647,7 +693,7 @@ export function BotConnectorsSection({
         </button>
       )
     } else if (state === 'needs-sign-in') {
-      if (isCustom || authKind === 'oauth' || authKind === 'none' || authKind === 'custom') {
+      if (!reserved && (authKind === 'oauth' || authKind === 'none')) {
         actions.push(
           <button
             key="connect"
@@ -674,7 +720,7 @@ export function BotConnectorsSection({
         </button>
       )
     } else if (state === 'off' && !isCustom) {
-      if (authKind === 'oauth' || authKind === 'none') {
+      if (!reserved && (authKind === 'oauth' || authKind === 'none')) {
         actions.push(
           <button
             key="connect"
@@ -704,7 +750,7 @@ export function BotConnectorsSection({
           </button>
         )
       }
-      if (state === 'off' && (authKind === 'oauth' || authKind === 'custom')) {
+      if (!reserved && state === 'off' && authKind === 'oauth') {
         actions.push(
           <button
             key="connect"
@@ -777,6 +823,11 @@ export function BotConnectorsSection({
     const tools = Number.isFinite(row.tools) ? Math.max(0, Math.trunc(row.tools)) : null
     const readOnly = typeof row.readOnly === 'boolean' ? row.readOnly : null
     const isCustom = row.custom === true
+    const reserved = isReservedConnectorName(id) || isReservedConnectorName(row.name)
+    const verificationUri = pending && pending.kind === 'device' && typeof pending.verificationUri === 'string'
+      ? pending.verificationUri
+      : ''
+    const deviceOpened = loginOpened[id] === verificationUri && verificationUri !== ''
     const disabled = busy !== ''
     const clientForm = isObject(clientForms[id]) ? clientForms[id] : { clientId: '', clientSecret: '' }
     return (
@@ -806,7 +857,10 @@ export function BotConnectorsSection({
         {state === 'error' && rowError !== '' ? (
           <span className="dshBotsError" data-connector-error>{rowError}</span>
         ) : null}
-        {pendingUrl !== '' ? (
+        {reserved ? (
+          <span className="dshBotsError" data-connector-reserved>{tr('settings.reservedName')}</span>
+        ) : null}
+        {!reserved && pendingUrl !== '' ? (
           <div className="dshBotsConnectorPending" data-connector-login>
             {loginOpened[id] === pendingUrl ? (
               <span className="dshBotsHint" data-connector-login-opened>{tr('settings.loginOpened')}</span>
@@ -822,14 +876,33 @@ export function BotConnectorsSection({
             </button>
           </div>
         ) : null}
-        {pending && (pending.kind === 'code' || pending.kind === 'device') ? (
-          <div className="dshBotsConnectorPending" data-connector-code>
-            {pending.kind === 'device' && typeof pending.userCode === 'string' && pending.userCode !== '' ? (
+        {!reserved && pending && pending.kind === 'device' ? (
+          <div className="dshBotsConnectorPending" data-connector-device>
+            {typeof pending.userCode === 'string' && pending.userCode !== '' ? (
               <span className="dshBotsCardMeta" data-connector-user-code>{pending.userCode}</span>
             ) : null}
-            {pending.kind === 'device' && typeof pending.verificationUri === 'string' && pending.verificationUri !== '' ? (
-              <span className="dshBotsCardMeta" data-connector-verification-uri>{pending.verificationUri}</span>
+            {verificationUri !== '' ? (
+              <div className="dshBotsConnectorInline">
+                <span className="dshBotsCardMeta" data-connector-verification-uri>{verificationUri}</span>
+                <button
+                  type="button"
+                  className="dshBotsBtn dshBotsBtnSmall"
+                  data-connector-open-verification
+                  data-connector-reopen
+                  disabled={disabled}
+                  onClick={() => reopenVerification(id, verificationUri)}
+                >
+                  {deviceOpened ? tr('settings.reopenLogin') : tr('settings.openVerification')}
+                </button>
+              </div>
             ) : null}
+            <span className="dshBotsHint" data-connector-device-hint>
+              {deviceOpened ? tr('settings.loginOpened') : tr('settings.deviceWaiting')}
+            </span>
+          </div>
+        ) : null}
+        {!reserved && pending && pending.kind === 'code' ? (
+          <div className="dshBotsConnectorPending" data-connector-code>
             <div className="dshBotsConnectorInline">
               <input
                 type="text"
@@ -853,7 +926,7 @@ export function BotConnectorsSection({
             </div>
           </div>
         ) : null}
-        {state === 'needs-client' ? (
+        {!reserved && state === 'needs-client' ? (
           <div className="dshBotsConnectorForm" data-connector-client-form>
             <span className="dshBotsCardTitle">{tr('settings.needsClient')}</span>
             <span className="dshBotsHint">{tr('settings.directClient')}</span>
@@ -915,7 +988,7 @@ export function BotConnectorsSection({
             </div>
           </div>
         ) : null}
-        {state === 'off' && authKind === 'key' && !isCustom ? (
+        {!reserved && state === 'off' && authKind === 'key' && !isCustom ? (
           <div className="dshBotsConnectorForm">
             <button
               type="button"
@@ -953,7 +1026,7 @@ export function BotConnectorsSection({
             ) : null}
           </div>
         ) : null}
-        {readOnly !== null ? (
+        {!reserved && readOnly !== null ? (
           <label className="dshBotsConnectorCheck">
             <input
               type="checkbox"
@@ -977,9 +1050,6 @@ export function BotConnectorsSection({
     <div className="dshBotsConnectorSection" data-connector-section ref={rootRef}>
       {error !== '' ? (
         <p className="dshBotsError" role="alert" data-connector-section-error>{error}</p>
-      ) : null}
-      {notice !== '' ? (
-        <p className="dshBotsHint" role="status" data-connector-notice>{notice}</p>
       ) : null}
 
       <div className="dshBotsGroup" data-connectors-manifest>
@@ -1060,7 +1130,7 @@ export function BotConnectorsSection({
         <p className="dshBotsHint" data-connectors-loading>{tr('common.loading')}</p>
       ) : view.status === 'error' ? (
         <div className="dshBotsRow">
-          <p className="dshBotsError" role="alert" data-connectors-error>{errorMessage(tr, view.error)}</p>
+          <p className="dshBotsError" role="alert" data-connectors-error>{connectorErrorText(tr, view.error)}</p>
           <button type="button" className="dshBotsBtn dshBotsBtnSmall" data-connectors-retry onClick={() => { void load() }}>
             {tr('settings.retry')}
           </button>

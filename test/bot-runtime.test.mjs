@@ -191,6 +191,69 @@ describe('createBotRuntime', () => {
     ])
   })
 
+  it('falls back to state.connectors when the connectors endpoint is absent', async () => {
+    const { fetchImpl, calls } = recordingFetch((body) => {
+      if (body.endpoint === 'connectors') {
+        return fakeResponse({
+          ok: false,
+          error: { code: 'bot/not-found', message: 'Unknown endpoint connectors' }
+        }, { ok: true, status: 200 })
+      }
+      if (body.endpoint === 'state') {
+        return fakeResponse({
+          ok: true,
+          value: {
+            connectors: {
+              connectors: [{ id: 'github', name: 'GitHub', state: 'off' }],
+              mail: { accounts: [] }
+            }
+          }
+        })
+      }
+      return fakeResponse({ ok: false, error: { code: 'bot/error', message: 'unexpected' } }, { ok: false, status: 500 })
+    })
+    const runtime = createBotRuntime({ fetchImpl })
+    await expect(runtime.connectors()).resolves.toEqual({
+      connectors: [{ id: 'github', name: 'GitHub', state: 'off' }],
+      mail: { accounts: [] }
+    })
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'connectors', payload: {} },
+      { endpoint: 'state', payload: { avatars: 'ref' } }
+    ])
+
+    const emptyFetch = recordingFetch((body) => {
+      if (body.endpoint === 'connectors') {
+        return fakeResponse({ ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint connectors' } })
+      }
+      return fakeResponse({ ok: true, value: { bots: [] } })
+    })
+    const emptyRuntime = createBotRuntime({ fetchImpl: emptyFetch.fetchImpl })
+    await expect(emptyRuntime.connectors()).resolves.toEqual({ connectors: [], mail: { accounts: [] } })
+  })
+
+  it('does not fall back to state for connectors errors other than not-found', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({
+      ok: false,
+      error: { code: 'bot/refused', message: 'Connectors are not connected in PengBao Bot yet' }
+    }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await expect(runtime.connectors()).rejects.toMatchObject({
+      name: 'BotRpcError',
+      code: 'bot/refused',
+      message: 'Connectors are not connected in PengBao Bot yet'
+    })
+    expect(calls.map(call => call.body)).toEqual([{ endpoint: 'connectors', payload: {} }])
+
+    const httpFailure = recordingFetch(() => fakeResponse({
+      ok: false,
+      error: { code: 'bot/error', message: 'backend down' }
+    }, { ok: false, status: 500 }))
+    const failedRuntime = createBotRuntime({ fetchImpl: httpFailure.fetchImpl })
+    await expect(failedRuntime.connectors()).rejects.toMatchObject({ code: 'bot/error', status: 500 })
+    expect(httpFailure.calls).toHaveLength(1)
+  })
+
   it('sends the remaining runtime endpoint payloads', async () => {
     const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: null }))
     const runtime = createBotRuntime({ fetchImpl })
