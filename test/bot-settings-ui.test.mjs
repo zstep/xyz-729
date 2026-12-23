@@ -339,6 +339,19 @@ async function selectValue(element, value) {
   })
 }
 
+async function selectFile(element, file) {
+  expect(element, 'file target').toBeTruthy()
+  await act(async () => {
+    Object.defineProperty(element, 'files', {
+      value: file === null ? [] : [file],
+      configurable: true
+    })
+    element.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await Promise.resolve()
+  })
+}
+
 async function renderSettings({
   bot = botFixture(),
   store,
@@ -572,6 +585,10 @@ describe('bot settings dialog', () => {
     expect(order.indexOf('download')).toBeLessThan(order.indexOf('import'))
     expect(order.indexOf('import')).toBeLessThan(order.indexOf('bind'))
     expect(order.indexOf('bind')).toBeLessThan(order.indexOf('refresh-desktop'))
+    const bindIndex = order.indexOf('bind')
+    expect(order.slice(bindIndex + 1)).toContain('refresh-bots')
+    expect(store.refreshBots).toHaveBeenCalled()
+    expect(store.refreshDesktop).toHaveBeenCalled()
     expect(api.download).toHaveBeenCalledWith({ id: 'entry-1', version: '1.3.0' })
     expect(runtime.importTemplate).toHaveBeenCalledTimes(1)
     const payload = runtime.importTemplate.mock.calls[0][0]
@@ -617,8 +634,9 @@ describe('bot settings dialog', () => {
     const api = apiFixture({
       plugins: vi.fn(async () => ({
         plugins: [
-          { name: 'dsh-alpha', version: '1.2.3', enabled: true },
-          { name: 'dsh-beta', version: '0.4.0', enabled: false }
+          { name: 'dsh-alpha', version: '1.2.3', installed: true, enabled: true },
+          { name: 'dsh-beta', version: '0.4.0', installed: true, enabled: false },
+          { name: 'dsh-hidden', version: '0.0.1', installed: false, enabled: false }
         ]
       })),
       rollback: vi.fn(async () => {
@@ -652,14 +670,18 @@ describe('bot settings dialog', () => {
     expect(plugins.querySelectorAll('[data-settings-plugin]')).toHaveLength(2)
     expect(plugins.textContent).toContain('dsh-alpha v1.2.3')
     expect(plugins.textContent).toContain('dsh-beta v0.4.0')
-    expect(plugins.textContent).toContain(resolveMessage('zh', 'settings.pluginEnabled'))
-    expect(plugins.textContent).toContain(resolveMessage('zh', 'settings.pluginDisabled'))
+    expect(plugins.textContent).not.toContain('dsh-hidden')
+    expect(plugins.querySelector('[data-settings-plugin="dsh-alpha"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.pluginEnabled'))
+    expect(plugins.querySelector('[data-settings-plugin="dsh-beta"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.pluginDisabled'))
     expect(plugins.textContent).toContain(resolveMessage('zh', 'settings.pluginsSharedNote'))
 
     await click(container.querySelector('[data-settings-rollback]'))
     await waitFor(() => order.includes('bind') && order.includes('refresh-desktop'))
     expect(order.indexOf('rollback')).toBeLessThan(order.indexOf('import'))
     expect(order.indexOf('import')).toBeLessThan(order.indexOf('bind'))
+    expect(order.slice(order.indexOf('bind') + 1)).toContain('refresh-bots')
     expect(api.rollback).toHaveBeenCalledWith('b1')
     const payload = runtime.importTemplate.mock.calls[0][0]
     expect(payload).toMatchObject({ mode: 'update', botId: 'b1' })
@@ -742,6 +764,250 @@ describe('bot settings dialog', () => {
     expect(api.unbindBot).toHaveBeenCalledWith('b1')
     expect(onChanged).toHaveBeenCalledWith(null, { deleted: true })
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('avatar_selection_save_preview_and_limits', async () => {
+    const bot = botFixture()
+    const runtime = runtimeFixture()
+    const onChanged = vi.fn()
+    await renderSettings({ bot, store: createFakeStore(snapshotFixture({ bots: [bot] })), runtime, onChanged })
+    await waitFor(() => container.querySelector('[data-settings-plugins-status="ready"]'))
+
+    const input = container.querySelector('[data-settings-field="avatar"]')
+    const oversized = new dom.window.File([new Uint8Array(150 * 1024)], 'big.png', { type: 'image/png' })
+    await selectFile(input, oversized)
+    await waitFor(() => container.querySelector('[data-settings-avatar-error]'))
+    expect(container.querySelector('[data-settings-avatar-error]').textContent)
+      .toContain(resolveMessage('zh', 'settings.avatarTooLarge'))
+    expect(container.querySelector('[data-settings-avatar-preview]')).toBeNull()
+
+    const gif = new dom.window.File([new Uint8Array(8)], 'cat.gif', { type: 'image/gif' })
+    await selectFile(input, gif)
+    await waitFor(() => (
+      container.querySelector('[data-settings-avatar-error]')?.textContent
+        ?.includes(resolveMessage('zh', 'settings.avatarInvalidType'))
+    ))
+    expect(container.querySelector('[data-settings-avatar-error]').textContent)
+      .toContain(resolveMessage('zh', 'settings.avatarInvalidType'))
+
+    const png = new dom.window.File(
+      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],
+      'avatar.png',
+      { type: 'image/png' }
+    )
+    await selectFile(input, png)
+    await waitFor(() => container.querySelector('[data-settings-avatar-preview]'))
+    const previewSrc = container.querySelector('[data-settings-avatar-preview]').getAttribute('src')
+    expect(previewSrc.startsWith('data:image/png;base64,')).toBe(true)
+    expect(container.querySelector('[data-settings-avatar-error]')).toBeNull()
+
+    await changeValue(container.querySelector('[data-settings-field="name"]'), '头像助手')
+    await click(container.querySelector('[data-settings-save-identity]'))
+    await waitFor(() => runtime.updateBot.mock.calls.length > 0)
+    expect(runtime.updateBot).toHaveBeenCalledWith('b1', {
+      name: '头像助手',
+      avatar: { image: previewSrc }
+    })
+    await waitFor(() => (
+      container.querySelector('[data-settings-avatar-preview]')?.getAttribute('src') === previewSrc
+    ))
+    expect(container.querySelector('[data-settings-avatar-preview]').getAttribute('src')).toBe(previewSrc)
+    expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', name: '头像助手' }))
+  })
+
+  it('avatar_backend_rejection_shows_readable_error', async () => {
+    const bot = botFixture()
+    const runtime = runtimeFixture({
+      updateBot: vi.fn(async () => {
+        throw Object.assign(new Error('The avatar image is too large: 200000 bytes'), {
+          name: 'BotRpcError',
+          code: 'bot/refused',
+          status: 200
+        })
+      })
+    })
+    await renderSettings({ bot, store: createFakeStore(snapshotFixture({ bots: [bot] })), runtime })
+    await waitFor(() => container.querySelector('[data-settings-plugins-status="ready"]'))
+
+    const input = container.querySelector('[data-settings-field="avatar"]')
+    const png = new dom.window.File([new Uint8Array([1, 2, 3, 4])], 'avatar.png', { type: 'image/png' })
+    await selectFile(input, png)
+    await waitFor(() => container.querySelector('[data-settings-avatar-preview]'))
+    await changeValue(container.querySelector('[data-settings-field="name"]'), '头像助手')
+    await click(container.querySelector('[data-settings-save-identity]'))
+    await waitFor(() => container.querySelector('[data-settings-error]'))
+    expect(container.querySelector('[data-settings-error]').textContent).toContain(
+      resolveMessage('zh', 'settings.avatarRejected', { reason: 'The avatar image is too large: 200000 bytes' })
+    )
+  })
+
+  it('identity_validation_and_busy_guard', async () => {
+    const bot = botFixture()
+    let resolveUpdate
+    const updateBot = vi.fn(() => new Promise(resolve => { resolveUpdate = resolve }))
+    const runtime = runtimeFixture({ updateBot })
+    const onChanged = vi.fn()
+    await renderSettings({ bot, store: createFakeStore(snapshotFixture({ bots: [bot] })), runtime, onChanged })
+    await waitFor(() => container.querySelector('[data-settings-plugins-status="ready"]'))
+
+    const nameInput = container.querySelector('[data-settings-field="name"]')
+    const roleInput = container.querySelector('[data-settings-field="role"]')
+    const instructionsInput = container.querySelector('[data-settings-field="instructions"]')
+    const saveButton = () => container.querySelector('[data-settings-save-identity]')
+
+    await changeValue(nameInput, '')
+    await waitFor(() => container.querySelector('[data-settings-field-error="name"]'))
+    expect(container.querySelector('[data-settings-field-error="name"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.nameInvalid'))
+    expect(saveButton().disabled).toBe(true)
+
+    await changeValue(nameInput, '新名称')
+    await changeValue(roleInput, '角色'.repeat(15))
+    await waitFor(() => container.querySelector('[data-settings-field-error="role"]'))
+    expect(container.querySelector('[data-settings-field-error="role"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.roleInvalid'))
+    expect(saveButton().disabled).toBe(true)
+
+    await changeValue(roleInput, '销售')
+    await changeValue(instructionsInput, '新的身份说明')
+    expect(saveButton().disabled).toBe(false)
+
+    await click(saveButton())
+    expect(updateBot).toHaveBeenCalledTimes(1)
+    expect(updateBot).toHaveBeenCalledWith('b1', { name: '新名称', instructions: '新的身份说明' })
+    expect(saveButton().disabled).toBe(true)
+    expect(saveButton().textContent).toContain(resolveMessage('zh', 'settings.saving'))
+
+    await click(saveButton())
+    expect(updateBot).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveUpdate({ ...bot, name: '新名称', instructions: '新的身份说明' })
+      await Promise.resolve()
+    })
+    await flush()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('update_rejects_missing_generation_and_invalid_import_result', async () => {
+    const bot = botFixture()
+    const binding = bindingFixture()
+    const store = createFakeStore(snapshotFixture({
+      bots: [bot],
+      entries: [entryFixture('1.3.0')],
+      bindings: { b1: binding }
+    }))
+    const runtime = runtimeFixture()
+    const apiNoGeneration = apiFixture({
+      download: vi.fn(async () => ({
+        entryId: 'entry-1',
+        manifest: manifestFixture({ version: '1.3.0' }),
+        files: {},
+        source: { entryId: 'entry-1', packageId: 'sales-bot', version: '1.3.0' }
+      }))
+    })
+    await renderSettings({ bot, store, runtime, api: apiNoGeneration })
+    await waitFor(() => container.querySelector('[data-settings-update]'))
+    await click(container.querySelector('[data-settings-update]'))
+    await waitFor(() => container.querySelector('[data-settings-error]'))
+    expect(container.querySelector('[data-settings-error]').textContent)
+      .toContain(resolveMessage('zh', 'error.invalid'))
+    expect(runtime.importTemplate).not.toHaveBeenCalled()
+    expect(apiNoGeneration.bindBot).not.toHaveBeenCalled()
+
+    await clearView()
+    const runtimeBadImport = runtimeFixture({
+      importTemplate: vi.fn(async () => ({ botId: '', created: false, updated: true }))
+    })
+    const apiValid = apiFixture({
+      download: vi.fn(async () => ({
+        entryId: 'entry-1',
+        generationId: '1.3.0-newgen123456',
+        manifest: manifestFixture({ version: '1.3.0' }),
+        files: {},
+        source: { entryId: 'entry-1', packageId: 'sales-bot', version: '1.3.0' }
+      }))
+    })
+    await renderSettings({ bot, store, runtime: runtimeBadImport, api: apiValid })
+    await waitFor(() => container.querySelector('[data-settings-update]'))
+    await click(container.querySelector('[data-settings-update]'))
+    await waitFor(() => container.querySelector('[data-settings-error]'))
+    expect(container.querySelector('[data-settings-error]').textContent)
+      .toContain(resolveMessage('zh', 'error.invalid'))
+    expect(runtimeBadImport.importTemplate).toHaveBeenCalledTimes(1)
+    expect(apiValid.bindBot).not.toHaveBeenCalled()
+  })
+
+  it('delete_still_cleans_up_when_remove_sessions_fails', async () => {
+    const bot = botFixture()
+    const store = createFakeStore(snapshotFixture({
+      bots: [bot],
+      entries: [],
+      bindings: { b1: bindingFixture() }
+    }))
+    const runtime = runtimeFixture()
+    const api = apiFixture({
+      templates: vi.fn(async () => ({ templates: [] })),
+      plugins: vi.fn(async () => ({ plugins: [] })),
+      removeSessions: vi.fn(async () => { throw new BotsApiError('cleanup failed', 500) }),
+      unbindBot: vi.fn(async () => ({}))
+    })
+    const onChanged = vi.fn()
+    const onClose = vi.fn()
+    await renderSettings({ bot, store, runtime, api, onChanged, onClose })
+    await waitFor(() => container.querySelector('[data-settings-plugins-status="ready"]'))
+
+    await click(container.querySelector('[data-settings-delete]'))
+    await waitFor(() => container.querySelector('[data-settings-delete-confirm]'))
+    await click(container.querySelector('[data-settings-delete-confirm]'))
+    await flush()
+
+    expect(runtime.deleteBot).toHaveBeenCalledWith('b1')
+    expect(api.removeSessions).toHaveBeenCalledWith({ botId: 'b1' })
+    expect(api.unbindBot).toHaveBeenCalledWith('b1')
+    expect(store.refreshBots).toHaveBeenCalled()
+    expect(store.refreshDesktop).toHaveBeenCalled()
+    expect(onChanged).toHaveBeenCalledWith(null, { deleted: true })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('template_missing_manifest_shows_unavailable', async () => {
+    const bot = botFixture()
+    const binding = bindingFixture()
+    const store = createFakeStore(snapshotFixture({
+      bots: [bot],
+      entries: [],
+      bindings: { b1: binding }
+    }))
+    const api = apiFixture({
+      templates: vi.fn(async () => ({
+        templates: [{
+          entryId: 'entry-1',
+          current: '1.2.0-abcdef123456',
+          previous: '1.1.0-111111111111',
+          generations: ['1.1.0-111111111111', '1.2.0-abcdef123456']
+        }]
+      })),
+      plugins: vi.fn(async () => ({ plugins: [] }))
+    })
+    await renderSettings({ bot, store, runtime: runtimeFixture(), api })
+    await waitFor(() => (
+      container.querySelector('[data-settings-skills-status="ready"]')
+      && container.querySelector('[data-settings-plugins-status="ready"]')
+    ))
+
+    const unavailable = resolveMessage('zh', 'settings.templateUnavailable')
+    for (const section of ['skills', 'connectors', 'tasks']) {
+      const node = container.querySelector(`[data-settings-section="${section}"]`)
+      expect(node.querySelector('[data-settings-template-unavailable]'), section).toBeTruthy()
+      expect(node.textContent).toContain(unavailable)
+    }
+    expect(container.querySelector('[data-settings-section="skills"]').textContent)
+      .not.toContain(resolveMessage('zh', 'settings.noInlineSkills'))
+    expect(container.querySelector('[data-settings-section="connectors"]').textContent)
+      .not.toContain(resolveMessage('zh', 'settings.connectorsEmpty'))
+    expect(container.querySelector('[data-settings-section="tasks"]').textContent)
+      .not.toContain(resolveMessage('zh', 'settings.tasksEmpty'))
   })
 
   it('shell_opens_card_settings_and_share_publish_wires_dialog', async () => {

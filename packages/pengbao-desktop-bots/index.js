@@ -468,10 +468,14 @@ export function createBotsHost(config, deps = {}) {
         const plugins = []
         for (const bundle of Array.isArray(bundles) ? bundles : []) {
           if (bundle === null || typeof bundle !== 'object') continue
+          // Real bundle records carry both `installed` (declared in the profile)
+          // and `enabled` (selected in the profile manifest). Only installed
+          // bundles belong in the list; `enabled` is the real on/off state.
+          if (bundle.installed !== true) continue
           plugins.push({
             name: bundle.name,
             version: bundle.version,
-            enabled: bundle.installed !== false
+            enabled: bundle.enabled === true
           })
         }
         return respond({ plugins })

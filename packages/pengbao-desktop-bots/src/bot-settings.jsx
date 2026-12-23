@@ -2,7 +2,11 @@ import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
 import { semverLt } from './bot-create.jsx'
 
-const MAX_AVATAR_BYTES = 512 * 1024
+// Matches the runtime's MAX_AVATAR_IMAGE (160000 chars for the stored data URL);
+// the longest MIME prefix leaves room for at most this many raw image bytes.
+const MAX_AVATAR_IMAGE = 160000
+const LONGEST_AVATAR_PREFIX = 'data:image/jpeg;base64,'
+const MAX_AVATAR_BYTES = Math.floor((MAX_AVATAR_IMAGE - LONGEST_AVATAR_PREFIX.length) / 4) * 3
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
 const ROLE_MAX = 24
@@ -324,17 +328,31 @@ function pluginsListOf(result) {
     : isObject(result) && Array.isArray(result.plugins)
       ? result.plugins
       : []
-  return list.filter(isObject).map(plugin => ({
-    name: firstString(plugin.name, plugin.id, plugin.packageName),
-    version: firstString(plugin.version),
-    enabled: plugin.enabled !== false && plugin.installed !== false
-  }))
+  return list
+    .filter(isObject)
+    .filter(plugin => plugin.installed !== false)
+    .map(plugin => ({
+      name: firstString(plugin.name, plugin.id, plugin.packageName),
+      version: firstString(plugin.version),
+      enabled: plugin.enabled === true
+    }))
 }
 
 function findBotInSnapshot(snapshot, botId) {
   const list = snapshot?.bots?.value?.bots
   if (!Array.isArray(list) || botId === '') return null
   return list.find(candidate => isObject(candidate) && firstString(candidate.id) === botId) ?? null
+}
+
+function settingsErrorText(tr, failure) {
+  if (isObject(failure)
+    && failure.code === 'bot/refused'
+    && typeof failure.message === 'string'
+    && failure.message.trim() !== ''
+    && /avatar/iu.test(failure.message)) {
+    return tr('settings.avatarRejected', { reason: failure.message.trim() })
+  }
+  return errorMessage(tr, failure)
 }
 
 /**
@@ -485,7 +503,8 @@ export function BotSettingsDialog({
     async function load() {
       let modelsResult
       let modelsError = null
-      if (runtime && typeof runtime.models === 'function') {
+      const requestedModels = Boolean(runtime && typeof runtime.models === 'function')
+      if (requestedModels) {
         try {
           modelsResult = await runtime.models()
         } catch (failure) {
@@ -493,21 +512,23 @@ export function BotSettingsDialog({
         }
       }
       if (cancelled) return
-      let entries = modelEntriesOf(modelsResult)
-      let defaultRef = defaultModelOf(modelsResult, snapshotRef.current)
-      const state = snapshotRef.current?.bots?.value
-      if (entries.length === 0) entries = modelEntriesOf(state?.models)
-      if (entries.length === 0 && modelsError === null && storeRef.current && typeof storeRef.current.refreshBots === 'function') {
+      // `runtime.models()` refreshes the runtime catalog but only returns a key;
+      // pull the refreshed state so the picker and the bot list see the new catalog.
+      if (requestedModels
+        && modelsError === null
+        && storeRef.current
+        && typeof storeRef.current.refreshBots === 'function') {
         try {
           await storeRef.current.refreshBots()
         } catch {
           // The state catalog is best effort when the runtime only returns a key.
         }
         if (cancelled) return
-        const refreshed = readSnapshotNow()
-        entries = modelEntriesOf(refreshed?.bots?.value?.models)
-        defaultRef = defaultRef || defaultModelOf(null, refreshed)
       }
+      const refreshed = readSnapshotNow()
+      let entries = modelEntriesOf(modelsResult)
+      if (entries.length === 0) entries = modelEntriesOf(refreshed?.bots?.value?.models)
+      let defaultRef = defaultModelOf(modelsResult, refreshed)
       if (defaultRef === '') {
         const marked = entries.find(entry => entry.default === true || entry.isDefault === true)
         if (marked) defaultRef = firstString(marked.ref, marked.id)
@@ -539,7 +560,7 @@ export function BotSettingsDialog({
     return () => {
       cancelled = true
     }
-  }, [open, botId, runtime])
+  }, [open, botId, runtime, readSnapshotNow])
 
   // Reasoning efforts depend on the selected model; hidden when none exist.
   React.useEffect(() => {
@@ -747,8 +768,11 @@ export function BotSettingsDialog({
   const hasPrevious = binding !== null && (
     (isObject(templateState.entry) && typeof templateState.entry.previous === 'string' && templateState.entry.previous.trim() !== '')
     || (isObject(templateState.entry) && Array.isArray(templateState.entry.generations) && templateState.entry.generations.length >= 2)
-    || (typeof binding.previousGenerationId === 'string' && binding.previousGenerationId.trim() !== '')
   )
+  const templateUnavailable = binding !== null
+    && templateState.status === 'ready'
+    && templateState.error === null
+    && activeManifest === null
 
   const modelOptions = []
   for (const entry of modelsState.entries) {
@@ -843,6 +867,11 @@ export function BotSettingsDialog({
     readFileAsDataUrl(file).then(dataUrl => {
       if (avatarSeq.current !== seq) return
       if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        if (dataUrl.length > MAX_AVATAR_IMAGE) {
+          setAvatarData('')
+          setAvatarError(tr('settings.avatarTooLarge'))
+          return
+        }
         setAvatarData(dataUrl)
         setAvatarError('')
       } else {
@@ -873,6 +902,7 @@ export function BotSettingsDialog({
     setNotice('')
     try {
       const updated = await runtime.updateBot(botId, identityPatch)
+      const savedAvatar = avatarData
       const nextBaseline = {
         name: trimmedName,
         role: trimmedRole,
@@ -881,6 +911,7 @@ export function BotSettingsDialog({
       }
       setBaseline(nextBaseline)
       setFields(nextBaseline)
+      if (savedAvatar !== '') setCurrentAvatar(savedAvatar)
       setAvatarData('')
       setBusy('')
       const merged = isObject(updated)
@@ -889,7 +920,7 @@ export function BotSettingsDialog({
       await onChanged?.(merged)
     } catch (failure) {
       setBusy('')
-      setError(errorMessage(tr, failure))
+      setError(settingsErrorText(tr, failure))
     }
   }
 
@@ -912,7 +943,7 @@ export function BotSettingsDialog({
       await onChanged?.(merged)
     } catch (failure) {
       setBusy('')
-      setError(errorMessage(tr, failure))
+      setError(settingsErrorText(tr, failure))
     }
   }
 
@@ -926,14 +957,17 @@ export function BotSettingsDialog({
       const dl = await api.download({ id: targetId, version: updateVersion })
       if (!isObject(dl) || !isObject(dl.manifest)) throw contractError()
       const source = isObject(dl.source) ? dl.source : {}
-      const nextGenerationId = firstString(dl.generationId, source.generationId, binding.generationId)
-      await runtime.importTemplate({
+      const nextGenerationId = firstString(dl.generationId, source.generationId)
+      if (nextGenerationId === '') throw contractError()
+      const imported = await runtime.importTemplate({
         mode: 'update',
         botId,
         manifest: manifestForRuntime(dl.manifest),
         files: templateFilesForRuntime(dl.files, dl.manifest),
-        source: { ...source, ...(nextGenerationId !== '' ? { generationId: nextGenerationId } : {}) }
+        source: { ...source, generationId: nextGenerationId }
       })
+      const importedBotId = isObject(imported) ? firstString(imported.botId) : ''
+      if (importedBotId === '' || importedBotId !== botId) throw contractError()
       await api.bindBot(botId, {
         ...binding,
         ...source,
@@ -946,7 +980,7 @@ export function BotSettingsDialog({
       await onChanged?.(latestBot)
     } catch (failure) {
       setBusy('')
-      setError(errorMessage(tr, failure))
+      setError(settingsErrorText(tr, failure))
     }
   }
 
@@ -959,14 +993,17 @@ export function BotSettingsDialog({
       const prev = await api.rollback(botId)
       if (!isObject(prev) || !isObject(prev.manifest)) throw contractError()
       const source = isObject(prev.source) ? prev.source : {}
-      const nextGenerationId = firstString(prev.generationId, source.generationId, binding.generationId)
-      await runtime.importTemplate({
+      const nextGenerationId = firstString(prev.generationId, source.generationId)
+      if (nextGenerationId === '') throw contractError()
+      const imported = await runtime.importTemplate({
         mode: 'update',
         botId,
         manifest: manifestForRuntime(prev.manifest),
         files: templateFilesForRuntime(prev.files, prev.manifest),
-        source: { ...source, ...(nextGenerationId !== '' ? { generationId: nextGenerationId } : {}) }
+        source: { ...source, generationId: nextGenerationId }
       })
+      const importedBotId = isObject(imported) ? firstString(imported.botId) : ''
+      if (importedBotId === '' || importedBotId !== botId) throw contractError()
       const nextVersion = firstString(prev.manifest.version, binding.version)
       const nextSha = firstString(source.sha256, binding.sha256)
       await api.bindBot(botId, {
@@ -982,7 +1019,7 @@ export function BotSettingsDialog({
       await onChanged?.(latestBot)
     } catch (failure) {
       setBusy('')
-      setError(errorMessage(tr, failure))
+      setError(settingsErrorText(tr, failure))
     }
   }
 
@@ -1001,7 +1038,7 @@ export function BotSettingsDialog({
       await onChanged?.(latestBot)
     } catch (failure) {
       setBusy('')
-      setError(errorMessage(tr, failure))
+      setError(settingsErrorText(tr, failure))
     }
   }
 
@@ -1013,34 +1050,48 @@ export function BotSettingsDialog({
     setConfirm('')
     try {
       await runtime.deleteBot(botId)
-      await api.removeSessions({ botId })
-      try {
-        await api.unbindBot(botId)
-      } catch (failure) {
-        const ignored = isObject(failure) && (failure.status === 404 || failure.code === 'bot/not-found')
-        if (!ignored) throw failure
-      }
-      if (store && typeof store.refreshBots === 'function') {
-        try {
-          await store.refreshBots()
-        } catch {
-          // Deletion already succeeded; refresh is best effort.
-        }
-      }
-      if (store && typeof store.refreshDesktop === 'function') {
-        try {
-          await store.refreshDesktop()
-        } catch {
-          // Deletion already succeeded; refresh is best effort.
-        }
-      }
-      setBusy('')
-      await onChanged?.(null, { deleted: true })
-      onClose?.()
     } catch (failure) {
       setBusy('')
-      setError(errorMessage(tr, failure))
+      setError(settingsErrorText(tr, failure))
+      return
     }
+    // The Bot is gone at this point; sidecar/session cleanup and refreshes are
+    // best effort so a stale sidecar record cannot turn a deletion into an error.
+    if (api && typeof api.removeSessions === 'function') {
+      try {
+        await api.removeSessions({ botId })
+      } catch {
+        // Continue so the local binding and UI still clean up.
+      }
+    }
+    if (api && typeof api.unbindBot === 'function') {
+      try {
+        await api.unbindBot(botId)
+      } catch {
+        // A missing binding (404) or sidecar cleanup failure is ignored.
+      }
+    }
+    if (store && typeof store.refreshBots === 'function') {
+      try {
+        await store.refreshBots()
+      } catch {
+        // Deletion already succeeded; refresh is best effort.
+      }
+    }
+    if (store && typeof store.refreshDesktop === 'function') {
+      try {
+        await store.refreshDesktop()
+      } catch {
+        // Deletion already succeeded; refresh is best effort.
+      }
+    }
+    setBusy('')
+    try {
+      await onChanged?.(null, { deleted: true })
+    } catch {
+      // The parent refresh failure must not reopen the deleted Bot's dialog.
+    }
+    onClose?.()
   }
 
   const previewAvatar = avatarData !== '' ? avatarData : currentAvatar
@@ -1115,7 +1166,7 @@ export function BotSettingsDialog({
               <div className="dshBotsRow">
                 {previewAvatar !== '' ? (
                   <span className="dshBotsAvatar">
-                    <img src={previewAvatar} alt="" />
+                    <img src={previewAvatar} alt="" data-settings-avatar-preview />
                   </span>
                 ) : null}
                 <input
@@ -1290,6 +1341,8 @@ export function BotSettingsDialog({
               <p className="dshBotsHint">{tr('common.loading')}</p>
             ) : templateState.error ? (
               <p className="dshBotsError" role="alert">{errorMessage(tr, templateState.error)}</p>
+            ) : templateUnavailable ? (
+              <p className="dshBotsHint" data-settings-template-unavailable>{tr('settings.templateUnavailable')}</p>
             ) : skills.length === 0 ? (
               <p className="dshBotsHint">{tr('settings.noInlineSkills')}</p>
             ) : (
@@ -1315,7 +1368,13 @@ export function BotSettingsDialog({
             <div className="dshBotsSectionHead">
               <h4 className="dshBotsSectionTitle">{tr('settings.connectorsSection')}</h4>
             </div>
-            {connectors.length > 0 ? (
+            {binding !== null && templateState.status === 'loading' ? (
+              <p className="dshBotsHint">{tr('common.loading')}</p>
+            ) : binding !== null && templateState.error ? (
+              <p className="dshBotsError" role="alert">{errorMessage(tr, templateState.error)}</p>
+            ) : templateUnavailable ? (
+              <p className="dshBotsHint" data-settings-template-unavailable>{tr('settings.templateUnavailable')}</p>
+            ) : connectors.length > 0 ? (
               <ul className="dshBotsList">
                 {connectors.map((connector, index) => {
                   const name = firstString(connector.name, connector.id) || `#${index + 1}`
@@ -1375,7 +1434,13 @@ export function BotSettingsDialog({
             <div className="dshBotsSectionHead">
               <h4 className="dshBotsSectionTitle">{tr('settings.tasksSection')}</h4>
             </div>
-            {tasks.length > 0 ? (
+            {binding !== null && templateState.status === 'loading' ? (
+              <p className="dshBotsHint">{tr('common.loading')}</p>
+            ) : binding !== null && templateState.error ? (
+              <p className="dshBotsError" role="alert">{errorMessage(tr, templateState.error)}</p>
+            ) : templateUnavailable ? (
+              <p className="dshBotsHint" data-settings-template-unavailable>{tr('settings.templateUnavailable')}</p>
+            ) : tasks.length > 0 ? (
               <ul className="dshBotsList">
                 {tasks.map((task, index) => {
                   const title = firstString(task.title, task.name, task.key) || `#${index + 1}`

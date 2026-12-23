@@ -171,8 +171,10 @@ describe('desktop bots host handlers', () => {
   it('plugins_lists_installed_bundles', async () => {
     const pluginManager = {
       listBundles: vi.fn(async () => [
-        { name: 'dsh-alpha', version: '1.2.3', installed: true },
-        { name: 'dsh-beta', version: '0.4.0', installed: false }
+        { name: 'dsh-alpha', version: '1.2.3', installed: true, enabled: true },
+        { name: 'dsh-beta', version: '0.4.0', installed: true, enabled: false },
+        { name: 'dsh-catalog', version: '9.9.9', installed: false, enabled: false },
+        { name: 'dsh-optional', version: '0.1.0', installed: false, enabled: true }
       ])
     }
     const { host } = await setup({}, { pluginManager })
