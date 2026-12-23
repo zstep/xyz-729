@@ -167,6 +167,32 @@ describe('desktop bots host handlers', () => {
     expect(unbound.status).toBe(200)
     expect((await unbound.json()).bindings.b1).toBeUndefined()
   })
+
+  it('plugins_lists_installed_bundles', async () => {
+    const pluginManager = {
+      listBundles: vi.fn(async () => [
+        { name: 'dsh-alpha', version: '1.2.3', installed: true },
+        { name: 'dsh-beta', version: '0.4.0', installed: false }
+      ])
+    }
+    const { host } = await setup({}, { pluginManager })
+    const response = await host.handlers.plugins()
+    expectNoStore(response)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      plugins: [
+        { name: 'dsh-alpha', version: '1.2.3', enabled: true },
+        { name: 'dsh-beta', version: '0.4.0', enabled: false }
+      ]
+    })
+    expect(pluginManager.listBundles).toHaveBeenCalledTimes(1)
+
+    const unconfigured = await setup()
+    const empty = await unconfigured.host.handlers.plugins()
+    expectNoStore(empty)
+    expect(empty.status).toBe(200)
+    expect(await empty.json()).toEqual({ plugins: [] })
+  })
 })
 
 const MARKET_BASE = 'http://127.0.0.1:4000/desktop-bots/'
@@ -306,7 +332,8 @@ describe('desktop bots download, templates and rollback routes', () => {
         entryId: ENTRY_ID,
         current: generationId,
         previous: null,
-        generations: [generationId]
+        generations: [generationId],
+        manifest: body.manifest
       }])
 
       // SHA-256 mismatch is rejected with 502 before installing a template.
@@ -406,7 +433,9 @@ describe('desktop bots download, templates and rollback routes', () => {
     const gen11 = `1.1.0-${pack11.sha256.slice(0, 12)}`
 
     expect((await host.handlers.download(downloadRequest({ id: ENTRY_ID, version: '1.0.0' }))).status).toBe(200)
-    expect((await host.handlers.download(downloadRequest({ id: ENTRY_ID }))).status).toBe(200)
+    const latestDownload = await host.handlers.download(downloadRequest({ id: ENTRY_ID }))
+    expect(latestDownload.status).toBe(200)
+    const latestManifest = (await latestDownload.json()).manifest
 
     const binding = {
       entryId: ENTRY_ID,
@@ -426,7 +455,8 @@ describe('desktop bots download, templates and rollback routes', () => {
       entryId: ENTRY_ID,
       current: gen11,
       previous: gen10,
-      generations: [gen10, gen11]
+      generations: [gen10, gen11],
+      manifest: latestManifest
     }])
 
     const rollback = await host.handlers.rollback(jsonRequest('rollback', 'POST', { botId: 'b1' }))
@@ -456,7 +486,11 @@ describe('desktop bots download, templates and rollback routes', () => {
     expect((await bindings.json()).bindings.b1).toMatchObject({ version: '1.1.0', generationId: gen11 })
 
     const afterRollback = await host.handlers.templates(jsonRequest('templates', 'GET'))
-    expect((await afterRollback.json()).templates[0]).toMatchObject({ current: gen10, previous: gen11 })
+    expect((await afterRollback.json()).templates[0]).toMatchObject({
+      current: gen10,
+      previous: gen11,
+      manifest: { version: '1.0.0' }
+    })
 
     const unknownBot = await host.handlers.rollback(jsonRequest('rollback', 'POST', { botId: 'missing-bot' }))
     expect(unknownBot.status).toBe(404)

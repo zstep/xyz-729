@@ -1,5 +1,6 @@
 import Schema from '@deepseek-ai/schemastery'
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import semver from 'semver'
 import { BotPackageError, readBotPackage } from './bot-package.mjs'
@@ -122,6 +123,7 @@ function assertDesktopVersionSupported(requiredVersion) {
 
 export function createBotsHost(config, deps = {}) {
   const store = deps.store ?? createDesktopBotsStore(config.root, deps.storeOptions)
+  let pluginManager = deps.pluginManager
   let templateStore = deps.templateStore ?? null
   const resolveTemplateStore = () => {
     if (!templateStore) {
@@ -157,6 +159,36 @@ export function createBotsHost(config, deps = {}) {
     ...init,
     headers: responseHeaders(init.headers)
   })
+
+  const TEMPLATE_ENTRY_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
+  const TEMPLATE_GENERATION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,255}$/u
+  const currentTemplateManifest = async item => {
+    const entryId = typeof item?.entryId === 'string' ? item.entryId : ''
+    const current = typeof item?.current === 'string' ? item.current : ''
+    if (entryId === '' || current === '' || !TEMPLATE_GENERATION.test(current)) return undefined
+    const segments = entryId.split('/')
+    if (segments.some(segment => (
+      segment === '' || segment.length > 255 || !TEMPLATE_ENTRY_SEGMENT.test(segment)
+    ))) return undefined
+    if (typeof config.botRoot === 'string' && config.botRoot !== '') {
+      try {
+        const raw = await readFile(
+          join(config.botRoot, 'templates', ...segments, 'generations', current, 'bot.json'),
+          'utf8'
+        )
+        const manifest = JSON.parse(raw)
+        if (manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest)) return manifest
+      } catch {
+        // Fall back to the template store reader below.
+      }
+    }
+    try {
+      const generation = await resolveTemplateStore().readGeneration(entryId, current)
+      return generation?.manifest
+    } catch {
+      return undefined
+    }
+  }
 
   const failure = (error, fallback) => {
     const known = error instanceof DesktopBotsError || error instanceof CatalogError
@@ -416,9 +448,35 @@ export function createBotsHost(config, deps = {}) {
     },
     async templates() {
       try {
-        return respond({ templates: await resolveTemplateStore().listTemplates() })
+        const templateReader = resolveTemplateStore()
+        const list = await templateReader.listTemplates()
+        const templates = []
+        for (const item of list) {
+          const manifest = await currentTemplateManifest(item)
+          templates.push(manifest === undefined ? item : { ...item, manifest })
+        }
+        return respond({ templates })
       } catch (error) {
         return failure(error, 'Could not list Bot templates.')
+      }
+    },
+    async plugins() {
+      try {
+        const bundles = pluginManager && typeof pluginManager.listBundles === 'function'
+          ? await pluginManager.listBundles()
+          : []
+        const plugins = []
+        for (const bundle of Array.isArray(bundles) ? bundles : []) {
+          if (bundle === null || typeof bundle !== 'object') continue
+          plugins.push({
+            name: bundle.name,
+            version: bundle.version,
+            enabled: bundle.installed !== false
+          })
+        }
+        return respond({ plugins })
+      } catch (error) {
+        return failure(error, 'Could not list installed plugins.')
       }
     },
     async rollback(request) {
@@ -500,6 +558,7 @@ export function createBotsHost(config, deps = {}) {
 
   return {
     handlers,
+    setPluginManager(manager) { pluginManager = manager },
     dispose() {}
   }
 }
@@ -507,6 +566,10 @@ export function createBotsHost(config, deps = {}) {
 export function apply(ctx, config) {
   const host = createBotsHost(config, { onWarning: error => ctx.logger?.warn?.(error) })
   ctx.effect(() => () => host.dispose())
+  ctx.inject(['pluginManager'], scoped => {
+    host.setPluginManager(scoped.pluginManager)
+    scoped.effect(() => () => host.setPluginManager(undefined))
+  })
   const register = (path, methods, handler) => ctx.connection.fetch.register({
     path,
     methods,
@@ -534,6 +597,7 @@ export function apply(ctx, config) {
   register('/api/desktop-bots/bindings/unbind', ['POST'], 'unbindBot')
   register('/api/desktop-bots/download', ['POST'], 'download')
   register('/api/desktop-bots/templates', ['GET'], 'templates')
+  register('/api/desktop-bots/plugins', ['GET'], 'plugins')
   register('/api/desktop-bots/rollback', ['POST'], 'rollback')
   register('/api/desktop-bots/publish', ['POST'], 'publish')
   register('/api/desktop-bots/withdraw', ['POST'], 'withdraw')

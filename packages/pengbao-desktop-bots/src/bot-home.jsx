@@ -7,6 +7,7 @@ import {
 } from './bot-history.jsx'
 import { BotCreateWizard } from './bot-create.jsx'
 import { BotPublishDialog } from './bot-publish.jsx'
+import { BotSettingsDialog } from './bot-settings.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -1052,6 +1053,7 @@ export function BotsShell(props = {}) {
   const [createNotice, setCreateNotice] = React.useState('')
   const [publishState, setPublishState] = React.useState({ open: false, bot: null, existing: null })
   const [publishNotice, setPublishNotice] = React.useState('')
+  const [settingsState, setSettingsState] = React.useState({ open: false, bot: null })
 
   const openCreate = React.useCallback((mode, entry) => {
     const nextMode = mode === 'market' ? 'market' : 'blank'
@@ -1211,7 +1213,45 @@ export function BotsShell(props = {}) {
     }
   }, [tr, store])
 
-  const noop = React.useCallback(() => undefined, [])
+  const settingsBot = React.useMemo(() => {
+    if (!settingsState.bot || typeof settingsState.bot !== 'object') return null
+    const id = typeof settingsState.bot.id === 'string' ? settingsState.bot.id : ''
+    return shellBots.find(candidate => candidate.id === id) ?? settingsState.bot
+  }, [settingsState.bot, shellBots])
+
+  const openSettingsDialog = React.useCallback(bot => {
+    const candidate = bot && typeof bot === 'object' && !Array.isArray(bot) ? bot : null
+    setSettingsState({ open: true, bot: candidate })
+    if (typeof onOpenSettings === 'function') onOpenSettings(bot)
+  }, [onOpenSettings])
+
+  const closeSettingsDialog = React.useCallback(() => {
+    setSettingsState(prev => ({ ...prev, open: false }))
+  }, [])
+
+  const handleSettingsChanged = React.useCallback(async (updated, options) => {
+    if (options && options.deleted === true) {
+      setSettingsState({ open: false, bot: null })
+    } else if (updated && typeof updated === 'object' && !Array.isArray(updated)) {
+      setSettingsState(prev => ({ ...prev, bot: { ...(prev.bot ?? {}), ...updated } }))
+    }
+    try {
+      if (store && typeof store.refreshBots === 'function') await store.refreshBots()
+    } catch {
+      // Bot refresh is best-effort after a settings mutation.
+    }
+    try {
+      if (store && typeof store.refreshDesktop === 'function') await store.refreshDesktop()
+    } catch {
+      // Binding/template refresh is best-effort after a settings mutation.
+    }
+  }, [store])
+
+  const handleSettingsPublish = React.useCallback(bot => {
+    setSettingsState(prev => ({ ...prev, open: false }))
+    openPublishDialog(bot)
+  }, [openPublishDialog])
+
   const shellNotice = [publishNotice, createNotice]
     .filter(text => typeof text === 'string' && text.trim() !== '')
     .join(' ')
@@ -1228,7 +1268,7 @@ export function BotsShell(props = {}) {
         now={now}
         notice={shellNotice}
         onOpenCreate={openCreate}
-        onOpenSettings={typeof onOpenSettings === 'function' ? onOpenSettings : noop}
+        onOpenSettings={openSettingsDialog}
         onOpenPublish={openPublishDialog}
         onOpenMarket={openMarket}
         historySlot={historySlot}
@@ -1265,6 +1305,20 @@ export function BotsShell(props = {}) {
         categories={storeSnapshot?.catalog?.categories ?? null}
         onClose={closePublishDialog}
         onPublished={handlePublished}
+      />
+      <BotSettingsDialog
+        open={settingsState.open}
+        bot={settingsBot}
+        bots={shellBots}
+        store={store}
+        runtime={runtime}
+        api={api}
+        ui={ui}
+        locale={locale}
+        t={tr}
+        onClose={closeSettingsDialog}
+        onChanged={handleSettingsChanged}
+        onOpenPublish={handleSettingsPublish}
       />
       {historyDialog !== null && historyDialog.kind === 'create-from-session' ? (
         <CreateBotFromSessionDialog
