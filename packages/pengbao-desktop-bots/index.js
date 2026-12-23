@@ -1,9 +1,20 @@
 import Schema from '@deepseek-ai/schemastery'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import semver from 'semver'
+import { BotPackageError, readBotPackage } from './bot-package.mjs'
 import { CatalogError, createBotCatalogReader } from './catalog.mjs'
-import { BOT_ID_PATTERN, MAX_ICON_BYTES, SEMVER_PATTERN, normalizeBotCatalogUrl } from './constants.mjs'
+import {
+  BOT_ID_PATTERN,
+  MAX_BOT_PACKAGE_BYTES,
+  MAX_ICON_BYTES,
+  SEMVER_PATTERN,
+  SHA256_PATTERN,
+  normalizeBotCatalogUrl
+} from './constants.mjs'
 import { BotMarketError, createBotMarketClient } from './market-client.mjs'
 import { DesktopBotsError, createDesktopBotsStore } from './session-index.mjs'
+import { createTemplateStore } from './template-store.mjs'
 
 export const name = 'pengbao-desktop-bots'
 export const inject = ['connection']
@@ -77,8 +88,34 @@ function requireObject(payload, message) {
   return payload
 }
 
+function encodeFiles(files) {
+  return Object.fromEntries(
+    Object.entries(files).map(([path, content]) => [path, Buffer.from(content).toString('base64')])
+  )
+}
+
+function assertDesktopVersionSupported(requiredVersion) {
+  const desktopVersion = process.env.DSH_CLIENT_VERSION
+  if (typeof desktopVersion !== 'string' || desktopVersion.trim() === '') return
+  if (typeof requiredVersion !== 'string' || requiredVersion === '') return
+  if (!semver.valid(desktopVersion) || !semver.valid(requiredVersion)) return
+  if (semver.lt(desktopVersion, requiredVersion)) {
+    throw new DesktopBotsError('This Bot requires a newer desktop version.', 409, 'bot/desktop-too-old')
+  }
+}
+
 export function createBotsHost(config, deps = {}) {
   const store = deps.store ?? createDesktopBotsStore(config.root, deps.storeOptions)
+  let templateStore = deps.templateStore ?? null
+  const resolveTemplateStore = () => {
+    if (!templateStore) {
+      if (typeof config.botRoot !== 'string' || config.botRoot === '') {
+        throw new DesktopBotsError('Bot template root is not configured.', 503, 'bot_template_unavailable')
+      }
+      templateStore = createTemplateStore({ botRoot: config.botRoot })
+    }
+    return templateStore
+  }
   const marketClient = deps.marketClient ?? createBotMarketClient({
     marketBaseUrl: config.marketBaseUrl,
     marketToken: config.marketToken,
@@ -106,7 +143,8 @@ export function createBotsHost(config, deps = {}) {
   })
 
   const failure = (error, fallback) => {
-    const known = error instanceof DesktopBotsError || error instanceof CatalogError || error instanceof BotMarketError
+    const known = error instanceof DesktopBotsError || error instanceof CatalogError
+      || error instanceof BotMarketError || error instanceof BotPackageError
     const unauthorized = (error instanceof BotMarketError || error instanceof CatalogError) && error.status === 401
     return Response.json({
       error: known ? (unauthorized ? '请重新登录鹏宝账号后再试。' : error.message) : fallback,
@@ -115,6 +153,36 @@ export function createBotsHost(config, deps = {}) {
       status: known ? error.status : 500,
       headers: responseHeaders()
     })
+  }
+
+  const findCatalogEntry = async id => {
+    let result = await readCatalog({})
+    let entry = result.catalog?.bots?.find(item => item.id === id)
+    if (!entry) {
+      result = await readCatalog({ force: true })
+      entry = result.catalog?.bots?.find(item => item.id === id)
+    }
+    if (!entry) throw new DesktopBotsError('The Bot entry was not found.', 404, 'bot/not-found')
+    return entry
+  }
+
+  const distributionFor = async (entry, version) => {
+    if (version === entry.version) {
+      return {
+        sha256: entry.distribution.sha256,
+        bytes: entry.distribution.bytes,
+        minDesktopVersion: entry.minDesktopVersion
+      }
+    }
+    const listed = await marketClient.versions(entry.id)
+    const versions = Array.isArray(listed?.versions) ? listed.versions : []
+    const match = versions.find(item => item !== null && typeof item === 'object' && item.version === version)
+    if (!match) throw new DesktopBotsError('The Bot version was not found.', 404, 'bot/not-found')
+    if (typeof match.sha256 !== 'string' || !SHA256_PATTERN.test(match.sha256)
+      || !Number.isSafeInteger(match.bytes) || match.bytes < 1 || match.bytes > MAX_BOT_PACKAGE_BYTES) {
+      throw new BotMarketError('The Bot version metadata is invalid.', 502)
+    }
+    return { sha256: match.sha256, bytes: match.bytes, minDesktopVersion: match.minDesktopVersion }
   }
 
   const handlers = {
@@ -271,6 +339,92 @@ export function createBotsHost(config, deps = {}) {
       } catch (error) {
         return failure(error, 'Could not unbind the Bot source.')
       }
+    },
+    async download(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot download request is invalid.')
+        const { id } = payload
+        const requestedVersion = payload.version
+        if (typeof id !== 'string' || !BOT_ID_PATTERN.test(id)) {
+          throw new DesktopBotsError('A Bot entry id is required.', 400, 'bot/invalid')
+        }
+        if (requestedVersion !== undefined
+          && (typeof requestedVersion !== 'string' || !SEMVER_PATTERN.test(requestedVersion))) {
+          throw new DesktopBotsError('A valid Bot version is required.', 400, 'bot/invalid')
+        }
+        if (!catalogConfigured) throw new CatalogError('Bot market catalog is not configured.', 503)
+        const entry = await findCatalogEntry(id)
+        const version = requestedVersion ?? entry.version
+        const expected = await distributionFor(entry, version)
+        assertDesktopVersionSupported(expected.minDesktopVersion ?? entry.minDesktopVersion)
+        const bytes = await marketClient.download(id, version)
+        if (bytes.byteLength !== expected.bytes) {
+          throw new BotMarketError('The downloaded Bot package size does not match the market entry.', 502)
+        }
+        const actualSha = createHash('sha256').update(bytes).digest('hex')
+        if (actualSha !== expected.sha256) {
+          throw new BotMarketError('The downloaded Bot package does not match the market SHA-256.', 502)
+        }
+        const { manifest, files } = readBotPackage(bytes)
+        if (manifest.id !== entry.packageId || manifest.version !== version) {
+          throw new BotPackageError('The Bot package identity does not match the market entry.', 502, 'bot_package_identity')
+        }
+        assertDesktopVersionSupported(manifest.minDesktopVersion)
+        const source = {
+          entryId: id,
+          packageId: entry.packageId,
+          version,
+          sha256: actualSha,
+          bytes: bytes.byteLength,
+          scope: entry.sourceType,
+          teamId: entry.teamId ?? '',
+          ...(entry.teamName ? { teamName: entry.teamName } : {})
+        }
+        const installed = await resolveTemplateStore().installTemplate({
+          entryId: id,
+          manifest,
+          files,
+          source,
+          sha256: actualSha
+        })
+        return respond({
+          entryId: id,
+          generationId: installed.generationId,
+          manifest,
+          files: encodeFiles(files),
+          source
+        })
+      } catch (error) {
+        return failure(error, 'Could not download the Bot package.')
+      }
+    },
+    async templates() {
+      try {
+        return respond({ templates: await resolveTemplateStore().listTemplates() })
+      } catch (error) {
+        return failure(error, 'Could not list Bot templates.')
+      }
+    },
+    async rollback(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot rollback request is invalid.')
+        const botId = payload.botId
+        if (typeof botId !== 'string' || !BOT_ID_PATTERN.test(botId)) {
+          throw new DesktopBotsError('botId is invalid.', 400, 'bot/invalid')
+        }
+        const bindings = await store.readBindings()
+        const binding = Object.hasOwn(bindings, botId) ? bindings[botId] : undefined
+        if (!binding) throw new DesktopBotsError('The Bot source binding was not found.', 404, 'bot/not-found')
+        const result = await resolveTemplateStore().switchToPrevious(binding.entryId)
+        return respond({
+          manifest: result.manifest,
+          files: encodeFiles(result.files),
+          generationId: result.generationId,
+          ...(result.source !== undefined ? { source: result.source } : {})
+        })
+      } catch (error) {
+        return failure(error, 'Could not roll back the Bot template.')
+      }
     }
   }
 
@@ -308,4 +462,7 @@ export function apply(ctx, config) {
     request.method === 'GET' ? host.handlers.bindings(request) : host.handlers.bindBot(request)
   ))
   register('/api/desktop-bots/bindings/unbind', ['POST'], 'unbindBot')
+  register('/api/desktop-bots/download', ['POST'], 'download')
+  register('/api/desktop-bots/templates', ['GET'], 'templates')
+  register('/api/desktop-bots/rollback', ['POST'], 'rollback')
 }
