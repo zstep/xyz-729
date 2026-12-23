@@ -1,4 +1,7 @@
 import Schema from '@deepseek-ai/schemastery'
+import { join } from 'node:path'
+import { CatalogError, createBotCatalogReader } from './catalog.mjs'
+import { BotMarketError, createBotMarketClient } from './market-client.mjs'
 import { DesktopBotsError, createDesktopBotsStore } from './session-index.mjs'
 
 export const name = 'pengbao-desktop-bots'
@@ -12,6 +15,30 @@ export const Config = Schema.object({
 })
 
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
+const BOT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u
+const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
+const ICON_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+const MAX_ICON_BYTES = 1024 * 1024
+
+function catalogReadOptions(request) {
+  const params = new URL(request.url).searchParams
+  for (const key of params.keys()) {
+    if (key !== 'force' && key !== 'cache') throw new CatalogError('Unsupported Bot catalog query.', 400)
+  }
+  const force = params.getAll('force')
+  const cache = params.getAll('cache')
+  if (cache.length) {
+    if (cache.length !== 1 || cache[0] !== '1' || force.length) {
+      throw new CatalogError('Invalid Bot catalog cache request.', 400)
+    }
+    return { cachedOnly: true }
+  }
+  if (force.length === 0) return { force: false }
+  if (force.length !== 1 || force[0] !== '1') {
+    throw new CatalogError('Invalid Bot catalog refresh request.', 400)
+  }
+  return { force: true }
+}
 
 export async function readPayload(request, max = MAX_PAYLOAD_BYTES) {
   const declared = Number(request.headers.get('content-length'))
@@ -54,6 +81,26 @@ function requireObject(payload, message) {
 
 export function createBotsHost(config, deps = {}) {
   const store = deps.store ?? createDesktopBotsStore(config.root, deps.storeOptions)
+  const marketClient = deps.marketClient ?? createBotMarketClient({
+    marketBaseUrl: config.marketBaseUrl,
+    marketToken: config.marketToken,
+    fetchImpl: deps.fetch
+  })
+  const catalogUrl = typeof config.catalogUrl === 'string' && config.catalogUrl.trim() !== ''
+    ? config.catalogUrl
+    : ''
+  const catalogConfigured = catalogUrl !== '' && marketClient.configured !== false
+  const readCatalog = createBotCatalogReader({
+    url: catalogConfigured ? catalogUrl : 'disabled://bots',
+    fetch: typeof marketClient.fetchCatalog === 'function'
+      ? (url, init) => marketClient.fetchCatalog({ url, init })
+      : () => { throw new CatalogError('Bot market catalog is not configured.', 503) },
+    cachePath: join(config.root, 'bot-catalog-cache.json'),
+    // The loopback gateway port changes each launch; keep the offline snapshot key stable.
+    cacheKey: config.marketToken ? 'pengbao-bot-market' : undefined,
+    now: deps.now,
+    onWarning: error => deps.onWarning?.(error)
+  }).read
 
   const respond = (body, init = {}) => Response.json(body, {
     ...init,
@@ -61,9 +108,10 @@ export function createBotsHost(config, deps = {}) {
   })
 
   const failure = (error, fallback) => {
-    const known = error instanceof DesktopBotsError
+    const known = error instanceof DesktopBotsError || error instanceof CatalogError || error instanceof BotMarketError
+    const unauthorized = error instanceof BotMarketError && error.status === 401
     return Response.json({
-      error: known ? error.message : fallback,
+      error: known ? (unauthorized ? '请重新登录鹏宝账号后再试。' : error.message) : fallback,
       ...(known && error.code !== undefined ? { code: error.code } : {})
     }, {
       status: known ? error.status : 500,
@@ -78,6 +126,73 @@ export function createBotsHost(config, deps = {}) {
         desktopVersion: process.env.DSH_CLIENT_VERSION ?? null,
         marketConfigured: Boolean(config.marketBaseUrl)
       })
+    },
+    async catalog(request) {
+      try {
+        const options = catalogReadOptions(request)
+        if (!catalogConfigured) throw new CatalogError('Bot market catalog is not configured.', 503)
+        return respond(await readCatalog(options))
+      } catch (error) {
+        return failure(error, 'Could not read the Bot catalog.')
+      }
+    },
+    async audience() {
+      try {
+        return respond(await marketClient.audience())
+      } catch (error) {
+        return failure(error, 'Could not read the Bot market audience.')
+      }
+    },
+    async manage(request) {
+      try {
+        const scope = new URL(request.url).searchParams.get('scope') ?? 'mine'
+        if (scope !== 'mine' && scope !== 'all') {
+          throw new DesktopBotsError('scope must be mine or all.', 400)
+        }
+        return respond(await marketClient.manage(scope))
+      } catch (error) {
+        return failure(error, 'Could not read managed Bot entries.')
+      }
+    },
+    async versions(request) {
+      try {
+        const id = new URL(request.url).searchParams.get('id') ?? ''
+        if (!BOT_ID_PATTERN.test(id)) throw new DesktopBotsError('A Bot entry id is required.', 400)
+        return respond(await marketClient.versions(id))
+      } catch (error) {
+        return failure(error, 'Could not read Bot versions.')
+      }
+    },
+    async icon(request) {
+      try {
+        const params = new URL(request.url).searchParams
+        const id = params.get('id') ?? ''
+        const version = params.get('version') ?? ''
+        if (!BOT_ID_PATTERN.test(id)) throw new DesktopBotsError('A Bot entry id is required.', 400)
+        if (!SEMVER_PATTERN.test(version)) throw new DesktopBotsError('A Bot version is required.', 400)
+        const upstream = await marketClient.icon(id, version)
+        const contentType = (upstream.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+        if (!ICON_CONTENT_TYPES.has(contentType)) {
+          throw new BotMarketError('The Bot icon has an unsupported content type.', 502)
+        }
+        const declared = Number(upstream.headers.get('content-length'))
+        if (Number.isFinite(declared) && declared > MAX_ICON_BYTES) {
+          await upstream.body?.cancel().catch(() => { /* Already consumed. */ })
+          throw new BotMarketError('The Bot icon is too large.', 502)
+        }
+        const bytes = Buffer.from(await upstream.arrayBuffer())
+        if (bytes.byteLength > MAX_ICON_BYTES) throw new BotMarketError('The Bot icon is too large.', 502)
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'content-type': contentType,
+            'cache-control': 'public, max-age=300',
+            'x-content-type-options': 'nosniff'
+          }
+        })
+      } catch (error) {
+        return failure(error, 'Could not read the Bot icon.')
+      }
     },
     async sessions() {
       try {
@@ -177,6 +292,11 @@ export function apply(ctx, config) {
     fetch: request => host.handlers[handler](request)
   })
   register('/api/desktop-bots/health', ['GET'], 'health')
+  register('/api/desktop-bots/catalog', ['GET'], 'catalog')
+  register('/api/desktop-bots/audience', ['GET'], 'audience')
+  register('/api/desktop-bots/manage', ['GET'], 'manage')
+  register('/api/desktop-bots/versions', ['GET'], 'versions')
+  register('/api/desktop-bots/icon', ['GET'], 'icon')
   register('/api/desktop-bots/sessions', ['GET', 'POST', 'DELETE'], request => {
     if (request.method === 'GET') return host.handlers.sessions(request)
     if (request.method === 'POST') return host.handlers.assignSession(request)
