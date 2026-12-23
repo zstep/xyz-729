@@ -1,9 +1,9 @@
 {
   "pluginName": "ds-bot",
   "version": "0.4.15",
-  "ref": "6792d48cb5e652b826a9c2ab7b3fa8520bbe5c3d",
+  "ref": "8902e29a7f7d9e97a7ea8d78a286f63bc8ef9128",
   "tarball": "vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz",
-  "sha256": "a65f1bf26772fd22a15f5e1dad29c38da8e263d464c2e164ff2a01af29dd0d21",
+  "sha256": "9554f6f6efef47359d7b7a2bbc9b991b6ee2b7aebf23285d26d482e43d864df3",
   "lockfile": "vendor/pengbao-bot/pnpm-lock.yaml",
-  "lockfileSha256": "fb4d4e657b0e8ebc634886ba9dbf261e84498a1fc26a02add067920832cd965c"
+  "lockfileSha256": "b1e6a031865ce1d1f4e246715c9014da64d6b8adf6cc68027dc19e8d2be57632"
 }
