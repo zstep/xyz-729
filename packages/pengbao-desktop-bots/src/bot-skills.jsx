@@ -2,6 +2,30 @@ import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_VALUE = Object.freeze({ skills: [], disabled: [], consent: { state: 'granted' } })
+const NAME_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/u
+const MAX_SKILL_CONTENT_BYTES = 64 * 1024
+
+function utf8ByteLength(text) {
+  const value = typeof text === 'string' ? text : ''
+  if (typeof TextEncoder === 'function') return new TextEncoder().encode(value).length
+  let bytes = 0
+  for (const char of value) {
+    const code = char.codePointAt(0)
+    bytes += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4
+  }
+  return bytes
+}
+
+function validateEditor(editor) {
+  const errors = {}
+  const name = typeof editor?.name === 'string' ? editor.name.trim() : ''
+  if (!NAME_ID_RE.test(name)) errors.name = true
+  const rawDescription = typeof editor?.description === 'string' ? editor.description : ''
+  if (rawDescription.trim() === '' || /[\r\n]/u.test(rawDescription)) errors.description = true
+  const content = typeof editor?.content === 'string' ? editor.content : ''
+  if (utf8ByteLength(content) > MAX_SKILL_CONTENT_BYTES) errors.content = true
+  return errors
+}
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -123,7 +147,15 @@ function downloadBundle(name, bundle) {
   if (document.body && typeof document.body.appendChild === 'function') document.body.appendChild(anchor)
   if (typeof anchor.click === 'function') anchor.click()
   if (typeof anchor.remove === 'function') anchor.remove()
-  if (typeof urlApi.revokeObjectURL === 'function') urlApi.revokeObjectURL(url)
+  if (typeof urlApi.revokeObjectURL === 'function') {
+    setTimeout(() => {
+      try {
+        urlApi.revokeObjectURL(url)
+      } catch {
+        // The object URL may already be released.
+      }
+    }, 0)
+  }
 }
 
 /**
@@ -136,11 +168,23 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
   const botId = isObject(bot) ? textOf(bot.id) : ''
   const [listState, setListState] = React.useState({ status: 'loading', value: null, error: null })
   const [busy, setBusy] = React.useState('')
+  const busyRef = React.useRef('')
+
+  function startBusy(token) {
+    busyRef.current = token
+    setBusy(token)
+  }
+
+  function finishBusy() {
+    busyRef.current = ''
+    setBusy('')
+  }
   const [notice, setNotice] = React.useState('')
   const [error, setError] = React.useState('')
   const [confirmDelete, setConfirmDelete] = React.useState('')
   const [editor, setEditor] = React.useState(null)
   const [editorError, setEditorError] = React.useState('')
+  const [editorErrors, setEditorErrors] = React.useState({})
 
   const load = React.useCallback(async () => {
     if (botId === '' || !runtime || typeof runtime.skillsList !== 'function') {
@@ -158,21 +202,29 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
 
   React.useEffect(() => {
     setListState({ status: 'loading', value: null, error: null })
+    busyRef.current = ''
     setBusy('')
     setNotice('')
     setError('')
     setConfirmDelete('')
     setEditor(null)
     setEditorError('')
+    setEditorErrors({})
     void load()
   }, [load])
 
   async function toggleSkill(row) {
-    if (botId === '' || busy !== '' || !runtime) return
+    if (botId === '' || busyRef.current !== '' || !runtime) return
     const name = textOf(row.name)
     if (name === '') return
     const enabling = row.enabled !== true
-    setBusy(`toggle:${name}`)
+    const currentConsent = isObject(listState.value) ? listState.value.consent : null
+    if (enabling && isObject(currentConsent) && currentConsent.state === 'required'
+      && row.templateOwned === true) {
+      setError(tr('settings.skillDriftLocked'))
+      return
+    }
+    startBusy(`toggle:${name}`)
     setError('')
     setNotice('')
     setConfirmDelete('')
@@ -185,13 +237,13 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
     } catch (failure) {
       setError(errorMessage(tr, failure))
     } finally {
-      setBusy('')
+      finishBusy()
     }
   }
 
   async function confirmConsent() {
-    if (botId === '' || busy !== '' || !runtime) return
-    setBusy('consent')
+    if (botId === '' || busyRef.current !== '' || !runtime) return
+    startBusy('consent')
     setError('')
     setNotice('')
     setConfirmDelete('')
@@ -199,31 +251,33 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
       await runtime.skillsConsent(botId)
       await load()
       onChanged?.()
-      setNotice(tr('settings.skillSaved'))
+      setNotice(tr('settings.skillConsentSaved'))
     } catch (failure) {
       setError(errorMessage(tr, failure))
     } finally {
-      setBusy('')
+      finishBusy()
     }
   }
 
   function openNewSkill() {
-    if (busy !== '') return
+    if (busyRef.current !== '') return
     setError('')
     setNotice('')
     setEditorError('')
+    setEditorErrors({})
     setConfirmDelete('')
     setEditor({ mode: 'new', originalName: '', name: '', description: '', content: '' })
   }
 
   async function openEditSkill(row) {
-    if (botId === '' || busy !== '' || !runtime) return
+    if (botId === '' || busyRef.current !== '' || !runtime) return
     const name = textOf(row.name)
     if (name === '' || typeof runtime.skillRead !== 'function') return
-    setBusy(`read:${name}`)
+    startBusy(`read:${name}`)
     setError('')
     setNotice('')
     setEditorError('')
+    setEditorErrors({})
     setConfirmDelete('')
     try {
       const result = await runtime.skillRead(botId, name)
@@ -237,28 +291,37 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
     } catch (failure) {
       setError(errorMessage(tr, failure))
     } finally {
-      setBusy('')
+      finishBusy()
     }
   }
 
   function updateEditor(field, value) {
     setEditor(prev => (prev === null ? prev : { ...prev, [field]: value }))
     setEditorError('')
+    setEditorErrors(prev => {
+      if (!Object.prototype.hasOwnProperty.call(prev, field)) return prev
+      const next = { ...prev }
+      delete next[field]
+      return next
+    })
   }
 
   function closeEditor() {
-    if (busy !== '') return
+    if (busyRef.current !== '') return
     setEditor(null)
     setEditorError('')
+    setEditorErrors({})
   }
 
   async function saveEditor() {
-    if (botId === '' || busy !== '' || editor === null || !runtime) return
+    if (botId === '' || busyRef.current !== '' || editor === null || !runtime) return
+    const errors = validateEditor(editor)
+    setEditorErrors(errors)
+    setEditorError('')
+    if (Object.keys(errors).length > 0) return
     const name = editor.name.trim()
     const description = editor.description.trim()
-    if (name === '' || description === '') return
-    setBusy('save')
-    setEditorError('')
+    startBusy('save')
     try {
       await runtime.skillSave(botId, { name, description, content: editor.content })
       setEditor(null)
@@ -268,37 +331,42 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
     } catch (failure) {
       setEditorError(errorMessage(tr, failure))
     } finally {
-      setBusy('')
+      finishBusy()
     }
   }
 
   async function handleImportFile(event) {
     const input = event?.target
     const file = input && input.files && input.files.length > 0 ? input.files[0] : null
-    if (input) {
+    const clearInput = () => {
+      if (!input) return
       try {
         input.value = ''
       } catch {
         // Some test doubles expose a read-only file input value.
       }
     }
-    if (!file || botId === '' || busy !== '' || !runtime) return
+    if (!file || botId === '' || busyRef.current !== '' || !runtime) {
+      clearInput()
+      return
+    }
+    clearInput()
+    startBusy('import')
     setError('')
     setNotice('')
     setConfirmDelete('')
-    let parsed
     try {
-      parsed = JSON.parse(await readFileText(file))
-    } catch {
-      setError(tr('settings.skillImportInvalid'))
-      return
-    }
-    if (!isObject(parsed)) {
-      setError(tr('settings.skillImportInvalid'))
-      return
-    }
-    setBusy('import')
-    try {
+      let parsed
+      try {
+        parsed = JSON.parse(await readFileText(file))
+      } catch {
+        setError(tr('settings.skillImportInvalid'))
+        return
+      }
+      if (!isObject(parsed)) {
+        setError(tr('settings.skillImportInvalid'))
+        return
+      }
       await runtime.skillImport(botId, parsed)
       await load()
       onChanged?.()
@@ -306,15 +374,15 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
     } catch (failure) {
       setError(errorMessage(tr, failure))
     } finally {
-      setBusy('')
+      finishBusy()
     }
   }
 
   async function exportSkill(row) {
-    if (botId === '' || busy !== '' || !runtime) return
+    if (botId === '' || busyRef.current !== '' || !runtime) return
     const name = textOf(row.name)
     if (name === '') return
-    setBusy(`export:${name}`)
+    startBusy(`export:${name}`)
     setError('')
     setNotice('')
     try {
@@ -324,15 +392,15 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
     } catch (failure) {
       setError(errorMessage(tr, failure))
     } finally {
-      setBusy('')
+      finishBusy()
     }
   }
 
   async function deleteSkill(row) {
-    if (botId === '' || busy !== '' || !runtime) return
+    if (botId === '' || busyRef.current !== '' || !runtime) return
     const name = textOf(row.name)
     if (name === '') return
-    setBusy(`delete:${name}`)
+    startBusy(`delete:${name}`)
     setError('')
     setNotice('')
     try {
@@ -344,7 +412,7 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
     } catch (failure) {
       setError(errorMessage(tr, failure))
     } finally {
-      setBusy('')
+      finishBusy()
     }
   }
 
@@ -352,8 +420,14 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
   const groups = value === null ? [] : skillGroups(value)
   const consent = value === null ? null : value.consent
   const consentRequired = isObject(consent) && consent.state === 'required'
-  const drifted = value === null ? [] : value.disabled
-  const canSaveEditor = busy === '' && editor !== null && editor.name.trim() !== '' && editor.description.trim() !== ''
+  // The list payload exposes only the combined `disabled` array, so only
+  // template-owned disabled rows are treated as drifted; manually disabled
+  // user skills stay out of the consent list.
+  const driftedSkills = consentRequired && value !== null
+    ? value.skills.filter(skill => isObject(skill) && skill.templateOwned === true && skill.enabled === false)
+    : []
+  const driftedNames = new Set(driftedSkills.map(skill => textOf(skill.name)).filter(name => name !== ''))
+  const canSaveEditor = busy === '' && editor !== null
 
   function renderRow(row) {
     const name = textOf(row.name)
@@ -362,6 +436,7 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
     const path = textOf(row.path)
     const editable = isEditableSkill(row)
     const enabled = row.enabled === true
+    const driftLocked = driftedNames.has(name)
     return (
       <li
         key={`${textOf(row.source)}:${name}`}
@@ -383,12 +458,16 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
               className="dshBotsBtn dshBotsBtnSmall"
               data-skill-toggle
               data-skill-enabled={enabled ? 'true' : 'false'}
+              data-skill-drift-locked={driftLocked ? 'true' : 'false'}
               aria-pressed={enabled ? 'true' : 'false'}
-              disabled={busy !== ''}
+              disabled={busy !== '' || driftLocked}
               onClick={() => { void toggleSkill(row) }}
             >
               {tr(enabled ? 'settings.skillEnabled' : 'settings.skillDisabled')}
             </button>
+            {driftLocked ? (
+              <span className="dshBotsHint" data-skill-drift-locked-hint>{tr('settings.skillDriftLocked')}</span>
+            ) : null}
             <button
               type="button"
               className="dshBotsBtn dshBotsBtnSmall"
@@ -495,9 +574,9 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
             <div className="dshBotsSkillConsent" data-skill-consent-card>
               <span className="dshBotsCardTitle">{tr('settings.skillConsentTitle')}</span>
               <span className="dshBotsHint">{tr('settings.skillConsentHint')}</span>
-              {drifted.length > 0 ? (
+              {driftedNames.size > 0 ? (
                 <div className="dshBotsChips">
-                  {drifted.map(name => (
+                  {[...driftedNames].map(name => (
                     <span key={name} className="dshBotsBadge" data-skill-consent-item={name}>{name}</span>
                   ))}
                 </div>
@@ -554,6 +633,11 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
                   disabled={busy !== ''}
                   onChange={event => updateEditor('name', event.target.value)}
                 />
+                {editorErrors.name ? (
+                  <p className="dshBotsError" role="alert" data-skill-field-error="name">
+                    {tr('settings.skillNameInvalid')}
+                  </p>
+                ) : null}
               </div>
               <div className="dshBotsField">
                 <label htmlFor="dsh-bots-skill-description">{tr('settings.skillDescription')}</label>
@@ -565,6 +649,11 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
                   disabled={busy !== ''}
                   onChange={event => updateEditor('description', event.target.value)}
                 />
+                {editorErrors.description ? (
+                  <p className="dshBotsError" role="alert" data-skill-field-error="description">
+                    {tr('settings.skillDescriptionInvalid')}
+                  </p>
+                ) : null}
               </div>
               <div className="dshBotsField">
                 <label htmlFor="dsh-bots-skill-content">{tr('settings.skillContent')}</label>
@@ -575,6 +664,11 @@ export function BotSkillsSection({ bot, runtime, t, locale, onChanged }) {
                   disabled={busy !== ''}
                   onChange={event => updateEditor('content', event.target.value)}
                 />
+                {editorErrors.content ? (
+                  <p className="dshBotsError" role="alert" data-skill-field-error="content">
+                    {tr('settings.skillContentTooLarge')}
+                  </p>
+                ) : null}
               </div>
             </div>
             <div className="dshBotsModalFooter">

@@ -58,8 +58,12 @@ function skillsFixture(overrides = {}) {
 
 function skillRuntime(initialResult) {
   let result = initialResult
+  const calls = []
   const runtime = {
-    skillsList: vi.fn(async () => result),
+    skillsList: vi.fn(async () => {
+      calls.push('list')
+      return result
+    }),
     skillRead: vi.fn(async (botId, name) => ({
       name,
       description: '写 OKR',
@@ -85,6 +89,7 @@ function skillRuntime(initialResult) {
       return { consent: result.consent, disabled: result.disabled ?? [], skills: result.skills }
     }),
     skillDisable: vi.fn(async (botId, name) => {
+      calls.push('disable')
       result = {
         ...result,
         disabled: [...new Set([...(result.disabled ?? []), name])],
@@ -93,6 +98,7 @@ function skillRuntime(initialResult) {
       return { disabled: result.disabled, skills: result.skills, consent: result.consent }
     }),
     skillEnable: vi.fn(async (botId, name) => {
+      calls.push('enable')
       result = {
         ...result,
         disabled: (result.disabled ?? []).filter(item => item !== name),
@@ -101,7 +107,7 @@ function skillRuntime(initialResult) {
       return { disabled: result.disabled, skills: result.skills, consent: result.consent }
     })
   }
-  return { runtime, setResult(next) { result = next } }
+  return { runtime, calls, setResult(next) { result = next } }
 }
 
 let dom
@@ -271,7 +277,7 @@ describe('BotSkillsSection', () => {
   })
 
   it('disables and re-enables a Bot skill through the toggle and reloads the list', async () => {
-    const { runtime } = skillRuntime(skillsFixture())
+    const { runtime, calls } = skillRuntime(skillsFixture())
     await renderSection({ runtime })
     await waitFor(() => container.querySelector('[data-settings-skill="okr-writer"]'))
     expect(runtime.skillsList).toHaveBeenCalledTimes(1)
@@ -279,6 +285,7 @@ describe('BotSkillsSection', () => {
     await click(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]'))
     await waitFor(() => runtime.skillsList.mock.calls.length >= 2)
     expect(runtime.skillDisable).toHaveBeenCalledWith('b1', 'okr-writer')
+    expect(calls).toEqual(['list', 'disable', 'list'])
     await waitFor(() => (
       container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]')?.getAttribute('data-skill-enabled') === 'false'
     ))
@@ -288,11 +295,96 @@ describe('BotSkillsSection', () => {
     await click(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]'))
     await waitFor(() => runtime.skillsList.mock.calls.length >= 3)
     expect(runtime.skillEnable).toHaveBeenCalledWith('b1', 'okr-writer')
+    expect(calls).toEqual(['list', 'disable', 'list', 'enable', 'list'])
     await waitFor(() => (
       container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]')?.getAttribute('data-skill-enabled') === 'true'
     ))
     expect(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]').textContent)
       .toContain(resolveMessage('zh', 'settings.skillEnabled'))
+  })
+
+  it('guards against re-entrant toggle requests while a mutation is in flight', async () => {
+    const { runtime, calls, setResult } = skillRuntime(skillsFixture())
+    let release
+    runtime.skillDisable.mockImplementationOnce((botId, name) => {
+      calls.push('disable')
+      return new Promise(resolve => {
+        release = () => {
+          setResult(skillsFixture({
+            skills: skillsFixture().skills.map(skill => (skill.name === name ? { ...skill, enabled: false } : skill)),
+            disabled: [name]
+          }))
+          resolve({})
+        }
+      })
+    })
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-settings-skill="okr-writer"]'))
+
+    await act(async () => {
+      const toggle = container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]')
+      toggle.click()
+      toggle.click()
+      await Promise.resolve()
+    })
+    expect(runtime.skillDisable).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]').disabled).toBe(true)
+
+    await act(async () => {
+      release()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await waitFor(() => runtime.skillsList.mock.calls.length >= 2)
+    expect(runtime.skillDisable).toHaveBeenCalledTimes(1)
+    expect(calls).toEqual(['list', 'disable', 'list'])
+    expect(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]').disabled).toBe(false)
+    expect(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]').getAttribute('data-skill-enabled'))
+      .toBe('false')
+  })
+
+  it('keeps state clean and maps read-only failures when disabling fails', async () => {
+    const { runtime } = skillRuntime(skillsFixture())
+    runtime.skillDisable.mockRejectedValueOnce(new BotRpcError('bot/read-only', 'read only', 403))
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-settings-skill="okr-writer"]'))
+
+    await click(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]'))
+    await waitFor(() => (
+      (container.querySelector('[data-skill-error]')?.textContent ?? '').includes(resolveMessage('zh', 'error.readOnly'))
+    ))
+    expect(runtime.skillsList).toHaveBeenCalledTimes(1)
+    expect(runtime.skillEnable).not.toHaveBeenCalled()
+    const toggle = container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]')
+    expect(toggle.disabled).toBe(false)
+    expect(toggle.getAttribute('data-skill-enabled')).toBe('true')
+  })
+
+  it('maps consent-required enable failures to a specific message and keeps state clean', async () => {
+    const { runtime } = skillRuntime(skillsFixture({
+      skills: [{
+        name: 'okr-writer',
+        description: '写 OKR',
+        source: 'project',
+        editable: true,
+        enabled: false,
+        templateOwned: false
+      }],
+      disabled: ['okr-writer'],
+      consent: { state: 'granted', fingerprint: 'f'.repeat(64) }
+    }))
+    runtime.skillEnable.mockRejectedValueOnce(new BotRpcError('bot/consent-required', 'changed', 403))
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-settings-skill="okr-writer"]'))
+
+    await click(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]'))
+    await waitFor(() => (
+      (container.querySelector('[data-skill-error]')?.textContent ?? '').includes(resolveMessage('zh', 'error.consentRequired'))
+    ))
+    expect(runtime.skillsList).toHaveBeenCalledTimes(1)
+    expect(runtime.skillDisable).not.toHaveBeenCalled()
+    const toggle = container.querySelector('[data-settings-skill="okr-writer"] [data-skill-toggle]')
+    expect(toggle.disabled).toBe(false)
+    expect(toggle.getAttribute('data-skill-enabled')).toBe('false')
   })
 
   it('creates a new skill through the editor, saves it and reloads the list', async () => {
@@ -341,7 +433,7 @@ describe('BotSkillsSection', () => {
     expect(runtime.skillsList).toHaveBeenCalledTimes(listings)
   })
 
-  it('shows the consent card for drifted skills and re-enables them after confirmation', async () => {
+  it('lists only drifted template skills in the consent card, locks their toggle and re-enables after confirmation', async () => {
     const { runtime } = skillRuntime(skillsFixture({
       skills: [
         {
@@ -351,9 +443,17 @@ describe('BotSkillsSection', () => {
           editable: true,
           enabled: false,
           templateOwned: true
+        },
+        {
+          name: 'manual-skill',
+          description: '手动停用的技能',
+          source: 'project',
+          editable: true,
+          enabled: false,
+          templateOwned: false
         }
       ],
-      disabled: ['demo-skill'],
+      disabled: ['demo-skill', 'manual-skill'],
       consent: { state: 'required', fingerprint: 'a'.repeat(64) }
     }))
     const { onChanged } = await renderSection({ runtime })
@@ -362,15 +462,132 @@ describe('BotSkillsSection', () => {
     const card = container.querySelector('[data-skill-consent-card]')
     expect(card.textContent).toContain(resolveMessage('zh', 'settings.skillConsentTitle'))
     expect(card.textContent).toContain(resolveMessage('zh', 'settings.skillConsentHint'))
-    expect(card.textContent).toContain('demo-skill')
+    expect(card.querySelectorAll('[data-skill-consent-item]')).toHaveLength(1)
     expect(card.querySelector('[data-skill-consent-item="demo-skill"]')).toBeTruthy()
+    expect(card.querySelector('[data-skill-consent-item="manual-skill"]')).toBeNull()
+    expect(card.textContent).not.toContain('manual-skill')
+
+    const driftedToggle = container.querySelector('[data-settings-skill="demo-skill"] [data-skill-toggle]')
+    expect(driftedToggle.disabled).toBe(true)
+    expect(driftedToggle.getAttribute('data-skill-drift-locked')).toBe('true')
+    expect(container.querySelector('[data-settings-skill="demo-skill"] [data-skill-drift-locked-hint]').textContent)
+      .toContain(resolveMessage('zh', 'settings.skillDriftLocked'))
+    await click(driftedToggle)
+    expect(runtime.skillEnable).not.toHaveBeenCalled()
+
+    const manualToggle = container.querySelector('[data-settings-skill="manual-skill"] [data-skill-toggle]')
+    expect(manualToggle.disabled).toBe(false)
+    expect(manualToggle.getAttribute('data-skill-drift-locked')).toBe('false')
 
     await click(card.querySelector('[data-skill-consent-confirm]'))
     await waitFor(() => runtime.skillsConsent.mock.calls.length === 1)
     expect(runtime.skillsConsent).toHaveBeenCalledWith('b1')
     await waitFor(() => runtime.skillsList.mock.calls.length >= 2)
     await waitFor(() => container.querySelector('[data-skill-consent-card]') === null)
+    await waitFor(() => (
+      (container.querySelector('[data-skill-notice]')?.textContent ?? '').includes(resolveMessage('zh', 'settings.skillConsentSaved'))
+    ))
     expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('keeps the consent card and shows an error when confirmation fails', async () => {
+    const { runtime } = skillRuntime(skillsFixture({
+      skills: [{
+        name: 'demo-skill',
+        description: '模板技能',
+        source: 'project',
+        editable: true,
+        enabled: false,
+        templateOwned: true
+      }],
+      disabled: ['demo-skill'],
+      consent: { state: 'required', fingerprint: 'a'.repeat(64) }
+    }))
+    runtime.skillsConsent.mockRejectedValueOnce(new BotRpcError('bot/read-only', 'read only', 403))
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-skill-consent-card]'))
+
+    await click(container.querySelector('[data-skill-consent-confirm]'))
+    await waitFor(() => (
+      (container.querySelector('[data-skill-error]')?.textContent ?? '').includes(resolveMessage('zh', 'error.readOnly'))
+    ))
+    expect(container.querySelector('[data-skill-consent-card]')).toBeTruthy()
+    expect(runtime.skillsList).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-skill-consent-confirm]').disabled).toBe(false)
+  })
+
+  it('validates skill name, description and content size before saving', async () => {
+    const { runtime } = skillRuntime(skillsFixture())
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-skill-new]'))
+    await click(container.querySelector('[data-skill-new]'))
+    await waitFor(() => container.querySelector('[data-skill-editor="new"]'))
+
+    await click(container.querySelector('[data-skill-save]'))
+    expect(runtime.skillSave).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-skill-field-error="name"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.skillNameInvalid'))
+    expect(container.querySelector('[data-skill-field-error="description"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.skillDescriptionInvalid'))
+
+    await changeValue(container.querySelector('[data-skill-field="name"]'), 'Bad Name')
+    await changeValue(container.querySelector('[data-skill-field="description"]'), '生成周报')
+    await changeValue(container.querySelector('[data-skill-field="content"]'), 'x'.repeat(64 * 1024 + 1))
+    await click(container.querySelector('[data-skill-save]'))
+    expect(runtime.skillSave).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-skill-field-error="name"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.skillNameInvalid'))
+    expect(container.querySelector('[data-skill-field-error="description"]')).toBeNull()
+    expect(container.querySelector('[data-skill-field-error="content"]').textContent)
+      .toContain(resolveMessage('zh', 'settings.skillContentTooLarge'))
+
+    await changeValue(container.querySelector('[data-skill-field="name"]'), 'weekly-report')
+    await changeValue(container.querySelector('[data-skill-field="content"]'), '# 周报')
+    await click(container.querySelector('[data-skill-save]'))
+    await waitFor(() => runtime.skillSave.mock.calls.length === 1)
+    expect(runtime.skillSave).toHaveBeenCalledWith('b1', {
+      name: 'weekly-report',
+      description: '生成周报',
+      content: '# 周报'
+    })
+  })
+
+  it('keeps the editor open and shows the error when saving fails', async () => {
+    const { runtime } = skillRuntime(skillsFixture())
+    runtime.skillSave.mockRejectedValueOnce(new BotRpcError('bot/read-only', 'read only', 403))
+    const { onChanged } = await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-skill-new]'))
+    await click(container.querySelector('[data-skill-new]'))
+    await waitFor(() => container.querySelector('[data-skill-editor="new"]'))
+    await changeValue(container.querySelector('[data-skill-field="name"]'), 'weekly-report')
+    await changeValue(container.querySelector('[data-skill-field="description"]'), '生成周报')
+    await changeValue(container.querySelector('[data-skill-field="content"]'), '# 周报')
+
+    await click(container.querySelector('[data-skill-save]'))
+    await waitFor(() => (
+      (container.querySelector('[data-skill-error]')?.textContent ?? '').includes(resolveMessage('zh', 'error.readOnly'))
+    ))
+    expect(container.querySelector('[data-skill-editor="new"]')).toBeTruthy()
+    expect(container.querySelector('[data-skill-save]').disabled).toBe(false)
+    expect(runtime.skillsList).toHaveBeenCalledTimes(1)
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('keeps the delete confirmation and shows an error when deletion fails', async () => {
+    const { runtime } = skillRuntime(skillsFixture())
+    runtime.skillDelete.mockRejectedValueOnce(new BotRpcError('bot/not-found', 'gone', 404))
+    await renderSection({ runtime })
+    await waitFor(() => container.querySelector('[data-settings-skill="okr-writer"]'))
+    await click(container.querySelector('[data-settings-skill="okr-writer"] [data-skill-delete]'))
+    await waitFor(() => container.querySelector('[data-skill-delete-confirm]'))
+
+    await click(container.querySelector('[data-skill-delete-confirm]'))
+    await waitFor(() => (
+      (container.querySelector('[data-skill-error]')?.textContent ?? '').includes(resolveMessage('zh', 'error.notFound'))
+    ))
+    expect(container.querySelector('[data-settings-skill="okr-writer"]')).toBeTruthy()
+    expect(container.querySelector('[data-skill-delete-confirm]').disabled).toBe(false)
+    expect(runtime.skillsList).toHaveBeenCalledTimes(1)
   })
 
   it('edits an existing skill with a read-only name and confirms deletion before removing it', async () => {

@@ -117,6 +117,8 @@ describe('errorMessage', () => {
     ['bot/not-found', 404, 'error.notFound'],
     ['bot/stale', 409, 'error.stale'],
     ['bot/refused', 403, 'error.refused'],
+    ['bot/consent-required', 403, 'error.consentRequired'],
+    ['bot/read-only', 403, 'error.readOnly'],
     ['bot/desktop-too-old', 409, 'error.desktopTooOld'],
     ['bot/error', 500, 'error.failed']
   ]
