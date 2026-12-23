@@ -23,9 +23,10 @@ function jsExpr(expression: string): Scalar<string> {
 }
 
 function declaredHostPluginRows(metadata: unknown): DesktopInsertRow[] {
-  // Pengbao's built-ins have their own composition and disable rules. The
-  // Studio wrapper is installation-resolved but is mounted by the Profile.
-  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen'])
+  // Pengbao's built-ins and the desktop bots host have their own composition
+  // and disable rules. The Studio wrapper is installation-resolved but is
+  // mounted by the Profile.
+  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots'])
   return (parseDeclaredHostPlugins(metadata) ?? [])
     .filter(name => !managed.has(name))
     .map(name => ({ id: name, name }))
@@ -90,6 +91,16 @@ function desktopNormalRows(): DesktopInsertRow[] {
         // The team plugin market overlay adds the authenticated catalog URL
         // and loopback capability after account activation.
         root: jsExpr("dshHomePath('desktop-team-plugins')")
+      }
+    },
+    {
+      id: 'pengbao-desktop-bots',
+      name: 'pengbao-desktop-bots',
+      config: {
+        // The bot market overlay adds the authenticated catalog URL and
+        // loopback capability after account activation.
+        root: jsExpr("dshHomePath('desktop-bots')"),
+        botRoot: jsExpr("dshHomePath('bot')")
       }
     },
     {

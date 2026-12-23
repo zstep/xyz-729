@@ -55,6 +55,20 @@ describe('GitHub release contract', () => {
     expect(peerOnlyRuntimePackages).toEqual([])
   })
 
+  it('declares the desktop bots host plugin as a local installation plugin', async () => {
+    const packageJson = JSON.parse(
+      await readFile(path.join(projectRoot, 'package.json'), 'utf8')
+    ) as {
+      dependencies: Record<string, string>
+      dshDesktopHostPlugins?: string[]
+      build: { extraMetadata?: { dshDesktopHostPlugins?: string[] } }
+    }
+
+    expect(packageJson.dependencies['pengbao-desktop-bots']).toBe('file:packages/pengbao-desktop-bots')
+    expect(packageJson.dshDesktopHostPlugins).toContain('pengbao-desktop-bots')
+    expect(packageJson.build.extraMetadata?.dshDesktopHostPlugins).toEqual(packageJson.dshDesktopHostPlugins)
+  })
+
   it('vendors upstream-new closure packages as file: production deps with no registry resolution', async () => {
     const packageJson = JSON.parse(
       await readFile(path.join(projectRoot, 'package.json'), 'utf8')

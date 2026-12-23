@@ -48,6 +48,14 @@
     - id: pengbao-desktop-web-search
       name: pengbao-desktop-web-search
 
+    # Bot metadata lives under the account DSH home; the managed overlay
+    # supplies the per-launch loopback market lease.
+    - id: pengbao-desktop-bots
+      name: pengbao-desktop-bots
+      config:
+        root: !!js dshHomePath('desktop-bots')
+        botRoot: !!js dshHomePath('bot')
+
     - id: pengbao-desktop-workbenches
       name: pengbao-desktop-workbenches
       config:

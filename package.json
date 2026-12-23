@@ -292,6 +292,7 @@
     "@deepseek-ai/libreoffice-kit-wasm": "0.2.4",
     "@deepseek-ai/schemastery": "3.20.0",
     "css-tree": "3.2.1",
+    "pengbao-desktop-bots": "file:packages/pengbao-desktop-bots",
     "pengbao-desktop-client-ui": "file:packages/pengbao-desktop-client-ui",
     "pengbao-desktop-hmr-fallback": "file:packages/pengbao-desktop-hmr-fallback",
     "pengbao-desktop-imagegen": "file:packages/pengbao-desktop-imagegen",
@@ -352,7 +353,8 @@
       "dshDesktopHostPlugins": [
         "pengbao-desktop-model-service",
         "dsh-image-generation",
-        "pengbao-desktop-imagegen"
+        "pengbao-desktop-imagegen",
+        "pengbao-desktop-bots"
       ],
       "dshDesktopUpdates": {
         "updatesBaseUrl": "https://pengbao.ecombus.net/api/desktop/downloads/",
@@ -648,6 +650,7 @@
   "dshDesktopHostPlugins": [
     "pengbao-desktop-model-service",
     "dsh-image-generation",
-    "pengbao-desktop-imagegen"
+    "pengbao-desktop-imagegen",
+    "pengbao-desktop-bots"
   ]
 }

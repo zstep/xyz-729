@@ -77,6 +77,14 @@ describe('explicit Desktop product plugin selection', () => {
           root: { __jsExpr: "dshHomePath('desktop-workbenches')" }
         }
       })
+      expect(rows.find(row => row.id === 'pengbao-desktop-bots')).toEqual({
+        id: 'pengbao-desktop-bots',
+        name: 'pengbao-desktop-bots',
+        config: {
+          root: { __jsExpr: "dshHomePath('desktop-bots')" },
+          botRoot: { __jsExpr: "dshHomePath('bot')" }
+        }
+      })
       expect(rows.find(row => row.id === 'dsh-ppt-composer')).toEqual({
         id: 'dsh-ppt-composer',
         name: 'dsh-ppt-composer',
@@ -85,6 +93,15 @@ describe('explicit Desktop product plugin selection', () => {
     } finally {
       await rm(home, { recursive: true, force: true })
     }
+  })
+
+  it('mounts the desktop bots host once even when declared as an installation plugin', () => {
+    const rows = insertRows(parse(buildDesktopProductPatch({
+      dshDesktopHostPlugins: ['pengbao-desktop-bots']
+    }), { logLevel: 'silent' }) as unknown[])
+    const bots = rows.filter(row => row.id === 'pengbao-desktop-bots')
+    expect(bots).toHaveLength(1)
+    expect(bots[0]).toMatchObject({ id: 'pengbao-desktop-bots', name: 'pengbao-desktop-bots' })
   })
 
   it.each([
@@ -124,9 +141,13 @@ describe('explicit Desktop product plugin selection', () => {
         disabled: true
       })
 
+      expect(insertRows(normalEntries).some(row => row.name === 'pengbao-desktop-bots')).toBe(true)
+
       const safe = await writeDesktopProductPatch(home, 'safe', declared)
       const safeEntries = loadOverlayPatches('test', safe)
       expect(insertRows(safeEntries).map(row => row.name)).toEqual(['pengbao-desktop-client-ui'])
+      expect(insertRows(safeEntries).some(row => row.name === 'pengbao-desktop-bots')).toBe(false)
+      expect(DESKTOP_SAFE_PRODUCT_PATCH).not.toContain('pengbao-desktop-bots')
     } finally {
       await rm(home, { recursive: true, force: true })
     }
