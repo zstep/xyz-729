@@ -40,10 +40,6 @@ function firstString(...values) {
   return ''
 }
 
-function charLength(value) {
-  return Array.from(typeof value === 'string' ? value : '').length
-}
-
 /**
  * Increments the patch number of a SemVer string (`1.2.3` → `1.2.4`).
  * Prerelease/build suffixes are dropped; invalid versions return ''.
@@ -206,10 +202,18 @@ function mergeManifestDefaults(prev, manifest, existing, touched) {
     if (typeof value === 'string' && value !== '') next[key] = value
   }
   setIfEmpty('title', firstString(existing?.title, existing?.name, manifest.name))
-  setIfEmpty('descriptionZh', firstString(manifest.description))
+  setIfEmpty('descriptionZh', firstString(manifest.description, existing?.descriptionZh))
   setIfEmpty('descriptionEn', firstString(existing?.descriptionEn, manifest.descriptionEn))
-  setIfEmpty('category', firstString(manifest.category, 'other'))
-  setIfEmpty('license', firstString(manifest.license, 'Internal'))
+  const manifestCategory = firstString(manifest.category)
+  const categoryDefault = manifestCategory !== '' && manifestCategory !== 'other'
+    ? manifestCategory
+    : firstString(existing?.category, manifestCategory, 'other')
+  setIfEmpty('category', categoryDefault)
+  const manifestLicense = firstString(manifest.license)
+  const licenseDefault = manifestLicense !== '' && manifestLicense !== 'Internal'
+    ? manifestLicense
+    : firstString(existing?.license, manifestLicense, 'Internal')
+  setIfEmpty('license', licenseDefault)
   const versionDefault = existing
     ? (bumpPatch(existing.version) || firstString(manifest.version))
     : firstString(manifest.version)
@@ -228,8 +232,9 @@ function teamsOf(audience, existing) {
     seen.add(id)
     list.push({ id, name: firstString(team.name, id) })
   }
+  const isAdmin = firstString(audience?.user?.role).toLowerCase() === 'admin'
   const existingTeamId = firstString(existing?.teamId)
-  if (existingTeamId !== '' && !seen.has(existingTeamId)) {
+  if (existingTeamId !== '' && !seen.has(existingTeamId) && isAdmin) {
     list.unshift({
       id: existingTeamId,
       name: firstString(existing?.teamName, existing?.team, existingTeamId)
@@ -319,11 +324,11 @@ export function BotPublishDialog({
       .then(() => runtime.exportTemplate(botId))
       .then(result => {
         if (cancelled) return
-        if (!isObject(result) || !isObject(result.manifest)) {
+        if (!isObject(result) || !isObject(result.manifest) || !isObject(result.files)) {
           setExportState({ status: 'error', manifest: null, files: null, error: null })
           return
         }
-        const files = isObject(result.files) ? result.files : {}
+        const files = result.files
         setExportState({ status: 'ready', manifest: result.manifest, files, error: null })
         setForm(prev => mergeManifestDefaults(prev, result.manifest, existingRef.current, touchedRef.current))
       }, failure => {
@@ -365,6 +370,7 @@ export function BotPublishDialog({
   const allowedScopes = React.useMemo(() => allowedScopesOf(audience), [audience])
   const scopeKey = allowedScopes.join('|')
   const teamList = React.useMemo(() => teamsOf(audience, existing), [audience, existingKey])
+  const teamsKey = teamList.map(team => team.id).join('|')
 
   React.useEffect(() => {
     if (!open || audienceState.status !== 'ready') return
@@ -376,6 +382,15 @@ export function BotPublishDialog({
       return { ...prev, scope: nextScope }
     })
   }, [open, audienceState.status, audienceState.data, scopeKey])
+
+  React.useEffect(() => {
+    if (!open || audienceState.status !== 'ready') return
+    setForm(prev => {
+      if (prev.scope !== 'team' || prev.teamId === '') return prev
+      if (teamList.some(team => team.id === prev.teamId)) return prev
+      return { ...prev, teamId: '' }
+    })
+  }, [open, audienceState.status, audienceState.data, teamsKey])
 
   React.useEffect(() => {
     if (!open) return undefined
@@ -416,14 +431,14 @@ export function BotPublishDialog({
     license: form.license.trim(),
     version: form.version.trim()
   }
-  const titleValid = charLength(trimmed.title) >= 1 && charLength(trimmed.title) <= TITLE_MAX
-  const descriptionZhValid = charLength(trimmed.descriptionZh) >= 1 && charLength(trimmed.descriptionZh) <= DESCRIPTION_MAX
-  const descriptionEnValid = charLength(trimmed.descriptionEn) <= DESCRIPTION_MAX
-  const licenseValid = charLength(trimmed.license) >= 1 && charLength(trimmed.license) <= LICENSE_MAX
+  const titleValid = trimmed.title.length >= 1 && trimmed.title.length <= TITLE_MAX
+  const descriptionZhValid = trimmed.descriptionZh.length >= 1 && trimmed.descriptionZh.length <= DESCRIPTION_MAX
+  const descriptionEnValid = trimmed.descriptionEn.length <= DESCRIPTION_MAX
+  const licenseValid = trimmed.license.length >= 1 && trimmed.license.length <= LICENSE_MAX
   const versionValid = SEMVER_RE.test(trimmed.version)
   const scopeValid = allowedScopes.includes(form.scope)
   const teamValid = form.scope === 'team'
-    ? (teamList.length > 0 && trimmed.teamId !== '')
+    ? (teamList.length > 0 && trimmed.teamId !== '' && teamList.some(team => team.id === trimmed.teamId))
     : true
   const canSubmit = !busy
     && exportReady

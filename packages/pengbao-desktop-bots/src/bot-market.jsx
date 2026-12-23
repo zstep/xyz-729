@@ -372,7 +372,8 @@ export function BotMarketPage({
   refreshCatalog,
   onTabChange,
   onDismissNotice,
-  notice
+  notice,
+  publishRevision = 0
 }) {
   void sessions
   void ui
@@ -396,6 +397,7 @@ export function BotMarketPage({
 
   const manageSeq = React.useRef(0)
   const versionsSeq = React.useRef({})
+  const publishRevisionRef = React.useRef(publishRevision)
   const detailCacheRef = React.useRef(new Map())
   const detailDialogRef = React.useRef(null)
   const detailKey = detailEntry !== null ? entryKeyOf(detailEntry) : ''
@@ -540,6 +542,18 @@ export function BotMarketPage({
       setVersionsById(prev => ({ ...prev, [id]: { status: 'error', versions: [], error } }))
     }
   }, [api])
+
+  React.useEffect(() => {
+    if (publishRevision === publishRevisionRef.current) return
+    publishRevisionRef.current = publishRevision
+    // A publish can add a version and move the latest pointer, so drop the
+    // cached version lists and re-fetch the open manage view.
+    versionsSeq.current = {}
+    setVersionsById({})
+    const scope = activeTab === 'admin' ? 'all' : activeTab === 'mine' ? 'mine' : null
+    if (scope !== null) void loadManage(scope)
+    if (typeof expandedId === 'string' && expandedId !== '') void loadVersions(expandedId)
+  }, [publishRevision, activeTab, expandedId, loadManage, loadVersions])
 
   const reloadAfterWrite = React.useCallback(async scope => {
     let refreshPromise

@@ -649,6 +649,157 @@ describe('BotPublishDialog', () => {
     expect(container.querySelector('[data-publish-field="scope"]').value).toBe('team')
     expect(container.querySelector('[data-publish-field="teamId"]').value).toBe('t1')
   })
+
+  it('market_publish_new_version_refreshes_manage_row_and_versions', async () => {
+    const bot = botFixture()
+    const baseEntry = {
+      id: 'm1',
+      packageId: 'sales-bot',
+      sourceType: 'team',
+      teamId: 't1',
+      teamName: '产品团队',
+      title: '销售 Bot 旧版',
+      descriptionZh: '旧简介',
+      descriptionEn: 'Old description',
+      category: 'sales',
+      license: 'Apache-2.0',
+      version: '1.2.0',
+      latestVersion: '1.2.0',
+      status: 'active',
+      owner: 'Alice',
+      mine: true
+    }
+    const updatedEntry = { ...baseEntry, version: '1.2.1', latestVersion: '1.2.1' }
+    let published = false
+    const manage = vi.fn(async scope => ({ bots: scope === 'mine' ? [published ? updatedEntry : baseEntry] : [] }))
+    const versions = vi.fn(async () => ({
+      versions: published
+        ? [{ version: '1.2.1', latest: true }, { version: '1.2.0', latest: false }]
+        : [{ version: '1.2.0', latest: true }]
+    }))
+    const store = createFakeStore(snapshotFixture({ bots: [bot] }))
+    const api = apiWith({
+      manage,
+      versions,
+      publish: vi.fn(async () => {
+        published = true
+        return { bot: updatedEntry, version: '1.2.1' }
+      }),
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' }))
+    })
+    const runtime = {
+      avatar: vi.fn(async () => null),
+      exportTemplate: vi.fn(async () => exportedFixture()),
+      linkSession: vi.fn(async () => ({}))
+    }
+    await renderElement(React.createElement(BotMarketShell, {
+      store,
+      api,
+      runtime,
+      sessions: fakeSessions(),
+      ui: { openSession: vi.fn(), startSession: vi.fn() },
+      locale: fakeLocale('zh'),
+      t: zhT,
+      layout: { selectPanel: vi.fn() }
+    }))
+    await flush()
+    await click(container.querySelector('[data-market-tab="mine"]'))
+    expect(await waitFor(() => container.querySelector('[data-market-manage-row="m1"]'))).toBe(true)
+    expect(container.querySelector('[data-market-manage-row="m1"]').textContent).toContain(zhT('market.latestVersion', { version: '1.2.0' }))
+    await click(container.querySelector('[data-market-versions-toggle="m1"]'))
+    expect(await waitFor(() => container.querySelector('[data-market-versions="m1"] [data-market-version="1.2.0"]'))).toBe(true)
+    expect(versions).toHaveBeenCalledTimes(1)
+    expect(manage).toHaveBeenCalledTimes(1)
+
+    await click(findExactButton(container.querySelector('[data-market-manage-row="m1"]'), zhT('market.publishNewVersion')))
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish-picker"]'))).toBe(true)
+    await click(container.querySelector('[data-publish-picker-next]'))
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') && container.querySelector('[data-publish-preview]'))).toBe(true)
+    expect(await waitFor(() => {
+      const submit = container.querySelector('[data-publish-submit]')
+      return container.querySelector('[data-publish-field="version"]')?.value === '1.2.1' && submit && !submit.disabled
+    })).toBe(true)
+    await click(container.querySelector('[data-publish-submit]'))
+
+    expect(await waitFor(() => {
+      const row = container.querySelector('[data-market-manage-row="m1"]')
+      const versionsBox = container.querySelector('[data-market-versions="m1"]')
+      return Boolean(
+        row
+        && row.textContent.includes(zhT('market.latestVersion', { version: '1.2.1' }))
+        && versionsBox
+        && versionsBox.querySelector('[data-market-version="1.2.1"]')
+      )
+    })).toBe(true)
+    expect(container.querySelector('[data-bot-dialog="publish"]')).toBeNull()
+    expect(container.querySelector('[data-market-manage-row="m1"]').textContent).not.toContain(zhT('market.latestVersion', { version: '1.2.0' }))
+    expect(container.querySelector('[data-market-versions="m1"]').querySelector('[data-market-version="1.2.0"]')).toBeTruthy()
+    expect(manage.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(versions.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('existing_fallbacks_and_stale_team_handling', async () => {
+    const existing = {
+      id: 'm1',
+      packageId: 'sales-bot',
+      sourceType: 'team',
+      teamId: 't-gone',
+      teamName: '旧团队',
+      title: '旧标题',
+      descriptionZh: '旧中文简介',
+      descriptionEn: 'Old description',
+      category: 'sales',
+      license: 'Apache-2.0',
+      version: '1.2.0'
+    }
+    const fallbackExport = exportedFixture({
+      manifest: { description: '', category: 'other', license: 'Internal' }
+    })
+    const runtime = runtimeWith(vi.fn(async () => fallbackExport))
+    const api = apiWith()
+    await renderDialog(dialogProps({ existing, runtime, api }))
+    expect(await waitFor(readyForForm)).toBe(true)
+    expect(await waitFor(() => container.querySelector('[data-publish-field="teamId"]')?.value === '')).toBe(true)
+    expect(container.querySelector('[data-publish-field="descriptionZh"]').value).toBe('旧中文简介')
+    expect(container.querySelector('[data-publish-field="category"]').value).toBe('sales')
+    expect(container.querySelector('[data-publish-field="license"]').value).toBe('Apache-2.0')
+    const teamSelect = container.querySelector('[data-publish-field="teamId"]')
+    expect([...teamSelect.options].map(option => option.value)).not.toContain('t-gone')
+    expect(container.querySelector('[data-publish-submit]').disabled).toBe(true)
+    await selectValue(teamSelect, 't1')
+    expect(container.querySelector('[data-publish-submit]').disabled).toBe(false)
+
+    await clearView()
+    const adminApi = apiWith({
+      audience: vi.fn(async () => audienceFixture({ user: { id: 'u1', name: 'Admin', role: 'admin' } }))
+    })
+    await renderDialog(dialogProps({ existing, runtime, api: adminApi }))
+    expect(await waitFor(() => readyForForm() && container.querySelector('[data-publish-field="teamId"]')?.value === 't-gone')).toBe(true)
+    expect([...container.querySelector('[data-publish-field="teamId"]').options].map(option => option.value)).toContain('t-gone')
+  })
+
+  it('validates_lengths_with_utf16_units_and_requires_export_files', async () => {
+    const props = dialogProps()
+    await renderDialog(props)
+    expect(await waitFor(readyForForm)).toBe(true)
+    const titleInput = container.querySelector('[data-publish-field="title"]')
+    await changeValue(titleInput, '😀'.repeat(50))
+    expect(container.querySelector('[data-publish-field-error="title"]')).toBeTruthy()
+    expect(container.querySelector('[data-publish-submit]').disabled).toBe(true)
+    await changeValue(titleInput, '😀'.repeat(40))
+    expect(container.querySelector('[data-publish-field-error="title"]')).toBeNull()
+    await selectValue(container.querySelector('[data-publish-field="teamId"]'), 't1')
+    expect(container.querySelector('[data-publish-submit]').disabled).toBe(false)
+
+    await clearView()
+    const badFilesRuntime = runtimeWith(vi.fn(async () => ({ manifest: manifestFixture(), files: null })))
+    await renderDialog(dialogProps({ runtime: badFilesRuntime }))
+    expect(await waitFor(() => container.querySelector('[data-publish-error]'))).toBe(true)
+    expect(container.querySelector('[data-publish-preview]')).toBeNull()
+    expect(container.querySelector('[data-publish-submit]').disabled).toBe(true)
+    expect(container.querySelector('[data-publish-export-retry]')).toBeTruthy()
+    expect(container.querySelector('[data-publish-excluded]')).toBeTruthy()
+  })
 })
 
 describe('BotPublishTargetPicker', () => {

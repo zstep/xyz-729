@@ -290,6 +290,7 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
   const [notice, setNotice] = React.useState('')
   const [publishPicker, setPublishPicker] = React.useState({ open: false, existing: null })
   const [publishDialog, setPublishDialog] = React.useState({ open: false, bot: null, existing: null })
+  const [publishRevision, setPublishRevision] = React.useState(0)
 
   const openCreate = React.useCallback((mode, entry) => {
     const nextMode = mode === 'market' ? 'market' : 'blank'
@@ -368,6 +369,7 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
       scope === 'enterprise' ? 'publish.publishedScopeEnterprise' : 'publish.publishedScopeTeam'
     )
     setNotice(translateFor(locale, t, 'publish.published', { version, scope: scopeLabel }))
+    setPublishRevision(prev => prev + 1)
     try {
       if (store && typeof store.refreshCatalog === 'function') await store.refreshCatalog({ force: true })
     } catch {
@@ -410,6 +412,7 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
         onTabChange={handleTabChange}
         onDismissNotice={handleDismissNotice}
         onBackHome={handleBackHome}
+        publishRevision={publishRevision}
       />
       <BotCreateWizard
         open={createState.open}
