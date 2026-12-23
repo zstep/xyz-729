@@ -1,0 +1,951 @@
+import React from 'react'
+import { botStatusOf, buildBotSessionMap, openBotConversation } from './bot-model.js'
+import { errorMessage, resolveMessage } from './locales.js'
+
+const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
+
+function useActiveLocale(locale) {
+  const subscribe = React.useCallback(listener => {
+    if (locale && typeof locale.subscribe === 'function') {
+      const unsubscribe = locale.subscribe(listener)
+      return typeof unsubscribe === 'function' ? unsubscribe : () => {}
+    }
+    return () => {}
+  }, [locale])
+  const getSnapshot = React.useCallback(() => {
+    try {
+      const snapshot = locale && typeof locale.getSnapshot === 'function' ? locale.getSnapshot() : null
+      if (typeof snapshot === 'string') return snapshot
+      if (snapshot && typeof snapshot === 'object' && typeof snapshot.active === 'string') return snapshot.active
+    } catch {
+      // Fall through to the default locale.
+    }
+    return null
+  }, [locale])
+  return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+function useTranslator(locale, t) {
+  const active = useActiveLocale(locale)
+  return React.useCallback((key, params) => {
+    if (typeof t === 'function') {
+      try {
+        const value = t(key, params)
+        if (typeof value === 'string' && value !== '' && value !== key) return value
+      } catch {
+        // Fall through to the bundled dictionaries.
+      }
+    }
+    return resolveMessage(active, key, params)
+  }, [t, active])
+}
+
+function displayError(t, error) {
+  if (typeof error === 'string' && error.trim() !== '') return error
+  return errorMessage(t, error)
+}
+
+function readSessionList(list) {
+  if (!list || typeof list.getSnapshot !== 'function') return EMPTY_SESSION_LIST
+  try {
+    const snapshot = list.getSnapshot()
+    if (snapshot && typeof snapshot === 'object') return snapshot
+  } catch {
+    // Treat an unreadable session list as empty.
+  }
+  return EMPTY_SESSION_LIST
+}
+
+function useSessionList(sessions) {
+  const list = sessions && sessions.list
+  const [snapshot, setSnapshot] = React.useState(() => readSessionList(list))
+  React.useEffect(() => {
+    setSnapshot(readSessionList(list))
+    if (!list || typeof list.subscribe !== 'function') return undefined
+    let active = true
+    const update = () => {
+      if (!active) return
+      try {
+        setSnapshot(readSessionList(list))
+      } catch {
+        // Ignore transient snapshot read failures.
+      }
+    }
+    let unsubscribe
+    try {
+      unsubscribe = list.subscribe(update)
+    } catch {
+      unsubscribe = undefined
+    }
+    return () => {
+      active = false
+      if (typeof unsubscribe === 'function') unsubscribe()
+    }
+  }, [list])
+  return snapshot
+}
+
+function sessionItemsFromSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return []
+  if (Array.isArray(snapshot)) return snapshot.filter(item => item && typeof item === 'object')
+  if (Array.isArray(snapshot.items)) return snapshot.items.filter(item => item && typeof item === 'object')
+  const byId = snapshot.byId
+  if (!byId || typeof byId !== 'object') return []
+  const ids = Array.isArray(snapshot.ids) ? snapshot.ids : Object.keys(byId)
+  const items = []
+  const seen = new Set()
+  for (const rawId of ids) {
+    if (typeof rawId !== 'string' || rawId === '' || seen.has(rawId)) continue
+    const item = byId[rawId]
+    if (!item || typeof item !== 'object') continue
+    seen.add(rawId)
+    items.push({ ...item, id: typeof item.id === 'string' && item.id !== '' ? item.id : rawId })
+  }
+  return items
+}
+
+function sessionTitle(item) {
+  for (const key of ['title', 'displayTitle', 'name']) {
+    if (typeof item?.[key] === 'string' && item[key].trim() !== '') return item[key].trim()
+  }
+  return typeof item?.id === 'string' ? item.id : ''
+}
+
+function sessionTime(item) {
+  const value = Number(item?.updatedAt)
+  return Number.isFinite(value) ? value : 0
+}
+
+function isMappedSession(botSessionMap, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return true
+  if (botSessionMap && typeof botSessionMap.botOf === 'function') return botSessionMap.botOf(sessionId) !== undefined
+  if (botSessionMap && botSessionMap.map instanceof Map) return botSessionMap.map.has(sessionId)
+  return false
+}
+
+function mainBotIdOf(state, bots) {
+  if (state && typeof state.mainBotId === 'string' && state.mainBotId !== '') return state.mainBotId
+  if (Array.isArray(state?.mainBotIds)) {
+    const first = state.mainBotIds.find(id => typeof id === 'string' && id !== '')
+    if (first !== undefined) return first
+  }
+  const main = (Array.isArray(bots) ? bots : []).find(bot =>
+    bot && typeof bot === 'object' && typeof bot.id === 'string' && bot.id !== ''
+    && (bot.isMain === true || bot.main === true || bot.role === '主理 Bot'))
+  return main ? main.id : null
+}
+
+function orderBots(bots, mainBotId) {
+  const list = Array.isArray(bots) ? bots : []
+  if (mainBotId === null || mainBotId === undefined) return list
+  const index = list.findIndex(bot => bot.id === mainBotId)
+  if (index <= 0) return list
+  return [list[index], ...list.slice(0, index), ...list.slice(index + 1)]
+}
+
+function bindingForBot(bindings, botId) {
+  if (!bindings || typeof bindings !== 'object' || typeof botId !== 'string') return null
+  const binding = bindings[botId]
+  return binding && typeof binding === 'object' ? binding : null
+}
+
+function hasBindingForPackage(bindings, packageId) {
+  if (!bindings || typeof bindings !== 'object' || typeof packageId !== 'string' || packageId === '') return false
+  return Object.values(bindings).some(binding =>
+    binding !== null && typeof binding === 'object' && binding.packageId === packageId)
+}
+
+function avatarDataUrl(value) {
+  if (typeof value === 'string' && value.trim() !== '') {
+    return value.startsWith('data:') ? value : `data:image/png;base64,${value}`
+  }
+  if (value && typeof value === 'object') {
+    for (const key of ['dataUrl', 'dataURL', 'url', 'src']) {
+      if (typeof value[key] === 'string' && value[key] !== '') {
+        return value[key].startsWith('data:') ? value[key] : `data:image/png;base64,${value[key]}`
+      }
+    }
+    for (const key of ['base64', 'data']) {
+      if (typeof value[key] === 'string' && value[key] !== '') {
+        const mime = typeof value.mime === 'string' && value.mime !== ''
+          ? value.mime
+          : typeof value.contentType === 'string' && value.contentType !== ''
+            ? value.contentType
+            : 'image/png'
+        return `data:${mime};base64,${value[key]}`
+      }
+    }
+    if (value.avatar && typeof value.avatar === 'object') return avatarDataUrl(value.avatar)
+  }
+  return null
+}
+
+function botInitial(name) {
+  const text = typeof name === 'string' ? name.trim() : ''
+  if (text === '') return '?'
+  const first = Array.from(text)[0]
+  return /^[a-z]$/i.test(first) ? first.toUpperCase() : first
+}
+
+function formatTime(value, active) {
+  if (value === undefined || value === null || value === '') return ''
+  const date = value instanceof Date ? value : new Date(typeof value === 'number' ? value : String(value))
+  if (Number.isNaN(date.getTime())) return typeof value === 'string' ? value : ''
+  try {
+    return new Intl.DateTimeFormat(/^zh/i.test(String(active ?? '')) ? 'zh-CN' : 'en', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(date)
+  } catch {
+    return date.toISOString()
+  }
+}
+
+function statusText(t, status) {
+  if (status?.status === 'approval') return t('status.approval')
+  if (status?.status === 'running') {
+    const detail = typeof status.tool === 'string' && status.tool !== ''
+      ? status.tool
+      : typeof status.said === 'string' && status.said !== ''
+        ? status.said
+        : ''
+    return detail === '' ? t('status.running') : t('status.runningDetail', { detail })
+  }
+  return t('status.idle')
+}
+
+function statusClassOf(status) {
+  if (status?.status === 'approval') return 'dshBotsStatus dshBotsStatusApproval'
+  if (status?.status === 'running') return 'dshBotsStatus dshBotsStatusRunning'
+  return 'dshBotsStatus dshBotsStatusIdle'
+}
+
+function catalogDescription(entry, active) {
+  const isZh = /^zh/i.test(String(active ?? ''))
+  if (isZh) {
+    if (typeof entry.descriptionZh === 'string' && entry.descriptionZh.trim() !== '') return entry.descriptionZh
+    return typeof entry.descriptionEn === 'string' ? entry.descriptionEn : ''
+  }
+  if (typeof entry.descriptionEn === 'string' && entry.descriptionEn.trim() !== '') return entry.descriptionEn
+  return typeof entry.descriptionZh === 'string' ? entry.descriptionZh : ''
+}
+
+export function BotGlyph({ size = 18, active = false, variant = 'bot', className }) {
+  const classes = ['dshBotsNavIcon', active ? 'dshBotsNavIconActive' : '', typeof className === 'string' ? className : '']
+    .filter(Boolean)
+    .join(' ')
+  const market = variant === 'market'
+  return (
+    <svg
+      className={classes}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={active ? 2 : 1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      data-variant={market ? 'market' : 'bot'}
+    >
+      {market ? (
+        <>
+          <path d="M4.5 9.5 5.8 6a2 2 0 0 1 1.9-1.3h8.6A2 2 0 0 1 18.2 6l1.3 3.5" />
+          <rect x="4" y="9.5" width="16" height="9.5" rx="3" />
+          <circle cx="9" cy="14" r="1" fill="currentColor" stroke="none" />
+          <circle cx="15" cy="14" r="1" fill="currentColor" stroke="none" />
+          <path d="M9.5 16.8h5" />
+        </>
+      ) : (
+        <>
+          <rect x="4" y="8" width="16" height="11" rx="3.5" />
+          <path d="M12 8V4.5" />
+          <circle cx="12" cy="3.4" r="1" />
+          <circle cx="9" cy="13" r="1" fill="currentColor" stroke="none" />
+          <circle cx="15" cy="13" r="1" fill="currentColor" stroke="none" />
+          <path d="M9.5 16.2h5" />
+        </>
+      )}
+    </svg>
+  )
+}
+
+function BotAvatar({ bot, runtime }) {
+  const ref = bot && bot.avatar && typeof bot.avatar === 'object' && typeof bot.avatar.ref === 'string'
+    ? bot.avatar.ref
+    : ''
+  const [source, setSource] = React.useState(null)
+  React.useEffect(() => {
+    if (ref === '' || !runtime || typeof runtime.avatar !== 'function') {
+      setSource(null)
+      return undefined
+    }
+    let cancelled = false
+    setSource(null)
+    Promise.resolve()
+      .then(() => runtime.avatar(bot.id))
+      .then(result => {
+        if (cancelled) return
+        setSource(avatarDataUrl(result))
+      })
+      .catch(() => {
+        if (!cancelled) setSource(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [ref, bot?.id, runtime])
+  if (typeof source === 'string' && source !== '') {
+    return (
+      <span className="dshBotsAvatar">
+        <img src={source} alt="" />
+      </span>
+    )
+  }
+  return (
+    <span className="dshBotsAvatar dshBotsAvatarFallback">
+      <span aria-hidden="true">{botInitial(bot?.name)}</span>
+    </span>
+  )
+}
+
+function BotCard({
+  bot,
+  mainBotId,
+  status,
+  binding,
+  hasApproval,
+  runtime,
+  sessions,
+  ui,
+  locale,
+  t,
+  onOpenSettings,
+  onOpenPublish,
+  onOpenApprovals
+}) {
+  const active = useActiveLocale(locale)
+  const isMain = mainBotId !== null && mainBotId !== undefined && bot.id === mainBotId
+  const preview = typeof bot.preview === 'string' && bot.preview.trim() !== '' ? bot.preview.trim() : ''
+  const lastAt = bot.lastAt !== undefined && bot.lastAt !== null ? formatTime(bot.lastAt, active) : ''
+  async function handleOpen() {
+    try {
+      await openBotConversation({ bot, ui, sessions })
+    } catch {
+      // Keep the card interactive so the user can retry.
+    }
+  }
+  return (
+    <div
+      className={`dshBotsCard${isMain ? ' dshBotsCardMain' : ''}`}
+      data-bot-card={bot.id}
+      data-main-bot={isMain ? 'true' : undefined}
+    >
+      <div className="dshBotsCardHead">
+        <BotAvatar bot={bot} runtime={runtime} />
+        <div>
+          <div className="dshBotsRow">
+            <h4 className="dshBotsCardTitle">{typeof bot.name === 'string' && bot.name.trim() !== '' ? bot.name : bot.id}</h4>
+            {isMain ? <span className="dshBotsBadge dshBotsBadgeMain">{t('home.mainBadge')}</span> : null}
+            <span className={statusClassOf(status)} data-bot-status={status?.status ?? 'idle'}>{statusText(t, status)}</span>
+          </div>
+          {typeof bot.role === 'string' && bot.role.trim() !== '' ? <p className="dshBotsCardMeta">{bot.role}</p> : null}
+          {binding !== null ? (
+            <div className="dshBotsRow">
+              <span className="dshBotsBadge dshBotsBadgeSource">
+                {t('home.marketVersion', { version: typeof binding.version === 'string' ? binding.version : '' })}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {preview !== '' ? <p className="dshBotsCardDesc">{preview}</p> : null}
+      {lastAt !== '' ? <p className="dshBotsCardMeta">{t('home.lastAt', { time: lastAt })}</p> : null}
+      <div className="dshBotsCardActions">
+        <button type="button" className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall" onClick={() => { void handleOpen() }}>
+          {t('home.open')}
+        </button>
+        <button type="button" className="dshBotsBtn dshBotsBtnSmall" onClick={() => onOpenSettings?.(bot)}>
+          {t('home.settings')}
+        </button>
+        <button type="button" className="dshBotsBtn dshBotsBtnSmall" onClick={() => onOpenPublish?.(bot)}>
+          {t('home.share')}
+        </button>
+        {hasApproval ? (
+          <button type="button" className="dshBotsBtn dshBotsBtnSmall dshBotsBtnDanger" onClick={() => onOpenApprovals?.()}>
+            {t('home.handleApproval')}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function CatalogCard({ entry, created, active, onOpenCreate, t }) {
+  const title = typeof entry.title === 'string' && entry.title.trim() !== ''
+    ? entry.title
+    : typeof entry.packageId === 'string' && entry.packageId !== ''
+      ? entry.packageId
+      : entry.id
+  const owner = typeof entry.owner === 'string' ? entry.owner : ''
+  const version = typeof entry.version === 'string' ? entry.version : ''
+  const skills = Number.isFinite(Number(entry.summary?.skills)) ? Number(entry.summary.skills) : 0
+  const connectors = Number.isFinite(Number(entry.summary?.connectors)) ? Number(entry.summary.connectors) : 0
+  const description = catalogDescription(entry, active)
+  const meta = [
+    t('home.publisherLabel', { owner }),
+    t('home.versionLabel', { version }),
+    t('home.skillsLabel', { count: skills }),
+    t('home.connectorsLabel', { count: connectors })
+  ].join(' · ')
+  return (
+    <div className="dshBotsCard" data-catalog-card={entry.id ?? entry.packageId}>
+      <div className="dshBotsRow">
+        <h4 className="dshBotsCardTitle">{title}</h4>
+        {created ? <span className="dshBotsBadge dshBotsBadgeMain">{t('home.created')}</span> : null}
+      </div>
+      <p className="dshBotsCardDesc">{description}</p>
+      <p className="dshBotsCardMeta">{meta}</p>
+      <div className="dshBotsCardActions">
+        <button type="button" className="dshBotsBtn dshBotsBtnSmall" onClick={() => onOpenCreate?.('market', entry)}>
+          {t('home.view')}
+        </button>
+        <button type="button" className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall" onClick={() => onOpenCreate?.('market', entry)}>
+          {t('home.create')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function CatalogSection({
+  sourceType,
+  title,
+  entries,
+  catalog,
+  bindings,
+  onOpenCreate,
+  onRetry,
+  locale,
+  t
+}) {
+  const active = useActiveLocale(locale)
+  const status = catalog?.status ?? 'idle'
+  const error = typeof catalog?.error === 'string' && catalog.error.trim() !== '' ? catalog.error : ''
+  const list = Array.isArray(entries) ? entries : []
+  let body
+  if (list.length > 0) {
+    body = (
+      <div className="dshBotsGrid">
+        {list.map(entry => (
+          <CatalogCard
+            key={entry.id ?? entry.packageId}
+            entry={entry}
+            created={hasBindingForPackage(bindings, entry.packageId)}
+            active={active}
+            onOpenCreate={onOpenCreate}
+            t={t}
+          />
+        ))}
+      </div>
+    )
+  } else if (status === 'loading' || status === 'idle') {
+    body = <div className="dshBotsLoading">{t('common.loading')}</div>
+  } else if (status === 'error') {
+    body = (
+      <div className="dshBotsEmpty">
+        <p className="dshBotsError" role="alert">{error !== '' ? error : t('home.catalogFailed')}</p>
+        <button
+          type="button"
+          className="dshBotsBtn dshBotsBtnSmall"
+          onClick={() => { void Promise.resolve(onRetry?.()).catch(() => {}) }}
+        >
+          {t('common.retry')}
+        </button>
+      </div>
+    )
+  } else {
+    body = (
+      <div className="dshBotsEmpty">
+        {sourceType === 'enterprise' ? t('home.emptyEnterprise') : t('home.emptyTeam')}
+      </div>
+    )
+  }
+  return (
+    <section className="dshBotsSection" data-dsh-bots-section={sourceType}>
+      <div className="dshBotsSectionHead">
+        <h3 className="dshBotsSectionTitle">{title}</h3>
+      </div>
+      {body}
+    </section>
+  )
+}
+
+function GuideCard({ snapshot, store, runtime, sessions, t, error, onError }) {
+  const listSnapshot = useSessionList(sessions)
+  const [selected, setSelected] = React.useState(() => new Set())
+  const [busy, setBusy] = React.useState(false)
+  const bots = Array.isArray(snapshot.bots?.value?.bots) ? snapshot.bots.value.bots : []
+  const mainBotId = mainBotIdOf(snapshot.bots?.value ?? null, bots)
+  const botSessionMap = React.useMemo(() => (
+    typeof store.botSessionMap === 'function'
+      ? store.botSessionMap()
+      : buildBotSessionMap({ bots, mappings: snapshot.desktop?.sessions ?? {} })
+  ), [store, snapshot.bots?.value, snapshot.desktop?.sessions])
+  const items = React.useMemo(() => sessionItemsFromSnapshot(listSnapshot)
+    .filter(item => item && item.blank !== true && typeof item.id === 'string' && item.id !== '' && !isMappedSession(botSessionMap, item.id))
+    .sort((left, right) => sessionTime(right) - sessionTime(left))
+    .slice(0, 5), [listSnapshot, botSessionMap])
+  const selectedIds = items.filter(item => selected.has(item.id)).map(item => item.id)
+
+  function toggle(sessionId) {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(sessionId)) next.delete(sessionId)
+      else next.add(sessionId)
+      return next
+    })
+  }
+
+  async function handleAssign() {
+    if (busy || mainBotId === null || selectedIds.length === 0) return
+    setBusy(true)
+    onError?.('')
+    let failed = 0
+    let lastMessage = ''
+    for (const sessionId of selectedIds) {
+      try {
+        await runtime.linkSession({ botId: mainBotId, sessionId, makeCurrent: false })
+        await store.assignSession({ sessionId, botId: mainBotId, source: 'guide' })
+      } catch (failure) {
+        failed += 1
+        lastMessage = displayError(t, failure)
+      }
+    }
+    try {
+      await store.setGuideSeen(true)
+    } catch (failure) {
+      if (failed === 0) {
+        failed = 1
+        lastMessage = displayError(t, failure)
+      }
+    }
+    setBusy(false)
+    if (failed > 0) {
+      onError?.(t('guide.partialError', { count: failed, message: lastMessage }))
+    } else {
+      setSelected(new Set())
+    }
+  }
+
+  async function handleDismiss() {
+    if (busy) return
+    setBusy(true)
+    onError?.('')
+    try {
+      await store.setGuideSeen(true)
+    } catch (failure) {
+      onError?.(displayError(t, failure))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <section className="dshBotsCard" data-dsh-bots="guide" aria-label={t('guide.title')}>
+      <h3 className="dshBotsCardTitle">{t('guide.title')}</h3>
+      <p className="dshBotsCardDesc">{t('guide.description')}</p>
+      {mainBotId === null ? <p className="dshBotsHint">{t('guide.noMain')}</p> : null}
+      {items.length === 0 ? (
+        <p className="dshBotsHint">{t('guide.none')}</p>
+      ) : (
+        <ul className="dshBotsList">
+          {items.map(item => {
+            const title = sessionTitle(item)
+            return (
+              <li key={item.id}>
+                <label className="dshBotsListItem">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(item.id)}
+                    onChange={() => toggle(item.id)}
+                    aria-label={t('guide.selectLabel', { title })}
+                  />
+                  <span>{title}</span>
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {typeof error === 'string' && error !== '' ? <p className="dshBotsError" role="alert">{error}</p> : null}
+      <div className="dshBotsCardActions">
+        <button
+          type="button"
+          className="dshBotsBtn dshBotsBtnPrimary"
+          disabled={busy || mainBotId === null || selectedIds.length === 0}
+          onClick={() => { void handleAssign() }}
+        >
+          {busy ? t('guide.working') : t('guide.assign')}
+        </button>
+        <button type="button" className="dshBotsBtn" disabled={busy} onClick={() => { void handleDismiss() }}>
+          {t('guide.dismiss')}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+export function ApprovalsSheet({ approvals, bots, onAnswer, onClose, t, locale }) {
+  const translate = useTranslator(locale, t)
+  const [pending, setPending] = React.useState(null)
+  const [errors, setErrors] = React.useState({})
+  const list = Array.isArray(approvals)
+    ? approvals.filter(item => item && typeof item === 'object' && typeof item.id === 'string' && item.id !== '')
+    : []
+  const botList = Array.isArray(bots) ? bots : []
+  const groups = []
+  const byBot = new Map()
+  for (const item of list) {
+    const botId = typeof item.botId === 'string' ? item.botId : ''
+    let group = byBot.get(botId)
+    if (group === undefined) {
+      const bot = botList.find(candidate => candidate && candidate.id === botId)
+      group = {
+        botId,
+        name: bot && typeof bot.name === 'string' && bot.name.trim() !== '' ? bot.name : translate('approval.unknownBot'),
+        items: []
+      }
+      byBot.set(botId, group)
+      groups.push(group)
+    }
+    group.items.push(item)
+  }
+
+  async function handleAnswer(item, choice) {
+    if (pending !== null) return
+    setPending({ id: item.id, choice })
+    setErrors(prev => {
+      if (prev[item.id] === undefined) return prev
+      const next = { ...prev }
+      delete next[item.id]
+      return next
+    })
+    try {
+      await onAnswer?.({ id: item.id, choice })
+    } catch (failure) {
+      const message = failure && typeof failure === 'object' && failure.code === 'bot/refused'
+        ? translate('approval.refusedAlways')
+        : displayError(translate, failure)
+      setErrors(prev => ({ ...prev, [item.id]: message }))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  return (
+    <div className="dshBotsModalBackdrop" data-dsh-bots="approvals" role="presentation">
+      <div className="dshBotsModal" role="dialog" aria-modal="true" aria-labelledby="dsh-bots-approvals-title">
+        <div className="dshBotsModalHead">
+          <h3 id="dsh-bots-approvals-title" className="dshBotsModalTitle">{translate('approval.title')}</h3>
+          <button type="button" className="dshBotsBtn dshBotsBtnSmall" onClick={() => onClose?.()}>
+            {translate('common.close')}
+          </button>
+        </div>
+        <div className="dshBotsModalBody">
+          {groups.map(group => (
+            <div key={group.botId !== '' ? group.botId : 'unknown'} className="dshBotsGroup">
+              <div className="dshBotsGroupTitle">{group.name}</div>
+              <ul className="dshBotsList">
+                {group.items.map(item => {
+                  const busy = pending !== null && pending.id === item.id
+                  return (
+                    <li key={item.id} className="dshBotsGroup" data-approval-id={item.id}>
+                      <div className="dshBotsRow">
+                        {item.tool ? <span className="dshBotsBadge">{translate('approval.toolLabel', { tool: item.tool })}</span> : null}
+                        {item.reason ? <span className="dshBotsCardMeta">{translate('approval.reasonLabel', { reason: item.reason })}</span> : null}
+                      </div>
+                      <div className="dshBotsCardActions">
+                        <button
+                          type="button"
+                          className="dshBotsBtn dshBotsBtnSmall dshBotsBtnPrimary"
+                          disabled={busy}
+                          onClick={() => { void handleAnswer(item, 'allow') }}
+                        >
+                          {translate('approval.allow')}
+                        </button>
+                        <button
+                          type="button"
+                          className="dshBotsBtn dshBotsBtnSmall"
+                          disabled={busy}
+                          onClick={() => { void handleAnswer(item, 'always') }}
+                        >
+                          {translate('approval.always')}
+                        </button>
+                        <button
+                          type="button"
+                          className="dshBotsBtn dshBotsBtnSmall dshBotsBtnDanger"
+                          disabled={busy}
+                          onClick={() => { void handleAnswer(item, 'reject') }}
+                        >
+                          {translate('approval.reject')}
+                        </button>
+                      </div>
+                      {errors[item.id] ? <p className="dshBotsError" role="alert">{errors[item.id]}</p> : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Bot home panel.
+ *
+ * Beyond the brief's `{ store, api, sessions, ui, locale, onOpenCreate,
+ * onOpenSettings, onOpenPublish, onOpenMarket }`, the slot injects `runtime`
+ * (guide `linkSession`, avatar loading and approval answers) and `t` (the
+ * namespaced translator); both are optional so tests can pass either.
+ */
+export function BotHomePage({
+  store,
+  api,
+  runtime,
+  sessions,
+  ui,
+  locale,
+  t: tProp,
+  onOpenCreate,
+  onOpenSettings,
+  onOpenPublish,
+  onOpenMarket,
+  historySlot
+}) {
+  void api
+  const snapshot = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const t = useTranslator(locale, tProp)
+  const [approvalsOpen, setApprovalsOpen] = React.useState(false)
+  const [guideError, setGuideError] = React.useState('')
+  const state = snapshot.bots?.value ?? null
+  const bots = Array.isArray(state?.bots)
+    ? state.bots.filter(bot => bot && typeof bot === 'object' && typeof bot.id === 'string' && bot.id !== '')
+    : []
+  const mainBotId = mainBotIdOf(state, bots)
+  const ordered = orderBots(bots, mainBotId)
+  const work = state && state.work && typeof state.work === 'object' ? state.work : {}
+  const approvals = Array.isArray(work.approvals)
+    ? work.approvals.filter(item => item && typeof item === 'object')
+    : []
+  const bindings = snapshot.desktop?.bindings && typeof snapshot.desktop.bindings === 'object' ? snapshot.desktop.bindings : {}
+  const desktopStatus = snapshot.desktop?.status
+  const onboardingReady = desktopStatus === undefined || desktopStatus === 'ready'
+  const showGuide = snapshot.desktop?.onboarding?.guideSeen === false && onboardingReady
+  const botsStatus = snapshot.bots?.status ?? 'idle'
+  const botsError = typeof snapshot.bots?.error === 'string' && snapshot.bots.error.trim() !== '' ? snapshot.bots.error : ''
+  const catalog = snapshot.catalog ?? {}
+  const entries = Array.isArray(catalog.entries) ? catalog.entries : []
+  const enterpriseEntries = entries.filter(entry => entry && entry.sourceType === 'enterprise')
+  const teamEntries = entries.filter(entry => entry && entry.sourceType === 'team')
+  const historyContent = typeof historySlot === 'function' ? historySlot() : historySlot
+
+  React.useEffect(() => {
+    if (approvalsOpen && approvals.length === 0) setApprovalsOpen(false)
+  }, [approvalsOpen, approvals.length])
+
+  const retryCatalog = React.useCallback(() => {
+    if (typeof store.refreshCatalog === 'function') return store.refreshCatalog({ force: true })
+    return undefined
+  }, [store])
+  const retryBots = React.useCallback(() => {
+    if (typeof store.refreshBots === 'function') return store.refreshBots()
+    return undefined
+  }, [store])
+  const handleAnswer = React.useCallback(async args => {
+    if (typeof store.answerApproval === 'function') return store.answerApproval(args)
+    const result = await runtime?.answerApproval?.(args)
+    if (typeof store.refreshBots === 'function') await store.refreshBots()
+    return result
+  }, [store, runtime])
+
+  let myBotsBody
+  if (ordered.length > 0) {
+    myBotsBody = (
+      <div className="dshBotsGrid">
+        {ordered.map(bot => (
+          <BotCard
+            key={bot.id}
+            bot={bot}
+            mainBotId={mainBotId}
+            status={botStatusOf(bot.id, work, approvals)}
+            binding={bindingForBot(bindings, bot.id)}
+            hasApproval={approvals.some(item => item.botId === bot.id)}
+            runtime={runtime}
+            sessions={sessions}
+            ui={ui}
+            locale={locale}
+            t={t}
+            onOpenSettings={onOpenSettings}
+            onOpenPublish={onOpenPublish}
+            onOpenApprovals={() => setApprovalsOpen(true)}
+          />
+        ))}
+      </div>
+    )
+  } else if (botsStatus === 'loading' || botsStatus === 'idle') {
+    myBotsBody = <div className="dshBotsLoading">{t('common.loading')}</div>
+  } else if (botsStatus === 'error') {
+    myBotsBody = (
+      <div className="dshBotsEmpty">
+        <p className="dshBotsError" role="alert">{botsError !== '' ? botsError : t('home.loadFailed')}</p>
+        <button
+          type="button"
+          className="dshBotsBtn dshBotsBtnSmall"
+          onClick={() => { void Promise.resolve(retryBots()).catch(() => {}) }}
+        >
+          {t('common.retry')}
+        </button>
+      </div>
+    )
+  } else {
+    myBotsBody = <div className="dshBotsEmpty">{t('home.myBotsEmpty')}</div>
+  }
+
+  return (
+    <div className="dshBotsPage" data-dsh-bots="home">
+      <header className="dshBotsHeader">
+        <div>
+          <h2 className="dshBotsTitle">{t('home.title')}</h2>
+          <p className="dshBotsSubtitle">{t('home.subtitle')}</p>
+        </div>
+        <div className="dshBotsRow">
+          <button type="button" className="dshBotsBtn dshBotsBtnPrimary" onClick={() => onOpenCreate?.('blank')}>
+            {t('home.newBot')}
+          </button>
+          <button type="button" className="dshBotsBtn" onClick={() => onOpenMarket?.()}>
+            {t('home.market')}
+          </button>
+        </div>
+      </header>
+      {showGuide ? (
+        <GuideCard
+          snapshot={snapshot}
+          store={store}
+          runtime={runtime}
+          sessions={sessions}
+          t={t}
+          error={guideError}
+          onError={setGuideError}
+        />
+      ) : null}
+      {!showGuide && guideError !== '' ? <p className="dshBotsError" role="alert">{guideError}</p> : null}
+      <section className="dshBotsSection" data-dsh-bots-section="my-bots">
+        <div className="dshBotsSectionHead">
+          <h3 className="dshBotsSectionTitle">{t('home.myBots')}</h3>
+        </div>
+        {myBotsBody}
+      </section>
+      <CatalogSection
+        sourceType="enterprise"
+        title={t('home.enterpriseBots')}
+        entries={enterpriseEntries}
+        catalog={catalog}
+        bindings={bindings}
+        onOpenCreate={onOpenCreate}
+        onRetry={retryCatalog}
+        locale={locale}
+        t={t}
+      />
+      <CatalogSection
+        sourceType="team"
+        title={t('home.teamBots')}
+        entries={teamEntries}
+        catalog={catalog}
+        bindings={bindings}
+        onOpenCreate={onOpenCreate}
+        onRetry={retryCatalog}
+        locale={locale}
+        t={t}
+      />
+      <section className="dshBotsSection" data-dsh-bots-section="history">
+        <div className="dshBotsSectionHead">
+          <h3 className="dshBotsSectionTitle">{t('home.history')}</h3>
+        </div>
+        {historyContent !== undefined && historyContent !== null
+          ? historyContent
+          : <div className="dshBotsEmpty">{t('home.historyPlaceholder')}</div>}
+      </section>
+      <section className="dshBotsSection" data-dsh-bots-section="temp-chat">
+        <div className="dshBotsRow">
+          <button type="button" className="dshBotsBtn" onClick={() => ui?.startSession?.()}>
+            {t('home.tempChat')}
+          </button>
+          <span className="dshBotsHint">{t('home.tempHint')}</span>
+        </div>
+      </section>
+      {approvalsOpen ? (
+        <ApprovalsSheet
+          approvals={approvals}
+          bots={ordered}
+          onAnswer={handleAnswer}
+          onClose={() => setApprovalsOpen(false)}
+          t={t}
+          locale={locale}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+export function BotsShell(props = {}) {
+  const {
+    store,
+    api,
+    runtime,
+    sessions,
+    ui,
+    locale,
+    t,
+    layout,
+    onOpenCreate,
+    onOpenSettings,
+    onOpenPublish,
+    onOpenMarket,
+    historySlot
+  } = props
+  const openMarket = React.useCallback(() => {
+    if (typeof onOpenMarket === 'function') {
+      onOpenMarket()
+      return
+    }
+    try {
+      layout?.selectPanel?.('bot-market')
+    } catch {
+      // The market panel is not registered yet.
+    }
+  }, [layout, onOpenMarket])
+  const noop = React.useCallback(() => undefined, [])
+  return (
+    <BotHomePage
+      store={store}
+      api={api}
+      runtime={runtime}
+      sessions={sessions}
+      ui={ui}
+      locale={locale}
+      t={t}
+      onOpenCreate={typeof onOpenCreate === 'function' ? onOpenCreate : noop}
+      onOpenSettings={typeof onOpenSettings === 'function' ? onOpenSettings : noop}
+      onOpenPublish={typeof onOpenPublish === 'function' ? onOpenPublish : noop}
+      onOpenMarket={openMarket}
+      historySlot={historySlot}
+    />
+  )
+}

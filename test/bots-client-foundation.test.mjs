@@ -107,7 +107,7 @@ function createContext(document, { existing = null } = {}) {
     bind: () => key => key
   }
   const slots = {
-    inject: vi.fn(() => () => {}),
+    inject: vi.fn((_name, callback) => (typeof callback === 'function' ? callback() : () => {})),
     register: vi.fn(() => () => {})
   }
   const ctx = {
@@ -395,7 +395,7 @@ describe('built client plugin', () => {
     expect(required.every(id => id === 'react')).toBe(true)
   })
 
-  it('registers locale and styles through effects, starts the store, and releases everything on cleanup', () => {
+  it('registers locale, styles and additive slots through effects, starts the store, and releases everything on cleanup', () => {
     const document = createFakeDocument()
     const { client } = loadClient(document)
     const { ctx, effects, locale, localeDispose, slots, cleanup } = createContext(document)
@@ -411,8 +411,29 @@ describe('built client plugin', () => {
     expect(document.head.appendChild).toHaveBeenCalledWith(style)
     expect(document.node).toBe(style)
     expect(effects.length).toBeGreaterThanOrEqual(3)
-    expect(slots.register).not.toHaveBeenCalled()
-    expect(slots.inject).not.toHaveBeenCalled()
+
+    const registered = slots.register.mock.calls.map(([config]) => config)
+    const forbidden = [
+      'sidebar',
+      'sidebar.brand.mark',
+      'sidebar.brand.name',
+      'sidebar.settings',
+      'sidebar.primaryNavigation',
+      'sidebar.workspaces'
+    ]
+    for (const config of registered) {
+      expect(forbidden).not.toContain(config.name)
+    }
+    expect(registered).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'sidebar.panellist', id: 'bots', order: -20, locale: LOCALE_NS }),
+      expect.objectContaining({ name: 'sidebar.panellist', id: 'bot-market', order: -19, locale: LOCALE_NS }),
+      expect.objectContaining({ name: 'main', key: 'bots', locale: LOCALE_NS })
+    ]))
+    const homeConfig = registered.find(config => config.name === 'main' && config.key === 'bots')
+    expect(typeof homeConfig.inject).toBe('function')
+    expect(typeof homeConfig.inject().store.getSnapshot).toBe('function')
+    expect(slots.inject).toHaveBeenCalledWith('sidebar.panellist', expect.any(Function))
+    expect(slots.inject).toHaveBeenCalledWith('main', expect.any(Function))
 
     cleanup()
     expect(style.remove).toHaveBeenCalledOnce()

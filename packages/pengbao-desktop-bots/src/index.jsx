@@ -5,6 +5,7 @@ import { createBotRuntime } from './bot-runtime.js'
 import { dictionaries, LOCALE_NS } from './locales.js'
 import { createBotsStore } from './store.js'
 import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
+import { BotGlyph, BotsShell } from './bot-home.jsx'
 
 export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout']
 
@@ -63,6 +64,86 @@ export function apply(ctx) {
       if (botsStore === store) botsStore = null
     }
   })
+
+  const t = ctx.locale.bind(LOCALE_NS)
+  const sessionsService = ctx.sessions
+  let navReady = false
+  let mainReady = false
+  let homeSelected = false
+  const selectHomePanel = () => {
+    if (homeSelected || !navReady || !mainReady) return
+    homeSelected = true
+    queueMicrotask(() => {
+      try {
+        if (layoutService && typeof layoutService.selectPanel === 'function') layoutService.selectPanel('bots')
+      } catch {
+        // The layout may not accept the selection yet.
+      }
+    })
+  }
+
+  ctx.slots.inject('sidebar.panellist', () => {
+    const offBots = ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: 'bots',
+      order: -20,
+      label: () => t('nav.bots'),
+      locale: LOCALE_NS
+    }, BotGlyph)
+    const offMarket = ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: 'bot-market',
+      order: -19,
+      label: () => t('nav.market'),
+      locale: LOCALE_NS
+    }, BotMarketGlyph)
+    navReady = true
+    selectHomePanel()
+    return () => {
+      navReady = false
+      if (typeof offBots === 'function') offBots()
+      if (typeof offMarket === 'function') offMarket()
+    }
+  })
+
+  ctx.slots.inject('main', () => {
+    const offHome = ctx.slots.register({
+      name: 'main',
+      key: 'bots',
+      locale: LOCALE_NS,
+      inject: () => ({ store, api, runtime, sessions: sessionsService, ui: workspaceUi, t })
+    }, BotHomePanel)
+    const offMarket = ctx.slots.register({
+      name: 'main',
+      key: 'bot-market',
+      locale: LOCALE_NS
+    }, BotMarketPlaceholder)
+    mainReady = true
+    selectHomePanel()
+    return () => {
+      mainReady = false
+      if (typeof offHome === 'function') offHome()
+      if (typeof offMarket === 'function') offMarket()
+    }
+  })
+}
+
+export function BotHomePanel(ownerProps) {
+  return <BotsShell {...ownerProps} locale={currentHostLocale()} layout={currentLayout()} />
+}
+
+export function BotMarketGlyph(ownerProps) {
+  return <BotGlyph {...ownerProps} variant="market" />
+}
+
+export function BotMarketPlaceholder({ t }) {
+  const text = typeof t === 'function' ? t : key => key
+  return (
+    <div className="dshBotsPage" data-dsh-bots="market">
+      <h2 className="dshBotsTitle">{text('home.market')}</h2>
+      <p className="dshBotsHint">{text('home.marketPlaceholder')}</p>
+    </div>
+  )
 }
 
 // Placeholder shell kept for the panels Task 10/11/14 register through public slots.
