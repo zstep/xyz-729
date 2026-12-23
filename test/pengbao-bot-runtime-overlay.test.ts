@@ -81,6 +81,9 @@ describe('Pengbao bot runtime overlay', () => {
       'https://pengbao.ecombus.net/oauth client.json',
       'javascript:alert(1)',
       'http://evil.example/client.json',
+      'https://dsbot.app/oauth/client.json',
+      'https://DSBOT.app/oauth/client.json',
+      'https://api.dsbot.app/oauth/client.json',
       '',
       'https://pengbao.ecombus.net/\u0000'
     ]) {

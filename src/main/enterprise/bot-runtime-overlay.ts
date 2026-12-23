@@ -79,7 +79,8 @@ function validOAuthClientId(value: unknown): string {
   }
   const https = parsed.protocol === 'https:' && parsed.hostname !== ''
   const loopback = parsed.protocol === 'http:' && parsed.hostname === '127.0.0.1'
-  if (!https && !loopback) throw new Error('Invalid Pengbao bot runtime OAuth client id')
+  const bannedHost = parsed.hostname === 'dsbot.app' || parsed.hostname.endsWith('.dsbot.app')
+  if ((!https && !loopback) || bannedHost) throw new Error('Invalid Pengbao bot runtime OAuth client id')
   return value
 }
 

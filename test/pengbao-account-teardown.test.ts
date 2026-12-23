@@ -19,6 +19,7 @@ function fixture({ switching = true, quitting = false } = {}) {
   const removeWorkbenchMarketOverlay = vi.fn(async () => {})
   const removeTeamPluginMarketOverlay = vi.fn(async () => {})
   const removeBotMarketOverlay = vi.fn(async () => {})
+  const removeBotRuntimeOverlay = vi.fn(async () => {})
   const removeWebSearchOverlay = vi.fn(async () => {})
   const context = {
     accountCleanupBlocked: false,
@@ -35,6 +36,7 @@ function fixture({ switching = true, quitting = false } = {}) {
     removePengbaoWorkbenchMarketOverlay: removeWorkbenchMarketOverlay,
     removePengbaoTeamPluginMarketOverlay: removeTeamPluginMarketOverlay,
     removePengbaoBotMarketOverlay: removeBotMarketOverlay,
+    removePengbaoBotRuntimeOverlay: removeBotRuntimeOverlay,
     removePengbaoWebSearchOverlay: removeWebSearchOverlay,
     stopAccountBackend: backendStop,
     flushAccountStorage: flush,
@@ -43,7 +45,7 @@ function fixture({ switching = true, quitting = false } = {}) {
     clearTimeout
   }
   const deactivate: () => Promise<void> = runInNewContext(code + ';deactivateAccount', context)
-  return { context, gatewayStop, backendStop, flush, showAccountWindow, revokeLeases, revokeMcpLease, revokeWorkbenchMarketLease, removeMcpOverlay, removeWorkbenchMarketOverlay, removeTeamPluginMarketOverlay, removeBotMarketOverlay, removeWebSearchOverlay, deactivate }
+  return { context, gatewayStop, backendStop, flush, showAccountWindow, revokeLeases, revokeMcpLease, revokeWorkbenchMarketLease, removeMcpOverlay, removeWorkbenchMarketOverlay, removeTeamPluginMarketOverlay, removeBotMarketOverlay, removeBotRuntimeOverlay, removeWebSearchOverlay, deactivate }
 }
 
 afterEach(() => { vi.useRealTimers() })
@@ -63,6 +65,7 @@ describe('account switch resource teardown', () => {
     expect(f.removeWorkbenchMarketOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.removeTeamPluginMarketOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.removeBotMarketOverlay).toHaveBeenCalledWith('fixture-home')
+    expect(f.removeBotRuntimeOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.removeWebSearchOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.backendStop).toHaveBeenCalledOnce()
     expect(f.flush).toHaveBeenCalledOnce()
