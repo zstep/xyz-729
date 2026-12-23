@@ -1,0 +1,280 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  botStatusOf,
+  buildBotSessionMap,
+  groupSessionsByBot,
+  openBotConversation,
+  searchResultGroups
+} from '../packages/pengbao-desktop-bots/src/bot-model.js'
+
+describe('buildBotSessionMap', () => {
+  it('maps mappings first and lets each bot own its current and earlier sessions', () => {
+    const result = buildBotSessionMap({
+      bots: [
+        { id: 'b1', sessionId: 's1', parts: ['s0', 'sp'] },
+        { id: 'b2', sessionId: 's4', parts: [] },
+        { id: 'b3' }
+      ],
+      mappings: {
+        s1: { botId: 'mapped' },
+        s5: { botId: 'b2' },
+        s6: { botId: 'b1' },
+        s7: 'b2'
+      }
+    })
+    expect(result.map).toBeInstanceOf(Map)
+    expect(result.botOf('s1')).toBe('b1')
+    expect(result.botOf('s0')).toBe('b1')
+    expect(result.botOf('sp')).toBe('b1')
+    expect(result.botOf('s4')).toBe('b2')
+    expect(result.botOf('s5')).toBe('b2')
+    expect(result.botOf('s6')).toBe('b1')
+    expect(result.botOf('s7')).toBe('b2')
+    expect(result.botOf('unknown')).toBeUndefined()
+    expect(result.isBotSession('s0')).toBe(true)
+    expect(result.isBotSession('s7')).toBe(true)
+    expect(result.isBotSession('unknown')).toBe(false)
+    expect(result.map.get('s5')).toBe('b2')
+  })
+
+  it('handles empty input and ignores blank ids', () => {
+    const empty = buildBotSessionMap({})
+    expect(empty.map.size).toBe(0)
+    expect(empty.botOf('x')).toBeUndefined()
+    const messy = buildBotSessionMap({
+      bots: [{ id: 'b1', sessionId: '', parts: [null, 's9', { sessionId: 's10' }] }],
+      mappings: { '': { botId: 'b1' } }
+    })
+    expect(messy.map.has('')).toBe(false)
+    expect(messy.botOf('s9')).toBe('b1')
+    expect(messy.botOf('s10')).toBe('b1')
+  })
+})
+
+describe('botStatusOf', () => {
+  const work = {
+    bots: {
+      running: { tool: 'bash' },
+      saying: { said: '正在整理结果' },
+      both: { tool: 'read', said: '读取文件' }
+    },
+    approvals: [{ id: 'a1', botId: 'approval', tool: 'shell', reason: 'rm -rf' }]
+  }
+  const approvals = work.approvals
+
+  it('prefers approval over running over idle', () => {
+    expect(botStatusOf('approval', work, approvals)).toEqual({ status: 'approval' })
+    expect(botStatusOf('running', work, approvals)).toEqual({ status: 'running', tool: 'bash' })
+    expect(botStatusOf('both', work, approvals)).toEqual({ status: 'running', tool: 'read', said: '读取文件' })
+    expect(botStatusOf('saying', work, approvals)).toEqual({ status: 'running', said: '正在整理结果' })
+    expect(botStatusOf('idle', work, approvals)).toEqual({ status: 'idle' })
+    expect(botStatusOf('approval', { bots: { approval: { tool: 'x' } } }, approvals)).toEqual({ status: 'approval' })
+  })
+
+  it('tolerates missing work and approvals', () => {
+    expect(botStatusOf('b1', undefined, undefined)).toEqual({ status: 'idle' })
+    expect(botStatusOf('b1', {}, [])).toEqual({ status: 'idle' })
+    expect(botStatusOf('b1', { bots: {} }, null)).toEqual({ status: 'idle' })
+  })
+})
+
+describe('groupSessionsByBot', () => {
+  const now = new Date(2026, 11, 24, 12, 0, 0).getTime()
+  const at = (daysAgo, hour = 12) => new Date(2026, 11, 24 - daysAgo, hour, 0, 0).getTime()
+
+  it('groups bot sessions by bots order and history by local day buckets', () => {
+    const bots = [
+      { id: 'main', name: '鹏宝', role: '主理 Bot' },
+      { id: 'sales', name: '销售' }
+    ]
+    const botSessionMap = buildBotSessionMap({
+      bots: [
+        { id: 'main', sessionId: 'main-now', parts: ['main-last-week'] },
+        { id: 'sales', sessionId: 'sales-now', parts: [] }
+      ],
+      mappings: { 'mapped-today': { botId: 'main' } }
+    })
+    const render = id => () => id
+    const items = [
+      { id: 'main-now', updatedAt: at(0, 9), render: render('main-now'), tag: 'a' },
+      { id: 'main-last-week', updatedAt: at(4, 9), render: render('main-last-week') },
+      { id: 'sales-now', updatedAt: at(1, 9), render: render('sales-now') },
+      { id: 'mapped-today', updatedAt: at(0, 10), render: render('mapped-today') },
+      { id: 'history-today', updatedAt: at(0, 11), render: render('history-today') },
+      { id: 'history-yesterday', updatedAt: at(1, 11), render: render('history-yesterday') },
+      { id: 'history-week', updatedAt: at(3, 11), render: render('history-week') },
+      { id: 'history-earlier', updatedAt: at(10, 11), render: render('history-earlier') },
+      { id: 'blank', updatedAt: at(0, 12), blank: true, render: render('blank') },
+      { id: 'unknown-bot', updatedAt: at(0, 8), render: render('unknown-bot') }
+    ]
+    const result = groupSessionsByBot({
+      items,
+      botSessionMap: buildBotSessionMap({
+        bots: [
+          { id: 'main', sessionId: 'main-now', parts: ['main-last-week'] },
+          { id: 'sales', sessionId: 'sales-now', parts: [] }
+        ],
+        mappings: { 'mapped-today': { botId: 'main' }, 'unknown-bot': { botId: 'missing-bot' } }
+      }),
+      bots,
+      now,
+      t: key => key
+    })
+    expect(result.botGroups.map(group => group.bot.id)).toEqual(['main', 'sales'])
+    expect(result.botGroups[0].items.map(item => item.id)).toEqual(['mapped-today', 'main-now', 'main-last-week'])
+    expect(result.botGroups[0].items[1].tag).toBe('a')
+    expect(result.botGroups[0].items[1].render).toBe(items[0].render)
+    expect(result.botGroups[1].items.map(item => item.id)).toEqual(['sales-now'])
+    expect(result.history.map(group => group.bucket)).toEqual(['today', 'yesterday', 'week', 'earlier'])
+    expect(result.history.map(group => group.items.map(item => item.id))).toEqual([
+      ['history-today', 'unknown-bot'],
+      ['history-yesterday'],
+      ['history-week'],
+      ['history-earlier']
+    ])
+    expect(result.botGroups.every(group => group.bot !== undefined)).toBe(true)
+    expect(result.botGroups.flatMap(group => group.items).some(item => item.id === 'blank')).toBe(false)
+  })
+
+  it('sorts within groups by updatedAt descending and omits empty bot groups', () => {
+    const bots = [{ id: 'empty' }, { id: 'b1' }]
+    const botSessionMap = buildBotSessionMap({ bots: [{ id: 'b1', sessionId: 's1', parts: ['s2'] }] })
+    const result = groupSessionsByBot({
+      items: [
+        { id: 's2', updatedAt: 20, render: () => 's2' },
+        { id: 's1', updatedAt: 40, render: () => 's1' }
+      ],
+      botSessionMap,
+      bots,
+      now,
+      t: key => key
+    })
+    expect(result.botGroups.map(group => group.bot.id)).toEqual(['b1'])
+    expect(result.botGroups[0].items.map(item => item.id)).toEqual(['s1', 's2'])
+    expect(result.history).toEqual([])
+  })
+
+  it('handles 5,000 sessions, 20 bots and 100 mappings in linear time', () => {
+    const bots = Array.from({ length: 20 }, (_, index) => ({
+      id: `b${index}`,
+      name: `Bot ${index}`,
+      sessionId: `own-${index}`,
+      parts: [`own-${index}-old`]
+    }))
+    const mappings = {}
+    for (let index = 0; index < 100; index += 1) {
+      mappings[`mapped-${index}`] = { botId: `b${index % 20}` }
+    }
+    const botSessionMap = buildBotSessionMap({ bots, mappings })
+    const day = 24 * 60 * 60 * 1000
+    const items = []
+    let nonBlank = 0
+    for (let index = 0; index < 5000; index += 1) {
+      const blank = index >= 140 && index % 11 === 0
+      if (!blank) nonBlank += 1
+      const id = index < 100
+        ? `mapped-${index}`
+        : index < 140
+          ? index < 120 ? `own-${index - 100}` : `own-${index - 120}-old`
+          : `history-${index}`
+      items.push({
+        id,
+        updatedAt: now - (index % 30) * day,
+        ...(blank ? { blank: true } : {}),
+        render: () => id
+      })
+    }
+    const started = performance.now()
+    const result = groupSessionsByBot({ items, botSessionMap, bots, now, t: key => key })
+    const elapsed = performance.now() - started
+    const botRows = result.botGroups.flatMap(group => group.items)
+    const historyRows = result.history.flatMap(group => group.items)
+    const rows = [...botRows, ...historyRows]
+    expect(rows.length).toBe(nonBlank)
+    const ids = rows.map(item => item.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(result.botGroups.map(group => group.bot.id)).toEqual(bots.map(bot => bot.id))
+    expect(result.history.map(group => group.bucket)).toEqual(['today', 'yesterday', 'week', 'earlier'])
+    for (const group of [...result.botGroups, ...result.history]) {
+      for (let index = 1; index < group.items.length; index += 1) {
+        expect(group.items[index - 1].updatedAt).toBeGreaterThanOrEqual(group.items[index].updatedAt)
+      }
+    }
+    expect(elapsed).toBeLessThan(500)
+  })
+})
+
+describe('searchResultGroups', () => {
+  it('groups bot results by bot order and unassigned results under history, keeping render and snippet', () => {
+    const bots = [{ id: 'b1' }, { id: 'b2' }]
+    const botSessionMap = buildBotSessionMap({
+      bots: [
+        { id: 'b1', sessionId: 's1', parts: [] },
+        { id: 'b2', sessionId: 's2', parts: [] }
+      ],
+      mappings: { s3: { botId: 'b2' } }
+    })
+    const renderOne = () => 'one'
+    const renderTwo = () => 'two'
+    const renderThree = () => 'three'
+    const items = [
+      { id: 's3', render: renderThree, snippet: 'match three' },
+      { id: 's1', render: renderOne, snippet: 'match one' },
+      { id: 's9', render: renderTwo, snippet: 'match nine' }
+    ]
+    const sessionsById = {
+      s1: { id: 's1', title: 'One' },
+      s2: { id: 's2', title: 'Two' },
+      s3: { id: 's3', title: 'Three' },
+      s9: { id: 's9', title: 'Nine' }
+    }
+    const result = searchResultGroups({ items, sessionsById, botSessionMap, bots })
+    expect(result.botGroups.map(group => group.bot.id)).toEqual(['b1', 'b2'])
+    expect(result.botGroups[0].items).toEqual([{ id: 's1', render: renderOne, snippet: 'match one' }])
+    expect(result.botGroups[1].items).toEqual([{ id: 's3', render: renderThree, snippet: 'match three' }])
+    expect(result.history).toEqual([{ items: [{ id: 's9', render: renderTwo, snippet: 'match nine' }] }])
+    expect(result.botGroups[0].items[0].render).toBe(renderOne)
+  })
+
+  it('accepts search result items keyed by sessionId and empty results', () => {
+    const bots = [{ id: 'b1' }]
+    const botSessionMap = buildBotSessionMap({ bots: [{ id: 'b1', sessionId: 's1', parts: [] }] })
+    const render = () => 'r'
+    const result = searchResultGroups({
+      items: [{ sessionId: 's1', render, snippet: 'x' }],
+      sessionsById: { s1: { id: 's1' } },
+      botSessionMap,
+      bots
+    })
+    expect(result.botGroups[0].items[0]).toEqual({ id: 's1', sessionId: 's1', render, snippet: 'x' })
+    expect(result.history).toEqual([])
+    const empty = searchResultGroups({ items: [], sessionsById: {}, botSessionMap, bots })
+    expect(empty.botGroups).toEqual([])
+    expect(empty.history).toEqual([])
+  })
+})
+
+describe('openBotConversation', () => {
+  it('refreshes sessions before opening the bot session explicitly', async () => {
+    const calls = []
+    const sessions = {
+      refresh: vi.fn(async () => { calls.push('refresh'); await Promise.resolve(); calls.push('refresh-done') })
+    }
+    const ui = {
+      openSession: vi.fn((...args) => { calls.push(['open', ...args]); return 'opened' })
+    }
+    const result = await openBotConversation({ bot: { id: 'b1', sessionId: 'session-b1' }, ui, sessions })
+    expect(sessions.refresh).toHaveBeenCalledOnce()
+    expect(ui.openSession).toHaveBeenCalledWith('session-b1', 'explicit-session')
+    expect(calls).toEqual(['refresh', 'refresh-done', ['open', 'session-b1', 'explicit-session']])
+    expect(result).toBe('opened')
+  })
+
+  it('skips sessions without a sessionId', async () => {
+    const ui = { openSession: vi.fn() }
+    const sessions = { refresh: vi.fn() }
+    await openBotConversation({ bot: {}, ui, sessions })
+    expect(sessions.refresh).not.toHaveBeenCalled()
+    expect(ui.openSession).not.toHaveBeenCalled()
+  })
+})

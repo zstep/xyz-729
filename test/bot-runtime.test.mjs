@@ -1,0 +1,133 @@
+import { describe, expect, it, vi } from 'vitest'
+import { BotRpcError, createBotRuntime } from '../packages/pengbao-desktop-bots/src/bot-runtime.js'
+
+function fakeResponse(body, { ok = true, status = 200 } = {}) {
+  return {
+    ok,
+    status,
+    json: vi.fn(async () => body)
+  }
+}
+
+function recordingFetch(handler) {
+  const calls = []
+  const fetchImpl = vi.fn(async (url, init = {}) => {
+    const parsed = init.body ? JSON.parse(init.body) : undefined
+    calls.push({ url: String(url), init, body: parsed })
+    return handler(parsed, calls.length)
+  })
+  return { fetchImpl, calls }
+}
+
+describe('createBotRuntime', () => {
+  it('posts the endpoint and payload to /api/bot with same-origin credentials and returns value', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: { revision: 7, bots: [] } }))
+    const runtime = createBotRuntime({ fetchImpl })
+    const state = await runtime.state()
+    expect(state).toEqual({ revision: 7, bots: [] })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe('/api/bot')
+    expect(calls[0].init.method).toBe('POST')
+    expect(calls[0].init.credentials).toBe('same-origin')
+    expect(calls[0].init.cache).toBe('no-store')
+    expect(calls[0].init.headers).toMatchObject({ 'content-type': 'application/json' })
+    expect(calls[0].body).toEqual({ endpoint: 'state', payload: { avatars: 'ref' } })
+  })
+
+  it('honors a custom baseUrl and custom avatars option', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: {} }))
+    const runtime = createBotRuntime({ fetchImpl, baseUrl: '/custom/bot' })
+    await runtime.state({ avatars: 'full' })
+    expect(calls[0].url).toBe('/custom/bot')
+    expect(calls[0].body).toEqual({ endpoint: 'state', payload: { avatars: 'full' } })
+  })
+
+  it('throws BotRpcError for ok:false responses', async () => {
+    const { fetchImpl } = recordingFetch(() => fakeResponse({
+      ok: false,
+      error: { code: 'bot/stale', message: 'x' }
+    }, { ok: true, status: 200 }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await expect(runtime.answerApproval({ id: 'a1', choice: 'allow' })).rejects.toMatchObject({
+      name: 'BotRpcError',
+      code: 'bot/stale',
+      message: 'x',
+      status: 200
+    })
+    try {
+      await runtime.hello()
+      throw new Error('expected rejection')
+    } catch (error) {
+      expect(error).toBeInstanceOf(BotRpcError)
+      expect(error).toBeInstanceOf(Error)
+      expect(error.code).toBe('bot/stale')
+      expect(error.status).toBe(200)
+    }
+  })
+
+  it('throws BotRpcError for non-2xx HTTP responses and defaults missing codes', async () => {
+    const { fetchImpl } = recordingFetch(() => fakeResponse({
+      ok: false,
+      error: { message: 'denied' }
+    }, { ok: false, status: 403 }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await expect(runtime.deleteBot('b1')).rejects.toMatchObject({
+      code: 'bot/error',
+      message: 'denied',
+      status: 403
+    })
+  })
+
+  it('uses the exact endpoints and payload shapes for session links and templates', async () => {
+    const { fetchImpl, calls } = recordingFetch((body) => fakeResponse({ ok: true, value: { endpoint: body.endpoint } }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await runtime.linkSession({ botId: 'b1', sessionId: 's1', makeCurrent: false })
+    await runtime.linkSession({ botId: 'b1', sessionId: 's1', makeCurrent: true })
+    await runtime.linkSession({ botId: 'b1', sessionId: 's1' })
+    await runtime.exportTemplate('b1')
+    const importPayload = {
+      mode: 'create',
+      manifest: { schemaVersion: 1, id: 'demo-bot' },
+      files: { 'skills/a/SKILL.md': 'aGVsbG8=' },
+      overrides: { name: '演示', workDir: '~/鹏宝 Bot/演示' },
+      source: { entryId: 'entry-1' }
+    }
+    await runtime.importTemplate(importPayload)
+
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'bot-link-session', payload: { botId: 'b1', sessionId: 's1', makeCurrent: false } },
+      { endpoint: 'bot-link-session', payload: { botId: 'b1', sessionId: 's1', makeCurrent: true } },
+      { endpoint: 'bot-link-session', payload: { botId: 'b1', sessionId: 's1' } },
+      { endpoint: 'bot-template-export', payload: { botId: 'b1' } },
+      { endpoint: 'bot-template-import', payload: importPayload }
+    ])
+  })
+
+  it('sends the remaining runtime endpoint payloads', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: null }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await runtime.hello()
+    await runtime.models()
+    await runtime.presets()
+    await runtime.efforts('deepseek-chat')
+    await runtime.createBot({ name: '新 Bot', role: '助手', instructions: 'hi', workDir: '~/鹏宝 Bot/新 Bot' })
+    await runtime.updateBot('b1', { name: '改名', model: 'm1' })
+    await runtime.deleteBot('b1')
+    await runtime.answerApproval({ id: 'a1', choice: 'reject' })
+    await runtime.avatar('b1')
+    await runtime.chat('b1', { part: 0, seq: 12 })
+
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'hello', payload: {} },
+      { endpoint: 'models', payload: {} },
+      { endpoint: 'presets', payload: {} },
+      { endpoint: 'efforts', payload: { ref: 'deepseek-chat' } },
+      { endpoint: 'create-bot', payload: { name: '新 Bot', role: '助手', instructions: 'hi', workDir: '~/鹏宝 Bot/新 Bot' } },
+      { endpoint: 'update-bot', payload: { id: 'b1', name: '改名', model: 'm1' } },
+      { endpoint: 'delete-bot', payload: { id: 'b1' } },
+      { endpoint: 'approval-answer', payload: { id: 'a1', choice: 'reject' } },
+      { endpoint: 'avatar', payload: { botId: 'b1' } },
+      { endpoint: 'chat', payload: { botId: 'b1', cursor: { part: 0, seq: 12 } } }
+    ])
+  })
+})
