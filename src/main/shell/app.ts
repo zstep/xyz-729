@@ -42,6 +42,7 @@ import {
 import type { PrivateHandoffPacket } from './backend/host-process'
 import { DesktopStorageManager } from '../profile/desktop-storage'
 import { prepareDesktopProfileForHost } from './profile-startup'
+import { resolveBundledBotRuntime } from '../profile/bot-runtime-bundle'
 import { ShellProfileMaintenance } from './profile-maintenance'
 import { FATAL_REPORT_NAME, recordFatalFailure, redactFatalText } from '../recovery/fatal-entry'
 import { restoreLegacyModelLists } from '../profile/legacy-model-list'
@@ -1517,7 +1518,10 @@ async function main(): Promise<void> {
     }
     await prepareDesktopProfileForHost({
       dshHome, runtimeDir, safeMode,
-      note: line => { console.error(line); harnessLog.note(line) }
+      note: line => { console.error(line); harnessLog.note(line) },
+      botRuntime: resolveBundledBotRuntime(runtimeDir, {
+        resourcesPath: app.isPackaged ? process.resourcesPath : undefined
+      })
     })
     if (!safeMode) {
       await startDesktopProduct({ userDataPath: app.getPath('userData'), dshHome, safeMode, version: app.getVersion() })

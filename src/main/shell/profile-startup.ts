@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { cleanProfiles, prepareProfileWithLease } from '../profile/profile-maintenance'
 import { reclaimReusedProfileUseLock } from '../profile/profile-use-lock'
 import { prepareGenerationsForLaunch } from '../profile/generation-launch'
+import { ensureFixedBotGeneration, type BotRuntimeBundle } from '../profile/bot-runtime-bundle'
 import { alignRecordedPnpm, ensureStoreDirPinned } from '../profile/profile-store'
 import { SAFE_MODE_PROFILE } from '../../shared/safe-mode-profile'
 
@@ -21,6 +22,7 @@ export interface DesktopProfileStartupOptions {
   runtimeDir: string
   safeMode: boolean
   note: (line: string) => void
+  botRuntime?: BotRuntimeBundle
 }
 
 /** Shared cold-start/retry/restart preparation, called with Host stopped. */
@@ -52,6 +54,8 @@ await cleanProfiles({
     // any package command can run, while the Profile is still stopped.
     const pinned = await ensureStoreDirPinned(options.dshHome, 'desktop')
     if (pinned !== undefined) options.note(`[desktop] pinned Profile pnpm store: ${pinned}`)
+    const outcome = await ensureFixedBotGeneration(options.dshHome, options.botRuntime, options.note)
+    if (outcome !== 'current') options.note(`[desktop] bot runtime generation: ${outcome}`)
     await prepareGenerationsForLaunch(options.dshHome, options.note, 'desktop')
   })
 }
