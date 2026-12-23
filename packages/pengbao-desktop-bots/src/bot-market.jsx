@@ -165,6 +165,117 @@ function hasUpdateFor(entry, bindings) {
     firstString(binding.packageId) === packageId && firstString(binding.version) !== version)
 }
 
+function hasCreatedFor(entry, bindings) {
+  const packageId = firstString(entry?.packageId)
+  const entryId = firstString(entry?.id)
+  return bindings.some(binding => {
+    if (packageId !== '' && firstString(binding.packageId) === packageId) return true
+    if (entryId !== '' && firstString(binding.entryId) === entryId) return true
+    return false
+  })
+}
+
+function firstArray(...candidates) {
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      const filtered = candidate.filter(isObject)
+      if (filtered.length > 0) return filtered
+    }
+  }
+  return []
+}
+
+function detailListsOf(entry, manifest) {
+  const source = isObject(entry) ? entry : {}
+  const detail = isObject(source.detail) ? source.detail : {}
+  const entryManifest = isObject(source.manifest)
+    ? source.manifest
+    : isObject(detail.manifest)
+      ? detail.manifest
+      : null
+  const preview = isObject(manifest) ? manifest : null
+  return {
+    skills: firstArray(source.skills, detail.skills, entryManifest?.skills, preview?.skills),
+    connectors: firstArray(source.connectors, detail.connectors, entryManifest?.connectors, preview?.connectors),
+    tasks: firstArray(source.tasks, source.exampleTasks, detail.tasks, entryManifest?.tasks, preview?.tasks),
+    workdirInit: firstArray(source.workdirInit, detail.workdirInit, entryManifest?.workdirInit, preview?.workdirInit)
+  }
+}
+
+function detailNeedsManifest(entry) {
+  if (!isObject(entry)) return false
+  const lists = detailListsOf(entry, null)
+  return (lists.skills.length === 0 && summaryCount(entry, 'skills') > 0)
+    || (lists.connectors.length === 0 && summaryCount(entry, 'connectors') > 0)
+    || (lists.tasks.length === 0 && summaryCount(entry, 'tasks') > 0)
+    || (lists.workdirInit.length === 0 && summaryCount(entry, 'workdirInit') > 0)
+}
+
+function entryKeyOf(entry) {
+  if (!isObject(entry)) return ''
+  const id = firstString(entry.id, entry.packageId)
+  if (id === '') return ''
+  return `${id}@${firstString(entry.version)}`
+}
+
+function iconUrlFor(entry, api) {
+  const id = firstString(entry?.id, entry?.packageId)
+  const version = firstString(entry?.version)
+  if (typeof api?.iconUrl === 'function' && id !== '' && version !== '') {
+    try {
+      const url = api.iconUrl(id, version)
+      if (typeof url === 'string' && url.trim() !== '') return url.trim()
+    } catch {
+      // Fall through to the avatar fallback.
+    }
+  }
+  // The market catalog avatarUrl is relative to the market base, so it cannot
+  // be used as an app-origin <img src>; only data/http fallbacks are safe.
+  const avatar = firstString(entry?.avatarUrl)
+  if (avatar.startsWith('data:') || /^https?:\/\//i.test(avatar)) return avatar
+  return ''
+}
+
+function catalogErrorText(tr, catalog) {
+  const error = catalog?.error
+  if (isObject(error)) return errorMessage(tr, error)
+  const status = Number(catalog?.errorStatus ?? catalog?.statusCode)
+  const code = typeof catalog?.errorCode === 'string' && catalog.errorCode.trim() !== ''
+    ? catalog.errorCode.trim()
+    : undefined
+  if (code !== undefined || (Number.isFinite(status) && status > 0)) {
+    return errorMessage(tr, {
+      code,
+      status: Number.isFinite(status) ? status : 0,
+      message: typeof error === 'string' ? error : '',
+      serverError: typeof error === 'string' ? error : undefined
+    })
+  }
+  if (typeof error === 'string' && error.trim() !== '') return error.trim()
+  return tr('market.loadFailed')
+}
+
+function catalogHasError(catalog) {
+  if (typeof catalog?.status === 'string' && catalog.status === 'error') return true
+  const error = catalog?.error
+  if (isObject(error)) return true
+  if (typeof error === 'string' && error.trim() !== '') return true
+  return false
+}
+
+function MarketIcon({ src }) {
+  const [failed, setFailed] = React.useState(false)
+  React.useEffect(() => {
+    setFailed(false)
+  }, [src])
+  if (typeof src !== 'string' || src === '' || failed) return null
+  return (
+    <span className="dshBotsAvatar">
+      <img src={src} alt="" onError={() => setFailed(true)} />
+    </span>
+  )
+}
+
 function managedEntriesOf(result) {
   if (Array.isArray(result)) return result.filter(isObject)
   if (isObject(result)) {
@@ -207,7 +318,8 @@ function confirmDialog(message) {
       return false
     }
   }
-  return true
+  // Without a confirm dialog, destructive actions fail closed.
+  return false
 }
 
 function invokeAsyncAction(action) {
@@ -258,6 +370,8 @@ export function BotMarketPage({
   onOpenPublish,
   onBackHome,
   refreshCatalog,
+  onTabChange,
+  onDismissNotice,
   notice
 }) {
   void sessions
@@ -272,6 +386,7 @@ export function BotMarketPage({
   const [search, setSearch] = React.useState('')
   const [categoryId, setCategoryId] = React.useState('all')
   const [detailEntry, setDetailEntry] = React.useState(null)
+  const [detailManifest, setDetailManifest] = React.useState({ key: '', status: 'idle', manifest: null })
   const [manageScope, setManageScope] = React.useState(null)
   const [manage, setManage] = React.useState({ status: 'idle', entries: [], error: null })
   const [actionError, setActionError] = React.useState(null)
@@ -281,6 +396,9 @@ export function BotMarketPage({
 
   const manageSeq = React.useRef(0)
   const versionsSeq = React.useRef({})
+  const detailCacheRef = React.useRef(new Map())
+  const detailDialogRef = React.useRef(null)
+  const detailKey = detailEntry !== null ? entryKeyOf(detailEntry) : ''
 
   React.useEffect(() => {
     let alive = true
@@ -300,6 +418,83 @@ export function BotMarketPage({
   React.useEffect(() => () => {
     manageSeq.current += 1
   }, [])
+
+  React.useEffect(() => {
+    if (!isObject(detailEntry) || detailKey === '') return undefined
+    const entry = detailEntry
+    if (!detailNeedsManifest(entry)) {
+      setDetailManifest({ key: detailKey, status: 'ready', manifest: null })
+      return undefined
+    }
+    const cached = detailCacheRef.current.get(detailKey)
+    if (isObject(cached)) {
+      setDetailManifest({ key: detailKey, status: 'ready', manifest: cached })
+      return undefined
+    }
+    if (!api || typeof api.download !== 'function') {
+      setDetailManifest({ key: detailKey, status: 'error', manifest: null })
+      return undefined
+    }
+    let cancelled = false
+    setDetailManifest({ key: detailKey, status: 'loading', manifest: null })
+    Promise.resolve()
+      .then(() => api.download({ id: entry.id, version: entry.version }))
+      .then(download => {
+        if (cancelled) return
+        const manifest = isObject(download?.manifest) ? download.manifest : null
+        if (manifest === null) {
+          setDetailManifest({ key: detailKey, status: 'error', manifest: null })
+          return
+        }
+        detailCacheRef.current.set(detailKey, manifest)
+        setDetailManifest({ key: detailKey, status: 'ready', manifest })
+      }, () => {
+        if (!cancelled) setDetailManifest({ key: detailKey, status: 'error', manifest: null })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [detailKey, api])
+
+  React.useEffect(() => {
+    if (detailEntry === null) return undefined
+    const doc = typeof document !== 'undefined' ? document : undefined
+    const win = typeof window !== 'undefined' ? window : undefined
+    const previous = doc && doc.activeElement ? doc.activeElement : null
+    const dialog = detailDialogRef.current
+    if (dialog && typeof dialog.focus === 'function') {
+      try {
+        dialog.focus()
+      } catch {
+        // Focus management is best-effort.
+      }
+    }
+    function onKeyDown(event) {
+      if (event && (event.key === 'Escape' || event.key === 'Esc')) {
+        if (typeof event.preventDefault === 'function') {
+          try {
+            event.preventDefault()
+          } catch {
+            // Ignore non-cancelable synthetic events.
+          }
+        }
+        setDetailEntry(null)
+      }
+    }
+    if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('keydown', onKeyDown)
+    if (win && win !== doc && typeof win.addEventListener === 'function') win.addEventListener('keydown', onKeyDown)
+    return () => {
+      if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('keydown', onKeyDown)
+      if (win && win !== doc && typeof win.removeEventListener === 'function') win.removeEventListener('keydown', onKeyDown)
+      if (previous && typeof previous.focus === 'function') {
+        try {
+          previous.focus()
+        } catch {
+          // Ignore detached previous focus targets.
+        }
+      }
+    }
+  }, [detailEntry])
 
   const refreshFromStore = React.useCallback(() => {
     if (store && typeof store.refreshCatalog === 'function') return store.refreshCatalog({ force: true })
@@ -359,6 +554,7 @@ export function BotMarketPage({
   const selectTab = React.useCallback(next => {
     setActiveTab(next)
     setActionError(null)
+    if (typeof onTabChange === 'function') onTabChange(next)
     if (next === 'mine') {
       setManageScope('mine')
       void loadManage('mine')
@@ -366,7 +562,7 @@ export function BotMarketPage({
       setManageScope('all')
       void loadManage('all')
     }
-  }, [loadManage])
+  }, [loadManage, onTabChange])
 
   async function toggleVersions(entry) {
     const id = firstString(entry?.id, entry?.packageId)
@@ -402,17 +598,9 @@ export function BotMarketPage({
     setBusyKey(`delete-version:${entryId}:${version}`)
     try {
       await api.deleteVersion({ id: entryId, version })
-      setVersionsById(prev => {
-        const current = prev[entryId]
-        if (!isObject(current) || !Array.isArray(current.versions)) return prev
-        return {
-          ...prev,
-          [entryId]: {
-            ...current,
-            versions: current.versions.filter(item => firstString(item.version) !== version)
-          }
-        }
-      })
+      // Deleting the latest version promotes the next highest SemVer on the
+      // server, so re-fetch the version list instead of filtering locally.
+      await loadVersions(entryId)
       await reloadAfterWrite(manageScope ?? 'mine')
     } catch (error) {
       setActionError(error)
@@ -438,9 +626,26 @@ export function BotMarketPage({
     }
   }
 
+  function handleHeaderRefresh() {
+    const onCatalogTab = activeTab === 'all' || activeTab === 'enterprise' || activeTab === 'team'
+    invokeAsyncAction(() => {
+      let refreshPromise
+      try {
+        refreshPromise = Promise.resolve(refreshFromStore())
+      } catch {
+        refreshPromise = Promise.resolve()
+      }
+      if (!onCatalogTab && manageScope !== null) {
+        return Promise.allSettled([refreshPromise, loadManage(manageScope)])
+      }
+      return refreshPromise
+    })
+  }
+
   const catalog = isObject(snapshot?.catalog) ? snapshot.catalog : {}
   const catalogStatus = typeof catalog.status === 'string' ? catalog.status : 'idle'
-  const catalogError = typeof catalog.error === 'string' && catalog.error.trim() !== '' ? catalog.error : ''
+  const catalogError = catalogHasError(catalog)
+  const catalogErrorLabel = catalogError ? catalogErrorText(tr, catalog) : ''
   const entries = Array.isArray(catalog.entries) ? catalog.entries.filter(isObject) : []
   const categories = Array.isArray(catalog.categories) ? catalog.categories : []
   const bindings = bindingsList(snapshot?.desktop?.bindings)
@@ -483,9 +688,9 @@ export function BotMarketPage({
     const skills = summaryCount(entry, 'skills')
     const connectors = summaryCount(entry, 'connectors')
     const updatable = hasUpdateFor(entry, bindings)
-    const icon = typeof api?.iconUrl === 'function' && id !== '' && version !== ''
-      ? api.iconUrl(id, version)
-      : firstString(entry.avatarUrl)
+    const created = hasCreatedFor(entry, bindings)
+    const published = entry.mine === true
+    const icon = iconUrlFor(entry, api)
     const meta = [
       owner !== '' ? tr('market.publisher', { owner }) : '',
       version !== '' ? tr('market.version', { version }) : '',
@@ -494,15 +699,21 @@ export function BotMarketPage({
     return (
       <div key={id} className="dshBotsCard" data-market-card={id}>
         <div className="dshBotsRow">
-          {icon !== '' ? (
-            <span className="dshBotsAvatar">
-              <img src={icon} alt="" />
-            </span>
-          ) : null}
+          <MarketIcon src={icon} />
           <h4 className="dshBotsCardTitle">{title}</h4>
           <span className="dshBotsBadge dshBotsBadgeSource" data-market-source={firstString(entry.sourceType)}>
             {sourceLabel(entry, tr)}
           </span>
+          {created ? (
+            <span className="dshBotsBadge" data-market-created>
+              {tr('market.created')}
+            </span>
+          ) : null}
+          {published ? (
+            <span className="dshBotsBadge" data-market-published>
+              {tr('market.published')}
+            </span>
+          ) : null}
           {updatable ? (
             <span className="dshBotsBadge dshBotsBadgeMain" data-market-updatable>
               {tr('market.updatable')}
@@ -539,10 +750,10 @@ export function BotMarketPage({
   function renderCatalog() {
     const hasEntries = entries.length > 0
     let body
-    if (catalogStatus === 'error' || (catalogError !== '' && !hasEntries)) {
+    if (catalogStatus === 'error' || (catalogError && !hasEntries)) {
       body = (
         <div className="dshBotsEmpty" data-market-catalog-error>
-          <p className="dshBotsError" role="alert">{catalogError !== '' ? catalogError : tr('market.loadFailed')}</p>
+          <p className="dshBotsError" role="alert">{catalogErrorLabel}</p>
           <button
             type="button"
             className="dshBotsBtn dshBotsBtnSmall"
@@ -643,7 +854,9 @@ export function BotMarketPage({
             return (
               <li key={`${version}-${index}`} className="dshBotsListItem" data-market-version={version}>
                 <span>{tr('market.version', { version })}</span>
-                {item.latest === true ? <span className="dshBotsBadge">{tr('market.latest')}</span> : null}
+                {item.latest === true ? (
+                  <span className="dshBotsBadge" data-market-latest>{tr('market.latest')}</span>
+                ) : null}
                 <span className="dshBotsSpacer" />
                 <button
                   type="button"
@@ -710,23 +923,29 @@ export function BotMarketPage({
               >
                 {tr('market.versions')}
               </button>
-              <button
-                type="button"
-                className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
-                data-market-publish-new={id}
-                onClick={() => onOpenPublish?.(null, { entry })}
-              >
-                {tr('market.publishNewVersion')}
-              </button>
-              <button
-                type="button"
-                className="dshBotsBtn dshBotsBtnDanger dshBotsBtnSmall"
-                data-market-withdraw={id}
-                disabled={withdrawing}
-                onClick={() => { void handleWithdraw(entry) }}
-              >
-                {tr('market.withdraw')}
-              </button>
+              {status === 'delisted' ? (
+                <span className="dshBotsHint" data-market-delisted-hint>{tr('market.delistedHint')}</span>
+              ) : (
+                <React.Fragment>
+                  <button
+                    type="button"
+                    className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
+                    data-market-publish-new={id}
+                    onClick={() => onOpenPublish?.(null, { entry })}
+                  >
+                    {tr('market.publishNewVersion')}
+                  </button>
+                  <button
+                    type="button"
+                    className="dshBotsBtn dshBotsBtnDanger dshBotsBtnSmall"
+                    data-market-withdraw={id}
+                    disabled={withdrawing}
+                    onClick={() => { void handleWithdraw(entry) }}
+                  >
+                    {tr('market.withdraw')}
+                  </button>
+                </React.Fragment>
+              )}
             </React.Fragment>
           ) : (
             <React.Fragment>
@@ -830,10 +1049,20 @@ export function BotMarketPage({
     const license = firstString(entry.license)
     const minDesktop = firstString(entry.minDesktopVersion)
     const updatable = hasUpdateFor(entry, bindings)
-    const skills = summaryCount(entry, 'skills')
-    const connectors = summaryCount(entry, 'connectors')
-    const tasks = summaryCount(entry, 'tasks')
-    const workdirInit = summaryCount(entry, 'workdirInit')
+    const created = hasCreatedFor(entry, bindings)
+    const published = entry.mine === true
+    const currentKey = entryKeyOf(entry)
+    const manifestMatches = detailManifest.key === currentKey
+    const manifest = manifestMatches && detailManifest.status === 'ready' && isObject(detailManifest.manifest)
+      ? detailManifest.manifest
+      : null
+    const manifestLoading = !manifest && (!manifestMatches || detailManifest.status === 'idle' || detailManifest.status === 'loading')
+    const lists = detailListsOf(entry, manifest)
+    const skillsCount = lists.skills.length > 0 ? lists.skills.length : summaryCount(entry, 'skills')
+    const connectorsCount = lists.connectors.length > 0 ? lists.connectors.length : summaryCount(entry, 'connectors')
+    const tasksCount = lists.tasks.length > 0 ? lists.tasks.length : summaryCount(entry, 'tasks')
+    const workdirCount = lists.workdirInit.length > 0 ? lists.workdirInit.length : summaryCount(entry, 'workdirInit')
+    const placeholder = manifestLoading ? tr('common.loading') : tr('create.detailAfterCreate')
     const infoRows = [
       owner !== '' ? tr('market.publisher', { owner }) : '',
       updated !== '' ? tr('market.updatedAt', { time: updated }) : '',
@@ -841,9 +1070,119 @@ export function BotMarketPage({
       license !== '' ? tr('market.license', { license }) : '',
       minDesktop !== '' ? tr('market.minDesktopVersion', { version: minDesktop }) : ''
     ].filter(Boolean)
+
+    let skillsBody
+    if (lists.skills.length > 0) {
+      skillsBody = (
+        <ul className="dshBotsList">
+          {lists.skills.map((skill, index) => {
+            const name = firstString(skill.name, skill.title) || `#${index + 1}`
+            const skillDescription = firstString(skill.description)
+            return (
+              <li key={`${name}-${index}`} className="dshBotsListItem" data-market-skill={name}>
+                <span>{name}</span>
+                {skillDescription !== '' ? <span className="dshBotsCardMeta">{skillDescription}</span> : null}
+              </li>
+            )
+          })}
+        </ul>
+      )
+    } else if (skillsCount === 0) {
+      skillsBody = <p className="dshBotsHint">{tr('create.skillsEmpty')}</p>
+    } else {
+      skillsBody = <p className="dshBotsHint" data-market-detail-placeholder="skills">{placeholder}</p>
+    }
+
+    let connectorsBody
+    if (lists.connectors.length > 0) {
+      connectorsBody = (
+        <ul className="dshBotsList">
+          {lists.connectors.map((connector, index) => {
+            const connectorName = firstString(connector.name, connector.id) || `#${index + 1}`
+            const secrets = firstArray(connector.requiredSecrets)
+            const secretNames = secrets
+              .map(secret => firstString(secret.name, secret.label))
+              .filter(name => name !== '')
+            return (
+              <li
+                key={`${connectorName}-${index}`}
+                className="dshBotsListItem"
+                data-market-connector={firstString(connector.id, connectorName)}
+              >
+                <span>{connectorName}</span>
+                {secretNames.length > 0 ? (
+                  <span className="dshBotsCardMeta" data-market-secrets>
+                    {tr('create.secretsLabel', { names: secretNames.join(', ') })}
+                  </span>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      )
+    } else if (connectorsCount === 0) {
+      connectorsBody = <p className="dshBotsHint">{tr('create.connectorsEmpty')}</p>
+    } else {
+      connectorsBody = <p className="dshBotsHint" data-market-detail-placeholder="connectors">{placeholder}</p>
+    }
+
+    let tasksBody
+    if (lists.tasks.length > 0) {
+      tasksBody = (
+        <ul className="dshBotsList">
+          {lists.tasks.map((task, index) => {
+            const taskTitle = firstString(task.title, task.name, task.key) || `#${index + 1}`
+            return (
+              <li
+                key={`${firstString(task.key) || taskTitle}-${index}`}
+                className="dshBotsListItem"
+                data-market-task={firstString(task.key) || taskTitle}
+              >
+                <span>{taskTitle}</span>
+                <span className="dshBotsBadge" data-market-task-off>{tr('create.tasksDefaultOff')}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )
+    } else if (tasksCount === 0) {
+      tasksBody = <p className="dshBotsHint">{tr('create.tasksEmpty')}</p>
+    } else {
+      tasksBody = <p className="dshBotsHint" data-market-detail-placeholder="tasks">{placeholder}</p>
+    }
+
+    let workdirBody
+    if (lists.workdirInit.length > 0) {
+      workdirBody = (
+        <ul className="dshBotsList">
+          {lists.workdirInit.map((item, index) => {
+            const filePath = firstString(item.path, item.name) || `#${index + 1}`
+            return (
+              <li key={`${filePath}-${index}`} className="dshBotsListItem" data-market-workdir-file={filePath}>
+                <span>{filePath}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )
+    } else if (workdirCount === 0) {
+      workdirBody = <p className="dshBotsHint">{tr('market.workdirEmpty')}</p>
+    } else {
+      workdirBody = <p className="dshBotsHint" data-market-detail-placeholder="workdir">{placeholder}</p>
+    }
+
     return (
-      <div className="dshBotsModalBackdrop" role="presentation">
+      <div
+        className="dshBotsModalBackdrop"
+        role="presentation"
+        data-market-detail-backdrop
+        onClick={event => {
+          if (event.target === event.currentTarget) setDetailEntry(null)
+        }}
+      >
         <div
+          ref={detailDialogRef}
+          tabIndex={-1}
           className="dshBotsModal"
           role="dialog"
           aria-modal="true"
@@ -872,6 +1211,16 @@ export function BotMarketPage({
               {version !== '' ? (
                 <span className="dshBotsBadge">{tr('market.version', { version })}</span>
               ) : null}
+              {created ? (
+                <span className="dshBotsBadge" data-market-detail-created>
+                  {tr('market.created')}
+                </span>
+              ) : null}
+              {published ? (
+                <span className="dshBotsBadge" data-market-detail-published>
+                  {tr('market.published')}
+                </span>
+              ) : null}
               {updatable ? (
                 <span className="dshBotsBadge dshBotsBadgeMain" data-market-detail-updatable>
                   {tr('market.updatable')}
@@ -886,10 +1235,10 @@ export function BotMarketPage({
             <div className="dshBotsGroup" data-market-detail-summary>
               <div className="dshBotsGroupTitle">{tr('market.summary')}</div>
               <ul className="dshBotsList">
-                <li className="dshBotsListItem" data-market-summary-skill>{tr('market.skills', { count: skills })}</li>
-                <li className="dshBotsListItem" data-market-summary-connector>{tr('market.connectors', { count: connectors })}</li>
-                <li className="dshBotsListItem" data-market-summary-task>{tr('market.tasks', { count: tasks })}</li>
-                <li className="dshBotsListItem" data-market-summary-workdir>{tr('market.workdirInit', { count: workdirInit })}</li>
+                <li className="dshBotsListItem" data-market-summary-skill>{tr('market.skills', { count: skillsCount })}</li>
+                <li className="dshBotsListItem" data-market-summary-connector>{tr('market.connectors', { count: connectorsCount })}</li>
+                <li className="dshBotsListItem" data-market-summary-task>{tr('market.tasks', { count: tasksCount })}</li>
+                <li className="dshBotsListItem" data-market-summary-workdir>{tr('market.workdirInit', { count: workdirCount })}</li>
               </ul>
             </div>
             {infoRows.length > 0 ? (
@@ -902,9 +1251,29 @@ export function BotMarketPage({
                 </ul>
               </div>
             ) : null}
-            <div className="dshBotsGroup" data-market-credentials>
-              <div className="dshBotsGroupTitle">{tr('market.credentials')}</div>
-              <p className="dshBotsHint">{tr('create.detailAfterCreate')}</p>
+            <div className="dshBotsGroup" data-market-detail-skills>
+              <div className="dshBotsGroupTitle">
+                {tr('create.skills')}{' · '}{tr('market.skills', { count: skillsCount })}
+              </div>
+              {skillsBody}
+            </div>
+            <div className="dshBotsGroup" data-market-detail-connectors>
+              <div className="dshBotsGroupTitle">
+                {tr('create.connectors')}{' · '}{tr('market.connectors', { count: connectorsCount })}
+              </div>
+              {connectorsBody}
+            </div>
+            <div className="dshBotsGroup" data-market-detail-tasks>
+              <div className="dshBotsGroupTitle">
+                {tr('create.tasks')}{' · '}{tr('market.tasks', { count: tasksCount })}
+              </div>
+              {tasksBody}
+            </div>
+            <div className="dshBotsGroup" data-market-detail-workdir>
+              <div className="dshBotsGroupTitle">
+                {tr('market.workdirFiles')}{' · '}{tr('market.workdirInit', { count: workdirCount })}
+              </div>
+              {workdirBody}
             </div>
           </div>
           <div className="dshBotsModalFooter">
@@ -951,7 +1320,7 @@ export function BotMarketPage({
             type="button"
             className="dshBotsBtn"
             data-market-refresh
-            onClick={() => invokeAsyncAction(refreshFromStore)}
+            onClick={handleHeaderRefresh}
           >
             {tr('common.refresh')}
           </button>
@@ -966,7 +1335,19 @@ export function BotMarketPage({
         </div>
       </header>
       {typeof notice === 'string' && notice !== '' ? (
-        <p className="dshBotsHint" role="status" data-market-notice>{notice}</p>
+        <div className="dshBotsRow" data-market-notice-row>
+          <p className="dshBotsHint" role="status" data-market-notice>{notice}</p>
+          {typeof onDismissNotice === 'function' ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-notice-close
+              onClick={() => onDismissNotice()}
+            >
+              {tr('common.close')}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       <div className="dshBotsChips" role="tablist" aria-label={tr('market.title')} data-market-tabs>
         {tabs.map(([id, label]) => (

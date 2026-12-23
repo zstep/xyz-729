@@ -15,6 +15,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createRoot } = await import('react-dom/client')
 
 import { BotMarketPage } from '../packages/pengbao-desktop-bots/src/bot-market.jsx'
+import { BotMarketShell } from '../packages/pengbao-desktop-bots/src/index.jsx'
 import { LOCALE_NS, resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 import { BotsApiError } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
 
@@ -196,10 +197,14 @@ async function waitFor(predicate, attempts = 30) {
   return predicate()
 }
 
-async function renderPage(props) {
+async function renderElement(element) {
   await act(async () => {
-    root.render(React.createElement(BotMarketPage, props))
+    root.render(element)
   })
+}
+
+async function renderPage(props) {
+  await renderElement(React.createElement(BotMarketPage, props))
 }
 
 async function clearView() {
@@ -559,6 +564,333 @@ describe('bot market page', () => {
     expect(container.querySelector('[data-market-tab="admin"]')).toBeNull()
     expect(userApi.manage.mock.calls.some(call => call[0] === 'all')).toBe(false)
     expect(userApi.manage).not.toHaveBeenCalled()
+  })
+
+  it('detail_fetches_manifest_on_demand_and_renders_manifest_details', async () => {
+    const entry = catalogEntry({
+      id: 'e1',
+      packageId: 'sales-bot',
+      title: '销售 Bot',
+      version: '1.2.0',
+      summary: { skills: 1, connectors: 1, tasks: 1, workdirInit: 2 },
+      skills: undefined,
+      connectors: undefined,
+      tasks: undefined,
+      workdirInit: undefined
+    })
+    const download = {
+      entryId: 'e1',
+      generationId: '1.2.0-abc123',
+      manifest: {
+        schemaVersion: 1,
+        id: 'sales-bot',
+        version: '1.2.0',
+        name: '销售 Bot',
+        skills: [{ name: 'weekly-report', description: '生成周报' }],
+        connectors: [{
+          id: 'slack',
+          kind: 'connector',
+          name: 'Slack',
+          authKind: 'key',
+          requiredSecrets: [{ name: 'SLACK_BOT_TOKEN', label: 'Slack Token', required: true }]
+        }],
+        tasks: [{ key: 'daily', title: '每日汇总', prompt: '汇总今天的线索', enabled: false }],
+        workdirInit: [{ path: 'README.md' }, { path: 'notes.md' }]
+      }
+    }
+    const api = defaultApi({ download: vi.fn(async () => download) })
+    const store = createFakeStore(snapshotFixture({ entries: [entry] }))
+    await renderPage(pageProps({ store, api }))
+    await flush()
+
+    await click(findExactButton(container.querySelector('[data-market-card="e1"]'), zhT('market.detail')))
+    expect(await waitFor(() => container.querySelector('[data-market-skill="weekly-report"]') !== null)).toBe(true)
+    expect(api.download).toHaveBeenCalledWith({ id: 'e1', version: '1.2.0' })
+
+    const detail = container.querySelector('[data-market-detail]')
+    expect(detail.textContent).toContain('weekly-report')
+    expect(detail.textContent).toContain('生成周报')
+    expect(detail.textContent).toContain('Slack')
+    expect(detail.textContent).toContain('SLACK_BOT_TOKEN')
+    const task = detail.querySelector('[data-market-task="daily"]')
+    expect(task).toBeTruthy()
+    expect(task.textContent).toContain('每日汇总')
+    expect(task.textContent).toContain(zhT('create.tasksDefaultOff'))
+    expect(detail.querySelector('[data-market-workdir-file="README.md"]')).toBeTruthy()
+    expect(detail.querySelector('[data-market-workdir-file="notes.md"]')).toBeTruthy()
+
+    // Reopening the same detail reuses the cached manifest.
+    await click(findExactButton(detail, zhT('common.close')))
+    await click(findExactButton(container.querySelector('[data-market-card="e1"]'), zhT('market.detail')))
+    await flush()
+    expect(container.querySelector('[data-market-skill="weekly-report"]')).toBeTruthy()
+    expect(api.download).toHaveBeenCalledTimes(1)
+  })
+
+  it('detail_manifest_failure_falls_back_to_placeholder', async () => {
+    const entry = catalogEntry({
+      id: 'e1',
+      packageId: 'sales-bot',
+      title: '销售 Bot',
+      summary: { skills: 2, connectors: 1, tasks: 1, workdirInit: 1 },
+      skills: undefined,
+      connectors: undefined,
+      tasks: undefined,
+      workdirInit: undefined
+    })
+    const api = defaultApi({ download: vi.fn(async () => { throw new Error('download failed') }) })
+    const store = createFakeStore(snapshotFixture({ entries: [entry] }))
+    await renderPage(pageProps({ store, api }))
+    await flush()
+
+    await click(findExactButton(container.querySelector('[data-market-card="e1"]'), zhT('market.detail')))
+    expect(await waitFor(() => container.querySelector('[data-market-detail-placeholder="skills"]') !== null)).toBe(true)
+    const detail = container.querySelector('[data-market-detail]')
+    expect(detail.querySelector('[data-market-detail-placeholder="skills"]').textContent).toContain(zhT('create.detailAfterCreate'))
+    expect(detail.querySelector('[data-market-detail-placeholder="connectors"]')).toBeTruthy()
+    expect(detail.querySelector('[data-market-detail-placeholder="tasks"]')).toBeTruthy()
+    expect(detail.querySelector('[data-market-detail-placeholder="workdir"]')).toBeTruthy()
+  })
+
+  it('delete_version_refreshes_versions_and_promotes_latest', async () => {
+    const active = manageEntry({
+      id: 'm1',
+      packageId: 'sales-bot',
+      title: '销售 Bot',
+      status: 'active',
+      version: '1.2.0',
+      latestVersion: '1.2.0'
+    })
+    const versions = vi.fn()
+      .mockResolvedValueOnce({
+        versions: [
+          { version: '1.2.0', latest: true },
+          { version: '1.1.0', latest: false }
+        ]
+      })
+      .mockResolvedValueOnce({
+        versions: [{ version: '1.1.0', latest: true }]
+      })
+    const api = defaultApi({
+      manage: vi.fn(async scope => (scope === 'mine' ? { bots: [active] } : { bots: [] })),
+      versions,
+      deleteVersion: vi.fn(async () => ({ deleted: true }))
+    })
+    await renderPage(pageProps({ store: createFakeStore(snapshotFixture()), api }))
+    await flush()
+    await click(container.querySelector('[data-market-tab="mine"]'))
+    await flush()
+
+    const row = container.querySelector('[data-market-manage-row="m1"]')
+    await click(row.querySelector('[data-market-versions-toggle="m1"]'))
+    await flush()
+    const before = container.querySelector('[data-market-versions="m1"]')
+    expect(before.querySelector('[data-market-version="1.2.0"] [data-market-latest]')).toBeTruthy()
+
+    await click(before.querySelector('[data-market-delete-version="1.2.0"]'))
+    expect(api.deleteVersion).toHaveBeenCalledWith({ id: 'm1', version: '1.2.0' })
+    await waitFor(() => versions.mock.calls.length === 2)
+    expect(versions).toHaveBeenNthCalledWith(1, 'm1')
+    expect(versions).toHaveBeenNthCalledWith(2, 'm1')
+    expect(await waitFor(() => {
+      const panel = container.querySelector('[data-market-versions="m1"]')
+      return panel !== null
+        && panel.querySelector('[data-market-version="1.2.0"]') === null
+        && panel.querySelector('[data-market-version="1.1.0"] [data-market-latest]') !== null
+    })).toBe(true)
+  })
+
+  it('created_and_published_badges_on_cards_and_detail', async () => {
+    const bound = catalogEntry({
+      id: 'e1',
+      packageId: 'sales-bot',
+      title: '已安装 Bot',
+      mine: false,
+      summary: { skills: 0, connectors: 0, tasks: 0, workdirInit: 0 }
+    })
+    const mineEntry = catalogEntry({
+      id: 'e2',
+      packageId: 'mine-bot',
+      title: '我的 Bot',
+      mine: true,
+      summary: { skills: 0, connectors: 0, tasks: 0, workdirInit: 0 }
+    })
+    const plain = catalogEntry({
+      id: 'e3',
+      packageId: 'plain-bot',
+      title: '普通 Bot',
+      mine: false,
+      summary: { skills: 0, connectors: 0, tasks: 0, workdirInit: 0 }
+    })
+    const store = createFakeStore(snapshotFixture({
+      entries: [bound, mineEntry, plain],
+      bindings: {
+        b1: { packageId: 'sales-bot', version: '1.0.0' },
+        b2: { entryId: 'e2', version: '1.0.0' }
+      }
+    }))
+    await renderPage(pageProps({ store }))
+    await flush()
+
+    const boundCard = container.querySelector('[data-market-card="e1"]')
+    expect(boundCard.querySelector('[data-market-created]')).toBeTruthy()
+    expect(boundCard.querySelector('[data-market-created]').textContent).toContain(zhT('market.created'))
+    expect(boundCard.querySelector('[data-market-published]')).toBeNull()
+
+    const mineCard = container.querySelector('[data-market-card="e2"]')
+    expect(mineCard.querySelector('[data-market-created]')).toBeTruthy()
+    expect(mineCard.querySelector('[data-market-published]')).toBeTruthy()
+    expect(mineCard.querySelector('[data-market-published]').textContent).toContain(zhT('market.published'))
+
+    const plainCard = container.querySelector('[data-market-card="e3"]')
+    expect(plainCard.querySelector('[data-market-created]')).toBeNull()
+    expect(plainCard.querySelector('[data-market-published]')).toBeNull()
+
+    await click(findExactButton(mineCard, zhT('market.detail')))
+    await flush()
+    const detail = container.querySelector('[data-market-detail]')
+    expect(detail.querySelector('[data-market-detail-created]')).toBeTruthy()
+    expect(detail.querySelector('[data-market-detail-published]')).toBeTruthy()
+  })
+
+  it('delisted_row_hides_owner_actions_and_shows_hint', async () => {
+    const delisted = manageEntry({
+      id: 'm1',
+      packageId: 'delisted-bot',
+      title: '下架 Bot',
+      status: 'delisted',
+      statusReason: '违规'
+    })
+    const api = defaultApi({ manage: vi.fn(async scope => (scope === 'mine' ? { bots: [delisted] } : { bots: [] })) })
+    await renderPage(pageProps({ store: createFakeStore(snapshotFixture()), api }))
+    await flush()
+    await click(container.querySelector('[data-market-tab="mine"]'))
+    await flush()
+
+    const row = container.querySelector('[data-market-manage-row="m1"]')
+    expect(row.querySelector('[data-market-publish-new]')).toBeNull()
+    expect(row.querySelector('[data-market-withdraw]')).toBeNull()
+    expect(row.querySelector('[data-market-versions-toggle]')).toBeTruthy()
+    expect(row.querySelector('[data-market-delisted-hint]').textContent).toContain(zhT('market.delistedHint'))
+  })
+
+  it('header_refresh_reloads_current_manage_scope', async () => {
+    const active = manageEntry({ id: 'm1', title: '销售 Bot', status: 'active' })
+    const api = defaultApi({ manage: vi.fn(async scope => (scope === 'mine' ? { bots: [active] } : { bots: [] })) })
+    const store = createFakeStore(snapshotFixture())
+    await renderPage(pageProps({ store, api }))
+    await flush()
+    await click(container.querySelector('[data-market-tab="mine"]'))
+    await flush()
+    expect(api.manage).toHaveBeenCalledTimes(1)
+
+    await click(findExactButton(container, zhT('common.refresh')))
+    await flush()
+    expect(api.manage).toHaveBeenCalledTimes(2)
+    expect(api.manage).toHaveBeenLastCalledWith('mine')
+    expect(store.refreshCatalog).toHaveBeenCalledWith({ force: true })
+  })
+
+  it('catalog_error_object_uses_error_message_and_retry', async () => {
+    const store = createFakeStore(snapshotFixture({
+      catalog: { status: 'error', entries: [], categories: [], stale: false, error: new BotsApiError('forbidden', 403) }
+    }))
+    await renderPage(pageProps({ store }))
+    await flush()
+    expect(container.textContent).toContain(zhT('error.forbidden'))
+    await click(findExactButton(container, zhT('common.retry')))
+    expect(store.refreshCatalog).toHaveBeenCalledWith({ force: true })
+  })
+
+  it('detail_closes_on_escape_and_backdrop_and_icon_falls_back', async () => {
+    const entry = catalogEntry({
+      id: 'e1',
+      packageId: 'sales-bot',
+      title: '销售 Bot',
+      summary: { skills: 0, connectors: 0, tasks: 0, workdirInit: 0 }
+    })
+    const store = createFakeStore(snapshotFixture({ entries: [entry] }))
+    await renderPage(pageProps({ store }))
+    await flush()
+
+    const img = container.querySelector('[data-market-card="e1"] img')
+    expect(img).toBeTruthy()
+    await act(async () => {
+      img.dispatchEvent(new dom.window.Event('error', { bubbles: true }))
+    })
+    expect(container.querySelector('[data-market-card="e1"] img')).toBeNull()
+
+    await click(findExactButton(container.querySelector('[data-market-card="e1"]'), zhT('market.detail')))
+    await flush()
+    const dialog = container.querySelector('[data-market-detail]')
+    expect(dialog).toBeTruthy()
+    expect(dom.window.document.activeElement).toBe(dialog)
+    await act(async () => {
+      dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(container.querySelector('[data-market-detail]')).toBeNull()
+
+    await click(findExactButton(container.querySelector('[data-market-card="e1"]'), zhT('market.detail')))
+    await flush()
+    expect(container.querySelector('[data-market-detail]')).toBeTruthy()
+    const backdrop = container.querySelector('[data-market-detail-backdrop]')
+    expect(backdrop).toBeTruthy()
+    await click(backdrop)
+    expect(container.querySelector('[data-market-detail]')).toBeNull()
+  })
+
+  it('shell_wires_create_wizard_back_home_and_publish_notice', async () => {
+    const active = manageEntry({ id: 'm1', title: '销售 Bot', status: 'active' })
+    const store = createFakeStore(snapshotFixture({ entries: [], categories: [] }))
+    const api = defaultApi({
+      manage: vi.fn(async scope => (scope === 'mine' ? { bots: [active] } : { bots: [] })),
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' }))
+    })
+    const runtime = {
+      avatar: vi.fn(async () => null),
+      createBot: vi.fn(async () => ({ id: 'b-new', name: '新 Bot' })),
+      linkSession: vi.fn(async () => ({}))
+    }
+    const layout = { selectPanel: vi.fn() }
+    await renderElement(React.createElement(BotMarketShell, {
+      store,
+      api,
+      runtime,
+      sessions: fakeSessions(),
+      ui: { openSession: vi.fn(), startSession: vi.fn() },
+      locale: fakeLocale('zh'),
+      t: zhT,
+      layout
+    }))
+    await flush()
+
+    await click(findExactButton(container, zhT('market.backHome')))
+    expect(layout.selectPanel).toHaveBeenCalledWith('bots')
+
+    await click(findExactButton(container, zhT('market.newBot')))
+    const wizard = container.querySelector('[data-bot-dialog="create"]')
+    expect(wizard).toBeTruthy()
+    await click(wizard.querySelector('[data-create-close]'))
+    expect(container.querySelector('[data-bot-dialog="create"]')).toBeNull()
+
+    await click(container.querySelector('[data-market-tab="mine"]'))
+    await flush()
+    const row = container.querySelector('[data-market-manage-row="m1"]')
+    expect(row).toBeTruthy()
+    await click(findExactButton(row, zhT('market.publishNewVersion')))
+    const notice = container.querySelector('[data-market-notice]')
+    expect(notice).toBeTruthy()
+    expect(notice.textContent).toContain(zhT('home.comingSoon'))
+
+    // The notice can be dismissed explicitly.
+    await click(container.querySelector('[data-market-notice-close]'))
+    expect(container.querySelector('[data-market-notice]')).toBeNull()
+
+    // Switching tabs clears any pending publish notice.
+    await click(findExactButton(container.querySelector('[data-market-manage-row="m1"]'), zhT('market.publishNewVersion')))
+    expect(container.querySelector('[data-market-notice]')).toBeTruthy()
+    await click(container.querySelector('[data-market-tab="all"]'))
+    expect(container.querySelector('[data-market-notice]')).toBeNull()
   })
 
   it('manage_failure_and_action_errors_are_inline', async () => {

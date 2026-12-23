@@ -259,7 +259,7 @@ function sessionIdForBot(store, bot) {
  * wizard so creating from the market uses the same flow as the home panel.
  * Task 15 plugs the publish dialog into `handleOpenPublish`.
  */
-function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, layout }) {
+export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, layout }) {
   const subscribeStore = React.useCallback(listener => {
     if (store && typeof store.subscribe === 'function') {
       const unsubscribe = store.subscribe(listener)
@@ -330,6 +330,15 @@ function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, layout }
     setPendingPublish({ bot: bot ?? null, existing: existing ?? null })
   }, [])
 
+  const handleTabChange = React.useCallback(() => {
+    setPendingPublish(null)
+  }, [])
+
+  const handleDismissNotice = React.useCallback(() => {
+    setPendingPublish(null)
+    setNotice('')
+  }, [])
+
   const handleBackHome = React.useCallback(() => {
     try {
       layout?.selectPanel?.('bots')
@@ -354,6 +363,8 @@ function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, layout }
         notice={activeNotice}
         onOpenCreate={openCreate}
         onOpenPublish={handleOpenPublish}
+        onTabChange={handleTabChange}
+        onDismissNotice={handleDismissNotice}
         onBackHome={handleBackHome}
       />
       <BotCreateWizard
