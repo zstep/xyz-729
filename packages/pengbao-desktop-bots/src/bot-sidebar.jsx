@@ -273,7 +273,12 @@ export function BotWorkspacesCollection({
                 <span className="dshBotsAvatar dshBotsAvatarFallback dshBotsSidebarBotAvatar" aria-hidden="true">
                   {botInitial(bot.name)}
                 </span>
-                <span className="dshBotsSidebarBotName">{typeof bot.name === 'string' ? bot.name : ''}</span>
+                <span
+                  className="dshBotsSidebarBotName"
+                  title={typeof bot.name === 'string' ? bot.name : ''}
+                >
+                  {typeof bot.name === 'string' ? bot.name : ''}
+                </span>
                 <span
                   className={statusDotClass(statusKind)}
                   data-bot-status={statusKind}

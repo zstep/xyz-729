@@ -95,7 +95,7 @@ export const BOTS_CSS = `
 .dshBotsCardMeta {
   margin: 0;
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsCardDesc {
   margin: 0;
@@ -128,12 +128,12 @@ export const BOTS_CSS = `
 .dshBotsBadgeMain {
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
-  color: var(--dsw-alias-state-business-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
 }
 .dshBotsBadgeApproval {
   border-color: color-mix(in srgb, var(--dsw-static-amber-600) 45%, transparent);
   background: color-mix(in srgb, var(--dsw-static-amber-600) 12%, transparent);
-  color: var(--dsw-static-amber-600);
+  color: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
 }
 .dshBotsBadgeSource {
   color: var(--dsw-alias-label-secondary);
@@ -153,19 +153,19 @@ export const BOTS_CSS = `
   background: var(--dsw-alias-state-idle-primary);
 }
 .dshBotsStatusRunning {
-  color: var(--dsw-alias-state-business-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
 }
 .dshBotsStatusRunning::before {
   background: var(--dsw-alias-state-business-primary);
 }
 .dshBotsStatusApproval {
-  color: var(--dsw-static-amber-600);
+  color: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
 }
 .dshBotsStatusApproval::before {
   background: var(--dsw-static-amber-600);
 }
 .dshBotsStatusIdle {
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsBtn {
   appearance: none;
@@ -191,7 +191,7 @@ export const BOTS_CSS = `
 }
 .dshBotsBtnDanger {
   border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
-  color: var(--dsw-alias-state-error-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary) 12%);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 .dshBotsBtnSmall {
@@ -282,17 +282,17 @@ export const BOTS_CSS = `
 }
 .dshBotsField input::placeholder,
 .dshBotsField textarea::placeholder {
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsHint {
   margin: 0;
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsError {
   margin: 0;
   font-size: 12px;
-  color: var(--dsw-alias-state-error-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary) 12%);
 }
 .dshBotsChips {
   display: flex;
@@ -315,7 +315,7 @@ export const BOTS_CSS = `
 .dshBotsChipActive {
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
-  color: var(--dsw-alias-state-business-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
 }
 .dshBotsList {
   display: flex;
@@ -499,7 +499,7 @@ body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsSidebarBucket {
   display: flex;
@@ -509,21 +509,21 @@ body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
 .dshBotsSidebarBucketTitle {
   padding: 4px 8px 2px;
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsSidebarEmpty {
   margin: 6px 4px;
   padding: 12px 10px;
   border: 1px dashed var(--dsw-alias-border-l3);
   border-radius: 10px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
   font-size: 12px;
   line-height: 1.5;
   text-align: center;
 }
 .dshBotsSidebarLoading {
   padding: 10px 8px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
   font-size: 12px;
 }
 .dshBotsMenuItem {
@@ -546,12 +546,12 @@ body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
   padding: 20px;
   border: 1px dashed var(--dsw-alias-border-l3);
   border-radius: 14px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
   font-size: 13px;
   text-align: center;
 }
 .dshBotsLoading {
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
   font-size: 13px;
 }
 .dshBotsPage :focus-visible,
@@ -596,7 +596,7 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   line-height: 1.5;
 }
 .dshBotsHistorySearchInput::placeholder {
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsHistorySearchInput:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
@@ -657,7 +657,7 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
 .dshBotsHistoryTime {
   flex: none;
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
 .dshBotsHistorySnippet {
   margin: 0;
@@ -673,7 +673,7 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
 .dshBotsHistoryEmpty,
 .dshBotsHistoryLoading {
   padding: 12px 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
   font-size: 12px;
   text-align: center;
 }

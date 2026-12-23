@@ -355,14 +355,14 @@ function BotAvatar({ bot, runtime }) {
   }, [ref, bot?.id, runtime])
   if (typeof source === 'string' && source !== '') {
     return (
-      <span className="dshBotsAvatar">
+      <span className="dshBotsAvatar" aria-hidden="true">
         <img src={source} alt="" />
       </span>
     )
   }
   return (
-    <span className="dshBotsAvatar dshBotsAvatarFallback">
-      <span aria-hidden="true">{botInitial(bot?.name)}</span>
+    <span className="dshBotsAvatar dshBotsAvatarFallback" aria-hidden="true">
+      <span>{botInitial(bot?.name)}</span>
     </span>
   )
 }

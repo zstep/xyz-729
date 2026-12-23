@@ -920,7 +920,7 @@ export function BotCreateWizard({
             data-create-field="workDir"
             type="text"
             value={workDir}
-            placeholder="~/鹏宝 Bot/"
+            placeholder={tr('create.workDirPlaceholder')}
             disabled={busy}
             onChange={event => updateWorkDir(event.target.value)}
           />
@@ -959,7 +959,7 @@ export function BotCreateWizard({
           <label htmlFor="dsh-bots-create-avatar">{tr('create.avatar')}</label>
           <div className="dshBotsRow">
             {avatar !== '' ? (
-              <span className="dshBotsAvatar">
+              <span className="dshBotsAvatar" aria-hidden="true">
                 <img src={avatar} alt="" />
               </span>
             ) : null}

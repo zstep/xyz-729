@@ -270,7 +270,7 @@ function MarketIcon({ src }) {
   }, [src])
   if (typeof src !== 'string' || src === '' || failed) return null
   return (
-    <span className="dshBotsAvatar">
+    <span className="dshBotsAvatar" aria-hidden="true">
       <img src={src} alt="" onError={() => setFailed(true)} />
     </span>
   )

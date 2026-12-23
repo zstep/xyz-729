@@ -1165,7 +1165,7 @@ export function BotSettingsDialog({
               <label htmlFor="dsh-bots-settings-avatar">{tr('settings.avatar')}</label>
               <div className="dshBotsRow">
                 {previewAvatar !== '' ? (
-                  <span className="dshBotsAvatar">
+                  <span className="dshBotsAvatar" aria-hidden="true">
                     <img src={previewAvatar} alt="" data-settings-avatar-preview />
                   </span>
                 ) : null}

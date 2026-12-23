@@ -411,7 +411,7 @@ export function HistorySection({
         data-session-id={id}
       >
         <div className="dshBotsHistoryMain">
-          <span className="dshBotsHistoryTitle">{title}</span>
+          <span className="dshBotsHistoryTitle" title={title}>{title}</span>
           {!isSearch && hasTime ? (
             <time className="dshBotsHistoryTime" dateTime={new Date(updatedAt).toISOString()}>{relative}</time>
           ) : null}
@@ -861,7 +861,7 @@ export function LinkSessionDialog({
                         disabled={confirmed || busy}
                         onChange={() => setSelectedId(bot.id)}
                       />
-                      <span className="dshBotsHistoryRadioName">{name}</span>
+                      <span className="dshBotsHistoryRadioName" title={name}>{name}</span>
                       {isMainBot(bot, mainBotId) ? (
                         <span className="dshBotsBadge dshBotsBadgeMain">{tr('home.mainBadge')}</span>
                       ) : null}

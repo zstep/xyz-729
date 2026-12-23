@@ -9,6 +9,19 @@ function errorText(error) {
   return 'Request failed.'
 }
 
+function errorDetails(error) {
+  const details = {}
+  if (error !== null && typeof error === 'object') {
+    if (typeof error.status === 'number' && Number.isFinite(error.status) && error.status > 0) {
+      details.errorStatus = error.status
+    }
+    if (typeof error.code === 'string' && error.code.trim() !== '') {
+      details.errorCode = error.code.trim()
+    }
+  }
+  return details
+}
+
 function readFeedStatus(feed) {
   try {
     const status = feed?.status?.()
@@ -81,7 +94,7 @@ export function createBotsStore({ runtime, feed, api, sessions, now = () => Date
   async function refreshCatalog(options = {}) {
     const seq = ++catalogSeq
     update(prev => {
-      const { error: _error, ...rest } = prev.catalog
+      const { error: _error, errorStatus: _errorStatus, errorCode: _errorCode, statusCode: _statusCode, ...rest } = prev.catalog
       return { ...prev, catalog: { ...rest, status: 'loading' } }
     })
     try {
@@ -105,7 +118,12 @@ export function createBotsStore({ runtime, feed, api, sessions, now = () => Date
       if (seq !== catalogSeq) return undefined
       update(prev => ({
         ...prev,
-        catalog: { ...prev.catalog, status: 'error', error: errorText(error) }
+        catalog: {
+          ...prev.catalog,
+          status: 'error',
+          error: errorText(error),
+          ...errorDetails(error)
+        }
       }))
       return undefined
     }
