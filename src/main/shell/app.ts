@@ -21,6 +21,7 @@ import {
 import { preparePengbaoMcpOverlay, removePengbaoMcpOverlay } from '../enterprise/mcp-overlay'
 import { preparePengbaoWorkbenchMarketOverlay, removePengbaoWorkbenchMarketOverlay } from '../enterprise/workbench-market-overlay'
 import { preparePengbaoTeamPluginMarketOverlay, removePengbaoTeamPluginMarketOverlay } from '../enterprise/team-plugin-market-overlay'
+import { preparePengbaoBotMarketOverlay, removePengbaoBotMarketOverlay } from '../enterprise/bot-market-overlay'
 import { preparePengbaoWebSearchOverlay, removePengbaoWebSearchOverlay } from '../enterprise/web-search-overlay'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
@@ -247,6 +248,7 @@ let privatePluginConfigurationLease: { revoke(): void } | undefined
 let privateMcpLease: { revoke(): void } | undefined
 let privateWorkbenchMarketLease: { revoke(): void } | undefined
 let privateTeamPluginMarketLease: { revoke(): void } | undefined
+let privateBotMarketLease: { revoke(): void } | undefined
 let privateWebSearchLease: { revoke(): void } | undefined
 
 function accountRequired(): void {
@@ -349,6 +351,12 @@ function revokeTeamPluginMarketLease(): void {
   lease?.revoke()
 }
 
+function revokeBotMarketLease(): void {
+  const lease = privateBotMarketLease
+  privateBotMarketLease = undefined
+  lease?.revoke()
+}
+
 function revokeWebSearchLease(): void {
   const lease = privateWebSearchLease
   privateWebSearchLease = undefined
@@ -358,6 +366,7 @@ function revokeWebSearchLease(): void {
 function revokePrivateLeases(): void {
   revokeWorkbenchMarketLease()
   revokeTeamPluginMarketLease()
+  revokeBotMarketLease()
   revokeWebSearchLease()
   const configuration = privatePluginConfigurationLease
   privatePluginConfigurationLease = undefined
@@ -393,6 +402,7 @@ async function deactivateAccount(): Promise<void> {
           await removePengbaoMcpOverlay(home)
           await removePengbaoWorkbenchMarketOverlay(home)
           await removePengbaoTeamPluginMarketOverlay(home)
+          await removePengbaoBotMarketOverlay(home)
           await removePengbaoWebSearchOverlay(home)
         }
         await stopAccountBackend?.()
@@ -1386,6 +1396,7 @@ async function main(): Promise<void> {
   let mcpPatchPath: string | undefined
   let workbenchMarketPatchPath: string | undefined
   let teamPluginMarketPatchPath: string | undefined
+  let botMarketPatchPath: string | undefined
   let webSearchPatchPath: string | undefined
   let additionalPatchFiles: string[] = []
   backend = new DesktopBackendController(onFailure => {
@@ -1541,6 +1552,9 @@ async function main(): Promise<void> {
       teamPluginMarketPatchPath = undefined
       revokeTeamPluginMarketLease()
       await removePengbaoTeamPluginMarketOverlay(accountHome())
+      botMarketPatchPath = undefined
+      revokeBotMarketLease()
+      await removePengbaoBotMarketOverlay(accountHome())
       webSearchPatchPath = undefined
       revokeWebSearchLease()
       await removePengbaoWebSearchOverlay(accountHome())
@@ -1581,6 +1595,18 @@ async function main(): Promise<void> {
         revokeTeamPluginMarketLease()
         throw error
       }
+      revokeBotMarketLease()
+      const botMarketLease = gateway.createBotMarketLease()
+      privateBotMarketLease = botMarketLease
+      try {
+        botMarketPatchPath = await preparePengbaoBotMarketOverlay(accountHome(), {
+          baseUrl: botMarketLease.baseUrl,
+          capabilityToken: botMarketLease.capabilityToken
+        })
+      } catch (error) {
+        revokeBotMarketLease()
+        throw error
+      }
       revokeWebSearchLease()
       const webSearchLease = gateway.createWebSearchLease()
       privateWebSearchLease = webSearchLease
@@ -1594,7 +1620,7 @@ async function main(): Promise<void> {
         throw error
       }
     }
-    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath, teamPluginMarketPatchPath, webSearchPatchPath]
+    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath, teamPluginMarketPatchPath, botMarketPatchPath, webSearchPatchPath]
       .filter((path): path is string => path !== undefined)
     if (!safeMode) {
       try {
