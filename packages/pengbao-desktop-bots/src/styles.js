@@ -373,6 +373,175 @@ export const BOTS_CSS = `
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, var(--dsw-alias-bg-layer-3));
   color: var(--dsw-alias-state-business-primary);
 }
+.dshBotsNavIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsNavIconActive {
+  color: var(--dsw-alias-state-business-primary);
+}
+.dshBotsSidebar {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 8px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dshBotsSidebar * {
+  box-sizing: border-box;
+}
+.dshBotsSidebarTemp {
+  padding: 2px 4px 6px;
+}
+.dshBotsSidebarTempBtn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.dshBotsSidebarTempIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+  font-size: 14px;
+  line-height: 1;
+}
+.dshBotsSidebarGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dshBotsSidebarBotHead {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.dshBotsAvatar.dshBotsSidebarBotAvatar {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+.dshBotsSidebarBotName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshBotsSidebarStatus {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-idle-primary);
+}
+.dshBotsSidebarStatusIdle {
+  background: var(--dsw-alias-state-idle-primary);
+}
+.dshBotsSidebarStatusRunning {
+  background: var(--dsw-alias-state-business-primary);
+}
+.dshBotsSidebarStatusApproval {
+  background: var(--dsw-static-amber-600);
+}
+body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
+  background: var(--dsw-static-amber-400);
+}
+.dshBotsSidebarItems {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dshBotsSidebarSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+}
+.dshBotsSidebarSectionTitle {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsSidebarBucket {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dshBotsSidebarBucketTitle {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsSidebarEmpty {
+  margin: 6px 4px;
+  padding: 12px 10px;
+  border: 1px dashed var(--dsw-alias-border-l3);
+  border-radius: 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.dshBotsSidebarLoading {
+  padding: 10px 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+.dshBotsMenuItem {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
 .dshBotsEmpty {
   padding: 20px;
   border: 1px dashed var(--dsw-alias-border-l3);
@@ -388,7 +557,10 @@ export const BOTS_CSS = `
 .dshBotsPage :focus-visible,
 .dshBotsModal :focus-visible,
 .dshBotsBtn:focus-visible,
-.dshBotsChip:focus-visible {
+.dshBotsChip:focus-visible,
+.dshBotsSidebarTempBtn:focus-visible,
+.dshBotsSidebarBotHead:focus-visible,
+.dshBotsMenuItem:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
 }
@@ -425,12 +597,26 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsListItem:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+  .dshBotsSidebarTempBtn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    border-color: var(--dsw-alias-border-l4);
+  }
+  .dshBotsSidebarBotHead:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+  .dshBotsMenuItem:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .dshBotsCard,
   .dshBotsBtn,
   .dshBotsChip,
-  .dshBotsListItem {
+  .dshBotsListItem,
+  .dshBotsSidebarTempBtn,
+  .dshBotsSidebarBotHead,
+  .dshBotsMenuItem {
     transition: none;
   }
 }

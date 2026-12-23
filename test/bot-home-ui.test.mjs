@@ -786,7 +786,7 @@ describe('bot client registration', () => {
         expect(forbidden).not.toContain(config.name)
       }
       for (const name of injections) {
-        expect(['sidebar.panellist', 'main']).toContain(name)
+        expect(['sidebar.panellist', 'main', 'sidebar.workspaces.collection', 'sidebar.workspaces.session.menu.item']).toContain(name)
       }
 
       expect(layout.selectPanel).not.toHaveBeenCalled()

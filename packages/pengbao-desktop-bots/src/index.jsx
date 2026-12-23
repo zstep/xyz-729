@@ -6,6 +6,11 @@ import { dictionaries, LOCALE_NS } from './locales.js'
 import { createBotsStore } from './store.js'
 import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
 import { BotGlyph, BotsShell } from './bot-home.jsx'
+import {
+  BotWorkspacesCollection,
+  createBotMenuActionStore,
+  createBotSessionMenuItems
+} from './bot-sidebar.jsx'
 
 export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout']
 
@@ -15,6 +20,7 @@ let workspaceUi = null
 let botsRuntime = null
 let botsApi = null
 let botsStore = null
+let botsMenuAction = null
 
 function mountStyles() {
   if (typeof document === 'undefined') return () => {}
@@ -53,9 +59,11 @@ export function apply(ctx) {
   const api = createDesktopBotsApi()
   const feed = createBotFeed()
   const store = createBotsStore({ runtime, feed, api, sessions: ctx.sessions, now: Date.now })
+  const menuActionStore = createBotMenuActionStore()
   botsRuntime = runtime
   botsApi = api
   botsStore = store
+  botsMenuAction = menuActionStore
 
   ctx.effect(() => {
     store.start()
@@ -116,7 +124,8 @@ export function apply(ctx) {
     const offMarket = ctx.slots.register({
       name: 'main',
       key: 'bot-market',
-      locale: LOCALE_NS
+      locale: LOCALE_NS,
+      inject: () => ({ t })
     }, BotMarketPlaceholder)
     mainReady = true
     selectHomePanel()
@@ -126,10 +135,49 @@ export function apply(ctx) {
       if (typeof offMarket === 'function') offMarket()
     }
   })
+
+  ctx.slots.inject('sidebar.workspaces.collection', () => {
+    const offCollection = ctx.slots.register({
+      name: 'sidebar.workspaces.collection',
+      id: 'desktop-bots-collection',
+      locale: LOCALE_NS,
+      inject: () => ({ store, sessions: sessionsService, ui: workspaceUi, t })
+    }, BotWorkspacesCollection)
+    return () => {
+      if (typeof offCollection === 'function') offCollection()
+    }
+  })
+
+  ctx.slots.inject('sidebar.workspaces.session.menu.item', () => {
+    const items = createBotSessionMenuItems({
+      store,
+      onAction: (action, detail) => {
+        menuActionStore.dispatch(action, detail)
+      }
+    })
+    const disposers = items.map(item => ctx.slots.register({
+      name: 'sidebar.workspaces.session.menu.item',
+      id: item.id,
+      order: item.order,
+      locale: LOCALE_NS
+    }, item.component))
+    return () => {
+      for (const dispose of disposers) {
+        if (typeof dispose === 'function') dispose()
+      }
+    }
+  })
 }
 
 export function BotHomePanel(ownerProps) {
-  return <BotsShell {...ownerProps} locale={currentHostLocale()} layout={currentLayout()} />
+  return (
+    <BotsShell
+      {...ownerProps}
+      locale={currentHostLocale()}
+      layout={currentLayout()}
+      menuActionStore={currentBotsMenuAction()}
+    />
+  )
 }
 
 export function BotMarketGlyph(ownerProps) {
@@ -177,4 +225,8 @@ export function currentLayout() {
 
 export function currentWorkspaceUi() {
   return workspaceUi
+}
+
+export function currentBotsMenuAction() {
+  return botsMenuAction
 }

@@ -727,9 +727,11 @@ export function BotHomePage({
   onOpenSettings,
   onOpenPublish,
   onOpenMarket,
-  historySlot
+  historySlot,
+  pendingMenuAction
 }) {
   void api
+  void pendingMenuAction
   const snapshot = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const t = useTranslator(locale, tProp)
   const [approvalsOpen, setApprovalsOpen] = React.useState(false)
@@ -918,8 +920,25 @@ export function BotsShell(props = {}) {
     onOpenSettings,
     onOpenPublish,
     onOpenMarket,
-    historySlot
+    historySlot,
+    menuActionStore
   } = props
+  const subscribeMenuAction = React.useCallback(listener => {
+    if (menuActionStore && typeof menuActionStore.subscribe === 'function') {
+      const unsubscribe = menuActionStore.subscribe(listener)
+      return typeof unsubscribe === 'function' ? unsubscribe : () => {}
+    }
+    return () => {}
+  }, [menuActionStore])
+  const getMenuActionSnapshot = React.useCallback(() => {
+    if (menuActionStore && typeof menuActionStore.getSnapshot === 'function') return menuActionStore.getSnapshot()
+    return null
+  }, [menuActionStore])
+  const pendingMenuAction = React.useSyncExternalStore(
+    subscribeMenuAction,
+    getMenuActionSnapshot,
+    getMenuActionSnapshot
+  )
   const openMarket = React.useCallback(() => {
     if (typeof onOpenMarket === 'function') {
       onOpenMarket()
@@ -946,6 +965,7 @@ export function BotsShell(props = {}) {
       onOpenPublish={typeof onOpenPublish === 'function' ? onOpenPublish : noop}
       onOpenMarket={openMarket}
       historySlot={historySlot}
+      pendingMenuAction={pendingMenuAction}
     />
   )
 }

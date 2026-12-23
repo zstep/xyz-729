@@ -1,0 +1,471 @@
+import React from 'react'
+import {
+  botStatusOf,
+  buildBotSessionMap,
+  groupSessionsByBot,
+  openBotConversation,
+  searchResultGroups
+} from './bot-model.js'
+import { resolveMessage } from './locales.js'
+
+function translate(t, key, params) {
+  if (typeof t === 'function') {
+    try {
+      const value = t(key, params)
+      if (typeof value === 'string' && value !== '' && value !== key) return value
+    } catch {
+      // Fall through to the bundled dictionaries.
+    }
+  }
+  return resolveMessage('en', key, params)
+}
+
+function noop() {}
+
+function emptyMenuOpenState() {
+  return [false, noop]
+}
+
+function readStoreSnapshot(store) {
+  if (!store || typeof store.getSnapshot !== 'function') return null
+  try {
+    const snapshot = store.getSnapshot()
+    return snapshot && typeof snapshot === 'object' ? snapshot : null
+  } catch {
+    return null
+  }
+}
+
+function useStoreSnapshot(store) {
+  const subscribe = React.useCallback(listener => {
+    if (store && typeof store.subscribe === 'function') {
+      const unsubscribe = store.subscribe(listener)
+      return typeof unsubscribe === 'function' ? unsubscribe : noop
+    }
+    return noop
+  }, [store])
+  const getSnapshot = React.useCallback(() => readStoreSnapshot(store), [store])
+  return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+function mainBotIdOf(state, bots) {
+  if (state && typeof state.mainBotId === 'string' && state.mainBotId !== '') return state.mainBotId
+  if (Array.isArray(state?.mainBotIds)) {
+    const first = state.mainBotIds.find(id => typeof id === 'string' && id !== '')
+    if (first !== undefined) return first
+  }
+  const main = bots.find(bot =>
+    bot && typeof bot === 'object' && typeof bot.id === 'string' && bot.id !== ''
+    && (bot.isMain === true || bot.main === true || bot.role === '主理 Bot'))
+  return main ? main.id : undefined
+}
+
+function botInitial(name) {
+  const text = typeof name === 'string' ? name.trim() : ''
+  if (text === '') return '?'
+  const first = Array.from(text)[0]
+  return /^[a-z]$/i.test(first) ? first.toUpperCase() : first
+}
+
+function statusLabel(t, status) {
+  if (status?.status === 'approval') return translate(t, 'status.approval')
+  if (status?.status === 'running') {
+    const detail = typeof status.tool === 'string' && status.tool !== ''
+      ? status.tool
+      : typeof status.said === 'string' && status.said !== ''
+        ? status.said
+        : ''
+    return detail === ''
+      ? translate(t, 'status.running')
+      : translate(t, 'status.runningDetail', { detail })
+  }
+  return translate(t, 'status.idle')
+}
+
+function statusDotClass(status) {
+  if (status === 'approval') return 'dshBotsSidebarStatus dshBotsSidebarStatusApproval'
+  if (status === 'running') return 'dshBotsSidebarStatus dshBotsSidebarStatusRunning'
+  return 'dshBotsSidebarStatus dshBotsSidebarStatusIdle'
+}
+
+function bucketLabel(t, bucket) {
+  if (bucket === 'today') return translate(t, 'sidebar.today')
+  if (bucket === 'yesterday') return translate(t, 'sidebar.yesterday')
+  if (bucket === 'week') return translate(t, 'sidebar.week')
+  if (bucket === 'earlier') return translate(t, 'sidebar.earlier')
+  return ''
+}
+
+function sessionById(sessions) {
+  try {
+    const list = sessions?.list
+    const snapshot = list && typeof list.getSnapshot === 'function' ? list.getSnapshot() : null
+    if (snapshot && typeof snapshot === 'object' && snapshot.byId && typeof snapshot.byId === 'object') {
+      return snapshot.byId
+    }
+  } catch {
+    // Treat an unreadable session list as empty.
+  }
+  return {}
+}
+
+function isNonEmptyNode(value) {
+  if (value === null || value === undefined || value === false || value === '') return false
+  if (Array.isArray(value)) return value.length > 0
+  return true
+}
+
+function itemKey(item, index) {
+  if (item && typeof item.id === 'string' && item.id !== '') return item.id
+  if (item && typeof item.sessionId === 'string' && item.sessionId !== '') return item.sessionId
+  return `item-${index}`
+}
+
+function renderItems(items, active) {
+  return (Array.isArray(items) ? items : []).map((item, index) => (
+    <React.Fragment key={itemKey(item, index)}>
+      {item && typeof item.render === 'function' ? item.render(active) : null}
+    </React.Fragment>
+  ))
+}
+
+/**
+ * Sidebar collection occupant: temporary chat entry, Bot groups, history
+ * buckets, workspace projects and search results.
+ *
+ * Owner props come from `sidebar.workspaces.collection`; `store`, `sessions`,
+ * `ui` and `t` are injected by `index.jsx`. `usePanelInfo` is a global standard
+ * prop from the Harness.
+ */
+export function BotWorkspacesCollection({
+  mode = 'flat',
+  query = '',
+  archivedOnly,
+  searchPending,
+  projects,
+  items = [],
+  store,
+  sessions,
+  ui,
+  t,
+  usePanelInfo,
+  now
+}) {
+  void query
+  void archivedOnly
+  const active = usePanelInfo ? usePanelInfo(info => info.activePanelId === null) : true
+  const snapshot = useStoreSnapshot(store)
+  const state = snapshot?.bots?.value ?? null
+  const bots = Array.isArray(state?.bots)
+    ? state.bots.filter(bot => bot && typeof bot === 'object' && typeof bot.id === 'string' && bot.id !== '')
+    : []
+  const work = state && state.work && typeof state.work === 'object' ? state.work : {}
+  const approvals = Array.isArray(work.approvals)
+    ? work.approvals.filter(item => item && typeof item === 'object')
+    : []
+  const mainBotId = mainBotIdOf(state, bots)
+  let botSessionMap
+  if (store && typeof store.botSessionMap === 'function') {
+    try {
+      botSessionMap = store.botSessionMap()
+    } catch {
+      botSessionMap = undefined
+    }
+  }
+  if (!botSessionMap) {
+    botSessionMap = buildBotSessionMap({
+      bots,
+      mappings: snapshot?.desktop?.sessions && typeof snapshot.desktop.sessions === 'object'
+        ? snapshot.desktop.sessions
+        : {}
+    })
+  }
+
+  const searching = mode === 'search'
+  const grouped = searching
+    ? searchResultGroups({
+      items,
+      sessionsById: sessionById(sessions),
+      botSessionMap,
+      bots,
+      mainBotId
+    })
+    : groupSessionsByBot({
+      items,
+      botSessionMap,
+      bots,
+      mainBotId,
+      ...(now === undefined ? {} : { now })
+    })
+  const botGroups = Array.isArray(grouped?.botGroups) ? grouped.botGroups : []
+  const history = Array.isArray(grouped?.history) ? grouped.history : []
+  const projectsContent = typeof projects === 'function' ? projects(active) : null
+  const showProjects = isNonEmptyNode(projectsContent)
+  const pending = searching && searchPending === true
+  const showEmpty = !pending && botGroups.length === 0 && history.length === 0
+
+  const handleTempChat = () => {
+    if (ui && typeof ui.startSession === 'function') ui.startSession()
+  }
+
+  const handleOpenBot = bot => {
+    void Promise.resolve(openBotConversation({ bot, ui, sessions })).catch(() => {})
+  }
+
+  let body
+  if (pending) {
+    body = (
+      <div className="dshBotsSidebarLoading" data-bots-loading="search">
+        {translate(t, 'common.loading')}
+      </div>
+    )
+  } else {
+    body = (
+      <React.Fragment>
+        {botGroups.map(group => {
+          const bot = group?.bot
+          if (!bot || typeof bot !== 'object') return null
+          const botId = typeof bot.id === 'string' ? bot.id : ''
+          const status = botStatusOf(bot.id, work, approvals)
+          const statusKind = status?.status === 'approval' || status?.status === 'running' ? status.status : 'idle'
+          const label = statusLabel(t, status)
+          return (
+            <div className="dshBotsSidebarGroup" data-bot-group={botId} key={botId}>
+              <button
+                type="button"
+                className="dshBotsSidebarBotHead"
+                data-bot-group-title={botId}
+                onClick={() => handleOpenBot(bot)}
+              >
+                <span className="dshBotsAvatar dshBotsAvatarFallback dshBotsSidebarBotAvatar" aria-hidden="true">
+                  {botInitial(bot.name)}
+                </span>
+                <span className="dshBotsSidebarBotName">{typeof bot.name === 'string' ? bot.name : ''}</span>
+                <span
+                  className={statusDotClass(statusKind)}
+                  data-bot-status={statusKind}
+                  role="img"
+                  aria-label={label}
+                  title={label}
+                />
+              </button>
+              <div className="dshBotsSidebarItems">
+                {renderItems(group.items, active)}
+              </div>
+            </div>
+          )
+        })}
+        {history.length > 0 ? (
+          <div className="dshBotsSidebarSection" data-bot-history>
+            <div className="dshBotsSidebarSectionTitle">{translate(t, 'sidebar.history')}</div>
+            {history.map((group, index) => {
+              const bucket = typeof group?.bucket === 'string' ? group.bucket : undefined
+              const label = bucket === undefined ? '' : bucketLabel(t, bucket)
+              return (
+                <div
+                  className="dshBotsSidebarBucket"
+                  data-history-bucket={bucket}
+                  key={bucket ?? `history-${index}`}
+                >
+                  {label !== '' ? <div className="dshBotsSidebarBucketTitle">{label}</div> : null}
+                  {renderItems(group?.items, active)}
+                </div>
+              )
+            })}
+          </div>
+        ) : null}
+        {showEmpty ? (
+          <div className="dshBotsSidebarEmpty" data-bots-empty>
+            {translate(t, 'sidebar.empty')}
+          </div>
+        ) : null}
+      </React.Fragment>
+    )
+  }
+
+  return (
+    <div className="dshBotsSidebar" data-dsh-bots="sidebar">
+      <div className="dshBotsSidebarTemp">
+        <button
+          type="button"
+          className="dshBotsSidebarTempBtn"
+          data-bots-temp-chat
+          onClick={handleTempChat}
+        >
+          <span className="dshBotsSidebarTempIcon" aria-hidden="true">+</span>
+          <span>{translate(t, 'sidebar.tempChat')}</span>
+        </button>
+      </div>
+      {body}
+      {showProjects ? (
+        <div className="dshBotsSidebarSection" data-bot-workspaces>
+          <div className="dshBotsSidebarSectionTitle">{translate(t, 'sidebar.workspaces')}</div>
+          {projectsContent}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function createDesktopRefresher(store) {
+  let inFlight = false
+  return function ensureDesktop() {
+    if (!store || typeof store.refreshDesktop !== 'function') return
+    if (inFlight) return
+    const snapshot = readStoreSnapshot(store)
+    const status = snapshot?.desktop?.status
+    if (status === 'ready' || status === 'loading') return
+    inFlight = true
+    let result
+    try {
+      result = store.refreshDesktop()
+    } catch {
+      inFlight = false
+      return
+    }
+    Promise.resolve(result)
+      .catch(() => {})
+      .finally(() => {
+        inFlight = false
+      })
+  }
+}
+
+function useMenuDismiss(useMenuOpenState) {
+  const reader = typeof useMenuOpenState === 'function' ? useMenuOpenState : emptyMenuOpenState
+  const state = reader()
+  if (Array.isArray(state) && typeof state[1] === 'function') return state[1]
+  if (state && typeof state === 'object' && typeof state.setMenuOpen === 'function') return state.setMenuOpen
+  return noop
+}
+
+function useSessionUnassigned({ sessionId, isUnassigned, store }) {
+  const snapshot = useStoreSnapshot(store)
+  if (typeof isUnassigned === 'boolean') return isUnassigned
+  if (typeof sessionId !== 'string' || sessionId === '') return true
+  try {
+    if (store && typeof store.botSessionMap === 'function') {
+      const mapping = store.botSessionMap()
+      if (mapping && typeof mapping.isBotSession === 'function') return !mapping.isBotSession(sessionId)
+      if (mapping && typeof mapping.botOf === 'function') return mapping.botOf(sessionId) === undefined
+    }
+    if (snapshot !== null) {
+      const bots = Array.isArray(snapshot.bots?.value?.bots) ? snapshot.bots.value.bots : []
+      const mappings = snapshot.desktop?.sessions && typeof snapshot.desktop.sessions === 'object'
+        ? snapshot.desktop.sessions
+        : {}
+      return !buildBotSessionMap({ bots, mappings }).isBotSession(sessionId)
+    }
+  } catch {
+    // Treat mapping lookup failures as unassigned so the menu stays usable.
+  }
+  return true
+}
+
+/**
+ * Menu item factories for `sidebar.workspaces.session.menu.item`.
+ *
+ * Returns the two registrations (`bot-create-from-session` order 700 and
+ * `bot-link-session` order 710); each component only renders for sessions that
+ * are not assigned to a Bot.
+ */
+export function createBotSessionMenuItems({ store, onAction } = {}) {
+  const ensureDesktop = createDesktopRefresher(store)
+
+  function CreateFromSessionItem(props) {
+    const { sessionId, displayTitle, useMenuOpenState, t } = props
+    const setMenuOpen = useMenuDismiss(useMenuOpenState)
+    React.useEffect(() => {
+      ensureDesktop()
+    }, [])
+    const unassigned = useSessionUnassigned({ sessionId, isUnassigned: props.isUnassigned, store })
+    if (!unassigned) return null
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        className="dshBotsMenuItem"
+        data-bot-menu-item="create-from-session"
+        onClick={() => {
+          setMenuOpen(false)
+          if (typeof onAction === 'function') onAction('create-from-session', { sessionId, displayTitle })
+        }}
+      >
+        {translate(t, 'sidebar.createFromSession')}
+      </button>
+    )
+  }
+
+  function LinkSessionItem(props) {
+    const { sessionId, displayTitle, useMenuOpenState, t } = props
+    const setMenuOpen = useMenuDismiss(useMenuOpenState)
+    React.useEffect(() => {
+      ensureDesktop()
+    }, [])
+    const unassigned = useSessionUnassigned({ sessionId, isUnassigned: props.isUnassigned, store })
+    if (!unassigned) return null
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        className="dshBotsMenuItem"
+        data-bot-menu-item="link-session"
+        onClick={() => {
+          setMenuOpen(false)
+          if (typeof onAction === 'function') onAction('link-session', { sessionId, displayTitle })
+        }}
+      >
+        {translate(t, 'sidebar.linkToBot')}
+      </button>
+    )
+  }
+
+  return [
+    { id: 'bot-create-from-session', order: 700, component: CreateFromSessionItem },
+    { id: 'bot-link-session', order: 710, component: LinkSessionItem }
+  ]
+}
+
+export function BotSessionMenuItems({ store, action } = {}) {
+  return createBotSessionMenuItems({ store, onAction: action })
+}
+
+/**
+ * Shared channel between session-menu actions (sidebar tree) and the Bot shell
+ * (main tree). Task 12 binds dialogs to the pending action.
+ */
+export function createBotMenuActionStore() {
+  let pending = null
+  const listeners = new Set()
+  const notify = () => {
+    for (const listener of [...listeners]) {
+      try {
+        listener()
+      } catch {
+        // Subscriber failures must not break the menu action flow.
+      }
+    }
+  }
+  return {
+    getSnapshot() {
+      return pending
+    },
+    subscribe(listener) {
+      if (typeof listener !== 'function') return noop
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    dispatch(action, detail) {
+      if (typeof action !== 'string' || action === '') return
+      pending = { kind: action, ...(detail && typeof detail === 'object' ? detail : {}) }
+      notify()
+    },
+    clear() {
+      if (pending === null) return
+      pending = null
+      notify()
+    }
+  }
+}
