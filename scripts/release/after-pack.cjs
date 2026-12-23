@@ -1,3 +1,4 @@
+const fs = require('node:fs')
 const path = require('node:path')
 const { writeRuntimeManifest } = require('./runtime-manifest.cjs')
 const { runtimeRequirements } = require('./runtime-requirements.cjs')
@@ -7,6 +8,7 @@ const verifyPackagedPptRuntime = require('../verify/verify-packaged-ppt-runtime.
 const { afterPack: verifyOfficeRuntime } = require('../verify/verify-office-runtime.cjs')
 const { verifyAsarUnpack } = require('../verify/verify-asar-unpack.cjs')
 const { verifyPackagedHarness } = require('../verify/verify-packaged-harness.cjs')
+const { verifyPackagedBotRuntime } = require('../verify/verify-packaged-bot-runtime.cjs')
 
 /** electron-builder afterPack: package-content gates run before signing. */
 module.exports = async function afterPack(context) {
@@ -25,5 +27,9 @@ module.exports = async function afterPack(context) {
   await verifyPackagedHarness(context)
   await verifyPackagedPptRuntime(context)
   await verifyOfficeRuntime(context)
+  verifyPackagedBotRuntime(
+    resourcesDir,
+    JSON.parse(fs.readFileSync(path.join(context.packager.projectDir, 'pengbao-bot.lock.json'), 'utf8'))
+  )
   writeAppUpdateConfig(context, resourcesDir)
 }

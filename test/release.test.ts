@@ -28,6 +28,24 @@ describe('GitHub release contract', () => {
     expect(packageLock.packages['']?.version).toBe(packageJson.version)
   })
 
+  it('requires the packaged host-only bot runtime files in runtime requirements', () => {
+    const { runtimeRequirements } = createRequire(import.meta.url)('../scripts/release/runtime-requirements.cjs') as {
+      runtimeRequirements: (projectDir: string, platform: string, arch: string) => {
+        release: string
+        files: Array<{ path: string }>
+      }
+    }
+    const requirements = runtimeRequirements(projectRoot, 'darwin', 'arm64')
+    expect(requirements.files).toContainEqual({ path: 'pengbao-bot/generation/manifest.json' })
+    expect(requirements.files).toContainEqual({ path: 'pengbao-bot/generation/node_modules/ds-bot/package.json' })
+  })
+
+  it('verifies the packaged bot runtime during afterPack', async () => {
+    const afterPack = await readFile(path.join(projectRoot, 'scripts/release/after-pack.cjs'), 'utf8')
+    expect(afterPack).toContain("require('../verify/verify-packaged-bot-runtime.cjs')")
+    expect(afterPack).toContain('verifyPackagedBotRuntime(')
+  })
+
   it('declares required DSH peer packages as production dependencies', async () => {
     const packageLock = JSON.parse(
       await readFile(path.join(projectRoot, 'package-lock.json'), 'utf8')

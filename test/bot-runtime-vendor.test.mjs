@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -682,6 +683,61 @@ describe('bot runtime vendoring', () => {
     expect(existsSync(lockfilePath)).toBe(true)
     expect(sha256(await readFile(tarballPath))).toBe(lock.sha256)
     expect(sha256(await readFile(lockfilePath))).toBe(lock.lockfileSha256)
+  })
+
+  it('verify_packaged_bot_runtime_checks_lock_and_host_only', async () => {
+    const { verifyPackagedBotRuntime } = createRequire(import.meta.url)('../scripts/verify/verify-packaged-bot-runtime.cjs')
+    const { dir, manifest } = await makeGeneration()
+    const resources = await makeTempDir('pengbao-bot-packaged-')
+    const generationDir = join(resources, 'pengbao-bot', 'generation')
+    await mkdir(join(resources, 'pengbao-bot'), { recursive: true })
+    await cp(dir, generationDir, { recursive: true })
+    const packageDir = join(generationDir, 'node_modules', 'ds-bot')
+    const packagePath = join(packageDir, 'package.json')
+    await writeFile(join(packageDir, 'LICENSE'), 'Apache License 2.0\n')
+    await writeFile(join(packageDir, 'NOTICE'), 'DS Bot\n')
+    const lock = {
+      pluginName: 'ds-bot',
+      version: manifest.version,
+      ref: manifest.ref,
+      tarball: 'vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz',
+      sha256: 'b'.repeat(64),
+      lockfile: 'vendor/pengbao-bot/pnpm-lock.yaml',
+      lockfileSha256: 'c'.repeat(64)
+    }
+    expect(() => verifyPackagedBotRuntime(resources, lock)).not.toThrow()
+
+    await rm(join(packageDir, 'NOTICE'))
+    expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/NOTICE/u)
+    await writeFile(join(packageDir, 'NOTICE'), 'DS Bot\n')
+
+    await rm(join(packageDir, 'LICENSE'))
+    expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/LICENSE/u)
+    await writeFile(join(packageDir, 'LICENSE'), 'Apache License 2.0\n')
+
+    expect(() => verifyPackagedBotRuntime(resources, { ...lock, version: '0.4.16' })).toThrowError(/version/u)
+    expect(() => verifyPackagedBotRuntime(resources, { ...lock, ref: 'f'.repeat(40) })).toThrowError(/ref/u)
+
+    const pkg = JSON.parse(await readFile(packagePath, 'utf8'))
+    await writeFile(packagePath, JSON.stringify({
+      ...pkg,
+      dsh: { ...pkg.dsh, client: { platform: 'web' } }
+    }))
+    expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/client/u)
+
+    await writeFile(packagePath, JSON.stringify({
+      ...pkg,
+      exports: { ...(pkg.exports ?? {}), './client': './client.js' }
+    }))
+    expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/client/u)
+
+    await writeFile(packagePath, JSON.stringify(pkg))
+    await writeFile(join(packageDir, 'client.js'), 'export const client = true\n')
+    expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/client/u)
+    await rm(join(packageDir, 'client.js'))
+
+    await rm(join(generationDir, 'node_modules', 'jpeg-js'), { recursive: true })
+    expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/jpeg-js/u)
   })
 
   it('vendored_tarball_supports_real_host_phone_import', async () => {

@@ -83,7 +83,8 @@ function runtimeRequirements(projectDir, platform, arch) {
   }
   if (platform !== 'linux') native('@deepseek-ai/libreoffice-kit-' + target, 'bin/' + (platform === 'win32' ? 'dsoffice.exe' : 'dsoffice'), true)
   for (const name of ['packaged-pnpm-invocation.mjs', 'office-cli.mjs', 'office-engine-resolution.mjs',
-    'pengbao-desktop.patch.yml', 'pengbao-desktop-safe.patch.yml', 'safe-mode.html', 'office-runtime/primary-runtime/runtime.json']) files.push({ path: name })
+    'pengbao-desktop.patch.yml', 'pengbao-desktop-safe.patch.yml', 'safe-mode.html', 'office-runtime/primary-runtime/runtime.json',
+    'pengbao-bot/generation/manifest.json', 'pengbao-bot/generation/node_modules/ds-bot/package.json']) files.push({ path: name })
   files.push({ path: platform === 'win32' ? 'office-runtime/primary-runtime/dependencies/python/python.exe'
     : 'office-runtime/primary-runtime/dependencies/python/bin/python3', executable: true })
   // Python standalone intentionally ships these relative aliases. No other link is accepted.
