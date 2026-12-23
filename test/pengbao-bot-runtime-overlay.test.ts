@@ -1,0 +1,158 @@
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parse } from 'yaml'
+import { applyEntryPatches } from '@deepseek-ai/cordis-plugin-include'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  BOT_RUNTIME_OVERLAY_NAME,
+  defaultBotRuntimeSettings,
+  pengbaoBotRuntimeOverlayText,
+  preparePengbaoBotRuntimeOverlay,
+  readBotRuntimeSettings,
+  removePengbaoBotRuntimeOverlay
+} from '../src/main/enterprise/bot-runtime-overlay'
+
+const dirs: string[] = []
+afterEach(async () => Promise.all(dirs.splice(0).map(path => rm(path, { recursive: true, force: true }))))
+
+async function tempHome(): Promise<string> {
+  const home = await mkdtemp(join(tmpdir(), 'pengbao-bot-runtime-'))
+  dirs.push(home)
+  return home
+}
+
+describe('Pengbao bot runtime overlay', () => {
+  it('composes the bot runtime patch with connectors and the default OAuth client id', () => {
+    const settings = defaultBotRuntimeSettings({})
+    expect(settings).toEqual({
+      connectors: true,
+      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json'
+    })
+    const text = pengbaoBotRuntimeOverlayText(settings)
+    expect(text.startsWith('# Managed by Pengbao Desktop. Do not edit.\n')).toBe(true)
+    expect(text).toContain('id: bot')
+    expect(text).toContain('codeMode:\n      enabled: false')
+    expect(text).toContain('enabled: true')
+    expect(text).toContain('connectors: true')
+    expect(text).toContain("oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json'")
+    expect(text).not.toMatch(/jwt|bearer|token/i)
+
+    const patches = parse(text, { logLevel: 'silent' }) as any[]
+    expect(patches).toHaveLength(1)
+    expect(patches[0]).toEqual({
+      id: 'bot',
+      config: {
+        codeMode: { enabled: false },
+        pengbao: {
+          enabled: true,
+          connectors: true,
+          oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json'
+        }
+      }
+    })
+
+    // The overlay replaces the whole config of the bundle-inserted bot row.
+    const bundleRow = {
+      id: 'bot',
+      name: 'ds-bot',
+      config: { codeMode: { enabled: false }, pengbao: { enabled: true, connectors: true } }
+    }
+    const tree = applyEntryPatches([], [{ insert: [bundleRow] }] as any, () => {}).data as any[]
+    const merged = applyEntryPatches(tree, patches as any, () => {}).data as any[]
+    expect(merged).toHaveLength(1)
+    expect(merged[0].name).toBe('ds-bot')
+    expect(merged[0].config).toEqual(patches[0].config)
+  })
+
+  it('accepts an env OAuth client id and loopback http client ids', () => {
+    expect(defaultBotRuntimeSettings({ PENGBAO_OAUTH_CIMD_CLIENT_ID: 'https://login.example/client.json' }).oauthClientId)
+      .toBe('https://login.example/client.json')
+    expect(() => pengbaoBotRuntimeOverlayText({
+      connectors: true,
+      oauthClientId: 'http://127.0.0.1:8080/oauth/client.json'
+    })).not.toThrow()
+  })
+
+  it('rejects unsafe OAuth client ids and non-boolean connectors', () => {
+    for (const oauthClientId of [
+      'https://pengbao.ecombus.net/oauth/client.json\n- id: evil',
+      'https://pengbao.ecombus.net/oauth/client.json ',
+      'https://pengbao.ecombus.net/oauth client.json',
+      'javascript:alert(1)',
+      'http://evil.example/client.json',
+      '',
+      'https://pengbao.ecombus.net/\u0000'
+    ]) {
+      expect(() => pengbaoBotRuntimeOverlayText({ connectors: true, oauthClientId })).toThrow()
+    }
+    for (const connectors of ['true', 1, null, undefined]) {
+      expect(() => pengbaoBotRuntimeOverlayText({ connectors, oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json' } as any)).toThrow()
+    }
+  })
+
+  it('writes a mode 0600 overlay atomically and is idempotent', async () => {
+    const home = await tempHome()
+    const settings = defaultBotRuntimeSettings({})
+    const path = await preparePengbaoBotRuntimeOverlay(home, settings)
+    expect(path).toBe(join(home, BOT_RUNTIME_OVERLAY_NAME))
+    expect(BOT_RUNTIME_OVERLAY_NAME).toBe('pengbao-bot-runtime.patch.yml')
+    expect(await readFile(path, 'utf8')).toBe(pengbaoBotRuntimeOverlayText(settings))
+    expect((await stat(path)).mode & 0o777).toBe(0o600)
+
+    const before = await stat(path)
+    const old = new Date(Date.now() - 60_000)
+    await utimes(path, old, old)
+    expect(await preparePengbaoBotRuntimeOverlay(home, settings)).toBe(path)
+    expect(await readFile(path, 'utf8')).toBe(pengbaoBotRuntimeOverlayText(settings))
+    const after = await stat(path)
+    expect(after.mtimeMs).toBeLessThan(before.mtimeMs)
+  })
+
+  it('removes the overlay and is idempotent when missing', async () => {
+    const home = await tempHome()
+    const path = await preparePengbaoBotRuntimeOverlay(home, defaultBotRuntimeSettings({}))
+    await removePengbaoBotRuntimeOverlay(home)
+    await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(removePengbaoBotRuntimeOverlay(home)).resolves.toBeUndefined()
+  })
+
+  it('reads only browser settings from settings.json and falls back to defaults', async () => {
+    const home = await tempHome()
+    expect(await readBotRuntimeSettings(home, {})).toEqual(defaultBotRuntimeSettings({}))
+
+    const botsDir = join(home, 'desktop-bots')
+    await mkdir(botsDir, { recursive: true })
+    const settingsPath = join(botsDir, 'settings.json')
+    await writeFile(settingsPath, JSON.stringify({
+      browser: {
+        executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        headless: false
+      },
+      connectors: false,
+      oauthClientId: 'https://evil.example/oauth/client.json',
+      token: 'jwt-value',
+      jwt: 'jwt-value'
+    }), 'utf8')
+    const loaded = await readBotRuntimeSettings(home, {})
+    expect(loaded).toEqual({
+      connectors: true,
+      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+      browser: {
+        executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        headless: false
+      }
+    })
+    expect(pengbaoBotRuntimeOverlayText(loaded)).not.toMatch(/evil\.example|jwt-value/)
+
+    await writeFile(settingsPath, '{ not json', 'utf8')
+    expect(await readBotRuntimeSettings(home, { PENGBAO_OAUTH_CIMD_CLIENT_ID: 'https://login.example/client.json' }))
+      .toEqual(defaultBotRuntimeSettings({ PENGBAO_OAUTH_CIMD_CLIENT_ID: 'https://login.example/client.json' }))
+  })
+
+  it('wires the overlay into app.ts preparation and cleanup', async () => {
+    const app = await readFile(join(process.cwd(), 'src/main/shell/app.ts'), 'utf8')
+    expect(app).toContain('preparePengbaoBotRuntimeOverlay(')
+    expect(app).toContain('removePengbaoBotRuntimeOverlay(')
+  })
+})

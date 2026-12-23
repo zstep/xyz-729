@@ -22,6 +22,11 @@ import { preparePengbaoMcpOverlay, removePengbaoMcpOverlay } from '../enterprise
 import { preparePengbaoWorkbenchMarketOverlay, removePengbaoWorkbenchMarketOverlay } from '../enterprise/workbench-market-overlay'
 import { preparePengbaoTeamPluginMarketOverlay, removePengbaoTeamPluginMarketOverlay } from '../enterprise/team-plugin-market-overlay'
 import { preparePengbaoBotMarketOverlay, removePengbaoBotMarketOverlay } from '../enterprise/bot-market-overlay'
+import {
+  preparePengbaoBotRuntimeOverlay,
+  readBotRuntimeSettings,
+  removePengbaoBotRuntimeOverlay
+} from '../enterprise/bot-runtime-overlay'
 import { preparePengbaoWebSearchOverlay, removePengbaoWebSearchOverlay } from '../enterprise/web-search-overlay'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
@@ -404,6 +409,7 @@ async function deactivateAccount(): Promise<void> {
           await removePengbaoWorkbenchMarketOverlay(home)
           await removePengbaoTeamPluginMarketOverlay(home)
           await removePengbaoBotMarketOverlay(home)
+          await removePengbaoBotRuntimeOverlay(home)
           await removePengbaoWebSearchOverlay(home)
         }
         await stopAccountBackend?.()
@@ -1398,6 +1404,7 @@ async function main(): Promise<void> {
   let workbenchMarketPatchPath: string | undefined
   let teamPluginMarketPatchPath: string | undefined
   let botMarketPatchPath: string | undefined
+  let botRuntimePatchPath: string | undefined
   let webSearchPatchPath: string | undefined
   let additionalPatchFiles: string[] = []
   backend = new DesktopBackendController(onFailure => {
@@ -1559,6 +1566,8 @@ async function main(): Promise<void> {
       botMarketPatchPath = undefined
       revokeBotMarketLease()
       await removePengbaoBotMarketOverlay(accountHome())
+      botRuntimePatchPath = undefined
+      await removePengbaoBotRuntimeOverlay(accountHome())
       webSearchPatchPath = undefined
       revokeWebSearchLease()
       await removePengbaoWebSearchOverlay(accountHome())
@@ -1611,6 +1620,13 @@ async function main(): Promise<void> {
         revokeBotMarketLease()
         throw error
       }
+      // The runtime overlay's `id: bot` patch replaces the whole config of the
+      // bundle-inserted bot row, so it carries every managed key (codeMode and
+      // pengbao) together.
+      botRuntimePatchPath = await preparePengbaoBotRuntimeOverlay(
+        accountHome(),
+        await readBotRuntimeSettings(accountHome())
+      )
       revokeWebSearchLease()
       const webSearchLease = gateway.createWebSearchLease()
       privateWebSearchLease = webSearchLease
@@ -1624,7 +1640,7 @@ async function main(): Promise<void> {
         throw error
       }
     }
-    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath, teamPluginMarketPatchPath, botMarketPatchPath, webSearchPatchPath]
+    additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath, teamPluginMarketPatchPath, botMarketPatchPath, botRuntimePatchPath, webSearchPatchPath]
       .filter((path): path is string => path !== undefined)
     if (!safeMode) {
       try {
