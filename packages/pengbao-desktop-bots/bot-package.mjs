@@ -6,9 +6,9 @@ export const MAX_BOT_UNPACKED_BYTES = 64 * 1024 * 1024
 export const MAX_BOT_FILES = 4000
 export const MAX_BOT_MANIFEST_BYTES = 1024 * 1024
 
-const MAX_AVATAR_BYTES = 512 * 1024
-const MAX_SKILL_BYTES = 64 * 1024
-const MAX_WORKDIR_BYTES = 8 * 1024 * 1024
+export const MAX_AVATAR_BYTES = 512 * 1024
+export const MAX_SKILL_BYTES = 64 * 1024
+export const MAX_WORKDIR_BYTES = 8 * 1024 * 1024
 const MAX_SKILLS = 50
 const MAX_CONNECTORS = 30
 const MAX_TASKS = 20

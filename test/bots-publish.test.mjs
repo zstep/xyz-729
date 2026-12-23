@@ -239,6 +239,73 @@ describe('bot publish packing', () => {
     expect(tooOld.code).toBe('bot/desktop-too-old')
   })
 
+  it('sanitize_enforces_shared_limits_and_strict_semver', async () => {
+    const prefix = '---\nname: helper\ndescription: Helper\n---\n'
+    const exactSkill = Buffer.concat([
+      Buffer.from(prefix, 'utf8'),
+      Buffer.alloc(64 * 1024 - Buffer.byteLength(prefix), 'x')
+    ])
+    expect(exactSkill.length).toBe(64 * 1024)
+    const atLimit = sanitizeTemplatePackage({
+      template: baseTemplate({ files: { 'skills/helper/SKILL.md': exactSkill.toString('base64') } }),
+      meta: baseMeta(),
+      desktopVersion: '0.16.0'
+    })
+    expect(atLimit.files['skills/helper/SKILL.md'].length).toBe(64 * 1024)
+
+    const oversizedSkill = Buffer.concat([exactSkill, Buffer.from('x')])
+    for (const path of ['skills/helper/SKILL.md', 'skills/helper/extra.md']) {
+      const error = caught(() => sanitizeTemplatePackage({
+        template: baseTemplate({ files: { [path]: oversizedSkill.toString('base64') } }),
+        meta: baseMeta(),
+        desktopVersion: '0.16.0'
+      }))
+      expect(error).toBeInstanceOf(BotPackageError)
+      expect(error.status).toBe(413)
+      expect(error.code).toBe('bot_package_too_large')
+    }
+
+    // Pattern-valid but non-strict SemVer prereleases must map to 400, not a
+    // TypeError from `semver.lt`.
+    const badDesktop = caught(() => sanitizeTemplatePackage({
+      template: baseTemplate(),
+      meta: baseMeta(),
+      desktopVersion: '1.0.0-01'
+    }))
+    expect(badDesktop).toBeInstanceOf(BotPackageError)
+    expect(badDesktop.status).toBe(400)
+    expect(badDesktop.code).toBe('bot/invalid')
+
+    for (const desktopVersion of ['0.16.0', undefined]) {
+      const badManifest = caught(() => sanitizeTemplatePackage({
+        template: baseTemplate({ manifest: { minDesktopVersion: '1.0.0-01' } }),
+        meta: baseMeta(),
+        desktopVersion
+      }))
+      expect(badManifest).toBeInstanceOf(BotPackageError)
+      expect(badManifest.status).toBe(400)
+      expect(badManifest.code).toBe('bot/invalid')
+    }
+
+    // The host maps the invalid desktop version to 400 without calling upstream.
+    const fetchImpl = vi.fn()
+    const { host } = await hostWith(fetchImpl)
+    const previous = process.env.DSH_CLIENT_VERSION
+    try {
+      process.env.DSH_CLIENT_VERSION = '1.0.0-01'
+      const response = await host.handlers.publish(jsonRequest('publish', 'POST', {
+        template: baseTemplate(),
+        meta: baseMeta()
+      }))
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'bot/invalid' })
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      if (previous === undefined) delete process.env.DSH_CLIENT_VERSION
+      else process.env.DSH_CLIENT_VERSION = previous
+    }
+  })
+
   it('expands_exported_files_and_computes_sha', () => {
     // Files may already be Buffers (from the host RPC) as well as base64 strings.
     const template = baseTemplate()

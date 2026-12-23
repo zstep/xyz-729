@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto'
 import semver from 'semver'
 import {
   BotPackageError,
+  MAX_AVATAR_BYTES,
   MAX_BOT_FILES,
   MAX_BOT_UNPACKED_BYTES,
+  MAX_SKILL_BYTES,
+  MAX_WORKDIR_BYTES,
   parseBotManifest,
   writeBotPackage
 } from './bot-package.mjs'
@@ -18,13 +21,10 @@ export const SENSITIVE_EXCLUSIONS = Object.freeze([
   'installed-plugins'
 ])
 
-// Align with the runtime template export limits so a template that exports from
-// another desktop can be repacked without silently growing or truncating.
-const MAX_AVATAR_BYTES = 512 * 1024
-const MAX_SKILL_FILE_BYTES = 512 * 1024
+// Package limits come from the market contract and are shared with
+// `readBotPackage` via `bot-package.mjs` so packing and validation cannot drift.
+// Skills total matches the runtime template export budget.
 const MAX_SKILLS_TOTAL_BYTES = 8 * 1024 * 1024
-const MAX_WORKDIR_FILE_BYTES = 2 * 1024 * 1024
-const MAX_WORKDIR_TOTAL_BYTES = 8 * 1024 * 1024
 const MAX_FILE_PATH_LENGTH = 1024
 const AVATAR_FILE_PATTERN = /^avatar\.(?:png|jpe?g|webp)$/iu
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u
@@ -56,8 +56,8 @@ function validateTemplatePath(rawPath) {
 
 function maxBytesForKind(kind) {
   if (kind === 'avatar') return MAX_AVATAR_BYTES
-  if (kind === 'skill') return MAX_SKILL_FILE_BYTES
-  return MAX_WORKDIR_FILE_BYTES
+  if (kind === 'skill') return MAX_SKILL_BYTES
+  return MAX_WORKDIR_BYTES
 }
 
 function decodeFileContent(value, path, kind) {
@@ -153,9 +153,16 @@ export function sanitizeTemplatePackage({ template, meta, desktopVersion } = {})
     license: normalized.license
   }
 
+  // The manifest pattern accepts some prerelease spellings (for example
+  // `1.0.0-01`) that `semver.lt` rejects with a TypeError; verify both sides
+  // with `semver.valid()` before comparing.
+  if (!semver.valid(manifest.minDesktopVersion)) {
+    fail('minDesktopVersion is invalid.', 'bot/invalid')
+  }
   if (desktopVersion !== undefined && desktopVersion !== null && desktopVersion !== '') {
-    if (typeof desktopVersion !== 'string' || !SEMVER_PATTERN.test(desktopVersion)) {
-      fail('desktopVersion is invalid.')
+    if (typeof desktopVersion !== 'string' || !SEMVER_PATTERN.test(desktopVersion)
+      || !semver.valid(desktopVersion)) {
+      fail('desktopVersion is invalid.', 'bot/invalid')
     }
     if (semver.lt(desktopVersion, manifest.minDesktopVersion)) {
       throw new BotPackageError('The Bot requires a newer desktop version.', 409, 'bot/desktop-too-old')
@@ -178,7 +185,7 @@ export function sanitizeTemplatePackage({ template, meta, desktopVersion } = {})
       if (skillsBytes > MAX_SKILLS_TOTAL_BYTES) failTooLarge('Bot template skill files are too large.')
     } else if (kind === 'workdir') {
       workdirBytes += content.length
-      if (workdirBytes > MAX_WORKDIR_TOTAL_BYTES) failTooLarge('Bot template workdir files are too large.')
+      if (workdirBytes > MAX_WORKDIR_BYTES) failTooLarge('Bot template workdir files are too large.')
     }
     files[rawPath] = content
   }
