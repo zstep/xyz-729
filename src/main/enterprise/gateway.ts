@@ -19,6 +19,7 @@ export type { PengbaoWebSearchLease } from './web-search-proxy'
 const DEFAULT_MCP_UPSTREAM_URL = 'https://data.ecombus.net/mcp'
 const WORKBENCH_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/workbenches`
 const TEAM_PLUGIN_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/plugins`
+const BOT_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/bots`
 const WEB_SEARCH_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/web-search`
 const WORKBENCH_MARKET_MAX_BODY_BYTES = 16 * 1024 * 1024
 
@@ -87,6 +88,8 @@ export interface PengbaoGatewayOptions {
   /** Fixed Pengbao workbench market upstream; only tests override the default. */
   workbenchMarketUpstreamUrl?: string
   teamPluginMarketUpstreamUrl?: string
+  /** Fixed Pengbao bot market upstream; only tests override the default. */
+  botMarketUpstreamUrl?: string
   /** Fixed Pengbao web search upstream; only tests override the default. */
   webSearchUpstreamUrl?: string
   /** Preferred loopback port; falls back to an ephemeral port when unavailable. */
@@ -120,6 +123,8 @@ export interface PengbaoGateway {
   /** Replace the account bearer token after a native session refresh. */
   updateJwt: (token: string) => void
   createTeamPluginMarketLease: () => PengbaoWorkbenchMarketLease
+  /** Issue a loopback-only bot market lease; the gateway injects the account JWT upstream. */
+  createBotMarketLease: () => PengbaoWorkbenchMarketLease
   /** Publish one already-authorized local HTML artifact through the account API. */
   publishHtml: (html: string, password?: string) => Promise<PublishedPageResult>
   publishHtmlBundle: (value: unknown) => Promise<PublishedPageResult>
@@ -353,6 +358,16 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     allowedAuthority: () => authority,
     routePrefix: '/desktop-plugins'
   })
+  const botMarket = createWorkbenchMarketProxy({
+    upstreamUrl: options.botMarketUpstreamUrl ?? BOT_MARKET_UPSTREAM_URL,
+    getJwt: () => jwt,
+    fetch: upstreamFetch,
+    maxBodyBytes: Math.max(maxBody, WORKBENCH_MARKET_MAX_BODY_BYTES),
+    timeoutMs: Math.max(timeout, 120_000),
+    allowedAuthority: () => authority,
+    routePrefix: '/desktop-bots',
+    allowedMethods: ['GET', 'POST', 'DELETE']
+  })
   const webSearch = createWebSearchProxy({
     upstreamUrl: options.webSearchUpstreamUrl ?? WEB_SEARCH_UPSTREAM_URL,
     getJwt: () => jwt,
@@ -408,6 +423,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     if (req.url === '/mcp' || req.url?.startsWith('/mcp?')) return mcp.handle(req, res)
     if (req.url === '/desktop-workbenches' || req.url?.startsWith('/desktop-workbenches/') || req.url?.startsWith('/desktop-workbenches?')) return workbenchMarket.handle(req, res)
     if (req.url === '/desktop-plugins' || req.url?.startsWith('/desktop-plugins/') || req.url?.startsWith('/desktop-plugins?')) return teamPluginMarket.handle(req, res)
+    if (req.url === '/desktop-bots' || req.url?.startsWith('/desktop-bots/') || req.url?.startsWith('/desktop-bots?')) return botMarket.handle(req, res)
     if (req.url === '/desktop-web-search' || req.url?.startsWith('/desktop-web-search/') || req.url?.startsWith('/desktop-web-search?')) return webSearch.handle(req, res)
     // Image routes authenticate against runtime-scoped image leases, never chat-only credentials.
     if (req.url?.startsWith('/v1/image-generation/') || req.url?.startsWith('/v1/images/')) {
@@ -965,6 +981,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     createWorkbenchMarketLease: workbenchMarket.createLease,
     createWebSearchLease: webSearch.createLease,
     createTeamPluginMarketLease: teamPluginMarket.createLease,
+    createBotMarketLease: botMarket.createLease,
     updateJwt,
     publishHtml,
     publishHtmlBundle,
@@ -980,6 +997,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       const mcpStopped = mcp.stop()
       const workbenchMarketStopped = workbenchMarket.stop()
       const teamPluginMarketStopped = teamPluginMarket.stop()
+      const botMarketStopped = botMarket.stop()
       const webSearchStopped = webSearch.stop()
       for (const grant of modelGrants) revokeModelGrant(grant)
       credential = Buffer.alloc(0)
@@ -989,6 +1007,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
         mcpStopped,
         workbenchMarketStopped,
         teamPluginMarketStopped,
+        botMarketStopped,
         webSearchStopped,
         new Promise<void>(resolve => {
           server.close(() => resolve())

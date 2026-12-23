@@ -7,7 +7,10 @@ const MAX_LEASES = 16
 const DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024
 const DEFAULT_TIMEOUT_MS = 120_000
 const FORWARDED_HEADERS = ['content-type', 'accept'] as const
-const ALLOWED_METHODS = new Set(['GET', 'POST'])
+export type PengbaoWorkbenchMarketMethod = 'GET' | 'POST' | 'DELETE'
+
+const VALID_METHODS: ReadonlySet<string> = new Set<PengbaoWorkbenchMarketMethod>(['GET', 'POST', 'DELETE'])
+const DEFAULT_ALLOWED_METHODS: readonly PengbaoWorkbenchMarketMethod[] = ['GET', 'POST']
 const LOOPBACK_HOST = /^(127\.0\.0\.1|\[::1\]):\d{1,5}$/
 const DEFAULT_ROUTE_PREFIX = '/desktop-workbenches'
 
@@ -25,6 +28,8 @@ export interface PengbaoWorkbenchMarketProxyOptions {
   maxBodyBytes?: number
   timeoutMs?: number
   routePrefix?: string
+  /** HTTP methods accepted by this proxy; a non-empty subset of GET/POST/DELETE. Defaults to GET/POST. */
+  allowedMethods?: readonly PengbaoWorkbenchMarketMethod[]
   /** Gateway authority (`127.0.0.1:<port>`) or a getter for the authority bound at listen time. */
   allowedAuthority?: string | (() => string)
 }
@@ -153,6 +158,11 @@ function readBody(req: IncomingMessage, limit: number, signal: AbortSignal): Pro
 export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyOptions): PengbaoWorkbenchMarketProxy {
   const routePrefix = options.routePrefix ?? DEFAULT_ROUTE_PREFIX
   if (!/^\/[a-z0-9-]+$/u.test(routePrefix)) throw new Error('Invalid workbench market route prefix')
+  const requestedMethods = options.allowedMethods ?? DEFAULT_ALLOWED_METHODS
+  if (!Array.isArray(requestedMethods) || requestedMethods.length === 0 || requestedMethods.some(method => !VALID_METHODS.has(method))) {
+    throw new Error('Invalid workbench market allowed methods')
+  }
+  const allowedMethods = new Set<string>(requestedMethods)
   const upstreamUrl = fixedUpstreamUrl(options.upstreamUrl)
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -209,7 +219,7 @@ export function createWorkbenchMarketProxy(options: PengbaoWorkbenchMarketProxyO
     const rawUrl = typeof req.url === 'string' ? req.url : ''
     const queryIndex = rawUrl.indexOf('?')
     const pathname = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex)
-    if (!pathname.startsWith(`${routePrefix}/`) || req.method === undefined || !ALLOWED_METHODS.has(req.method)) return fail(res, 404)
+    if (!pathname.startsWith(`${routePrefix}/`) || req.method === undefined || !allowedMethods.has(req.method)) return fail(res, 404)
 
     const supplied = Buffer.from(req.headers.authorization ?? '')
     const lease = [...leases].find(item => !item.revoked && supplied.length === item.credential.length && timingSafeEqual(supplied, item.credential))
