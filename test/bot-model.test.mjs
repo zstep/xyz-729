@@ -51,6 +51,9 @@ describe('buildBotSessionMap', () => {
   })
 })
 
+// Canonical interface: botStatusOf returns an object `{ status, tool?, said? }`
+// (coordinator ruling, task-9 review). Task 10/11 read `.status`; running badges
+// read `.tool` / `.said` for the detail text.
 describe('botStatusOf', () => {
   const work = {
     bots: {

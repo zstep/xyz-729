@@ -204,6 +204,65 @@ describe('locales', () => {
   })
 })
 
+const themeCssPath = path.join(
+  projectRoot,
+  'node_modules',
+  '@deepseek-ai',
+  'dsh-client-ui-theme',
+  'src',
+  'styles',
+  'design-platform.css'
+)
+
+function readThemeVariables() {
+  const ast = csstree.parse(readFileSync(themeCssPath, 'utf8'))
+  const scopes = { light: new Map(), dark: new Map() }
+  csstree.walk(ast, node => {
+    if (node.type !== 'Rule') return
+    const selector = csstree.generate(node.prelude).trim()
+    const target = selector === 'body' ? scopes.light : selector === 'body[data-ds-dark-theme]' ? scopes.dark : null
+    if (target === null) return
+    csstree.walk(node.block, child => {
+      if (child.type === 'Declaration' && child.property.startsWith('--dsw-')) {
+        target.set(child.property, csstree.generate(child.value).trim())
+      }
+    })
+  })
+  return scopes
+}
+
+function resolveThemeVar(name, variables, seen = new Set()) {
+  if (seen.has(name)) return undefined
+  seen.add(name)
+  const raw = variables.get(name)
+  if (raw === undefined) return undefined
+  const reference = /^var\((--[a-z0-9-]+)\)$/i.exec(raw.trim())
+  if (reference !== null) return resolveThemeVar(reference[1], variables, seen)
+  return raw
+}
+
+function parseRgbColor(value) {
+  const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(String(value ?? '').trim())
+  if (match === null) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+function relativeLuminance([red, green, blue]) {
+  const channel = value => {
+    const normalized = value / 255
+    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+}
+
+function contrastRatio(foreground, background) {
+  const first = relativeLuminance(foreground)
+  const second = relativeLuminance(background)
+  const lighter = Math.max(first, second)
+  const darker = Math.min(first, second)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
 describe('BOTS_CSS', () => {
   it('scopes every rule to .dshBots or the dark theme override and uses only theme colors', () => {
     expect(BOTS_STYLE_ID).toBe('dsh-bots-style')
@@ -216,16 +275,28 @@ describe('BOTS_CSS', () => {
     const ast = csstree.parse(BOTS_CSS)
     const selectors = []
     const declarations = []
+    const rules = []
     csstree.walk(ast, node => {
-      if (node.type === 'Rule') {
-        const prelude = node.prelude
-        if (prelude?.type === 'SelectorList') {
-          for (const selector of prelude.children) selectors.push(csstree.generate(selector).trim())
-        } else {
-          selectors.push(csstree.generate(prelude).trim())
-        }
+      if (node.type !== 'Rule') return
+      const selectorTexts = []
+      const prelude = node.prelude
+      if (prelude?.type === 'SelectorList') {
+        for (const selector of prelude.children) selectorTexts.push(csstree.generate(selector).trim())
+      } else {
+        selectorTexts.push(csstree.generate(prelude).trim())
       }
-      if (node.type === 'Declaration') declarations.push({ property: node.property.toLowerCase(), value: csstree.generate(node.value) })
+      const ruleDeclarations = new Map()
+      csstree.walk(node.block, child => {
+        if (child.type !== 'Declaration') return
+        const property = child.property.toLowerCase()
+        const value = csstree.generate(child.value).trim()
+        ruleDeclarations.set(property, value)
+        declarations.push({ property, value })
+      })
+      for (const selector of selectorTexts) {
+        selectors.push(selector)
+        rules.push({ selector, declarations: ruleDeclarations })
+      }
     })
     expect(selectors.length).toBeGreaterThan(10)
     for (const selector of selectors) {
@@ -251,6 +322,37 @@ describe('BOTS_CSS', () => {
         .replace(/-?(?:\d*\.\d+|\d+)(?:px|rem|em|%|s|ms|deg)?/gi, '')
         .replace(/[\s,]/g, '')
       expect(rest, `${property}: ${value}`).toBe('')
+    }
+
+    // Every --dsw-* token referenced by the stylesheet must exist in the
+    // bundled DSH theme (light or dark), so hover/background tokens cannot drift.
+    const themeScopes = readThemeVariables()
+    const knownTokens = new Set([...themeScopes.light.keys(), ...themeScopes.dark.keys()])
+    const usedTokens = [...new Set([...BOTS_CSS.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map(match => match[1]))]
+    expect(usedTokens.length).toBeGreaterThan(10)
+    for (const token of usedTokens) {
+      expect(knownTokens.has(token), token).toBe(true)
+    }
+    expect(usedTokens).toContain('--dsw-alias-interactive-bg-hover')
+    expect(usedTokens).toContain('--dsw-alias-label-primary-foreground')
+
+    // Primary buttons use the theme's inverse foreground token in both themes
+    // (light: light text on dark fill; dark: dark text on light fill), with no
+    // dark-theme override that would drop contrast.
+    const primaryButtonRule = rules.find(rule => rule.selector === '.dshBotsBtnPrimary')
+    expect(primaryButtonRule).toBeDefined()
+    expect(primaryButtonRule.declarations.get('color')).toBe('var(--dsw-alias-label-primary-foreground)')
+    expect(rules.some(rule => rule.selector === 'body[data-ds-dark-theme] .dshBotsBtnPrimary')).toBe(false)
+    for (const theme of ['light', 'dark']) {
+      const variables = theme === 'dark' ? new Map([...themeScopes.light, ...themeScopes.dark]) : themeScopes.light
+      const fill = parseRgbColor(resolveThemeVar('--dsw-alias-button-primary-fill', variables))
+      const hover = parseRgbColor(resolveThemeVar('--dsw-alias-button-primary-hover', variables))
+      const text = parseRgbColor(resolveThemeVar('--dsw-alias-label-primary-foreground', variables))
+      expect(fill, `${theme} fill`).not.toBeNull()
+      expect(hover, `${theme} hover`).not.toBeNull()
+      expect(text, `${theme} text`).not.toBeNull()
+      expect(contrastRatio(fill, text), `${theme} primary contrast`).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(hover, text), `${theme} primary hover contrast`).toBeGreaterThanOrEqual(4.5)
     }
 
     expect(BOTS_CSS).toContain('.dshBotsPage')

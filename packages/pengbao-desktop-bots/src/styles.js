@@ -403,27 +403,27 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   border-color: color-mix(in srgb, var(--dsw-static-amber-400) 45%, transparent);
   background: color-mix(in srgb, var(--dsw-static-amber-400) 14%, transparent);
 }
-body[data-ds-dark-theme] .dshBotsBtnPrimary {
-  color: var(--dsw-alias-label-primary);
-}
+/* .dshBotsBtnPrimary uses --dsw-alias-label-primary-foreground: the theme
+   defines it as light text in light mode (dark fill) and dark text in dark
+   mode (light fill), so no dark-theme override is needed. */
 @media (hover: hover) {
   .dshBotsCard:hover {
     border-color: var(--dsw-alias-border-l4);
-    background: var(--dsw-alias-bg-hover);
+    background: var(--dsw-alias-interactive-bg-hover);
   }
   .dshBotsBtn:hover:not(:disabled) {
-    background: var(--dsw-alias-bg-hover);
+    background: var(--dsw-alias-interactive-bg-hover);
     border-color: var(--dsw-alias-border-l4);
   }
   .dshBotsBtnPrimary:hover:not(:disabled) {
     background: var(--dsw-alias-button-primary-hover);
   }
   .dshBotsChip:hover {
-    background: var(--dsw-alias-bg-hover);
+    background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
   .dshBotsListItem:hover {
-    background: var(--dsw-alias-bg-hover);
+    background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 @media (prefers-reduced-motion: reduce) {

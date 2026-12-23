@@ -59,6 +59,14 @@ export function buildBotSessionMap({ bots = [], mappings = {} } = {}) {
   }
 }
 
+/**
+ * Resolve a Bot's display status.
+ *
+ * Canonical return shape (confirmed with the coordinator):
+ * `{ status: 'approval' | 'running' | 'idle', tool?, said? }`.
+ * Task 10/11 read `.status` for badges/status dots; when `.status === 'running'`
+ * use `.tool` or `.said` for the `工作中 · <tool/said>` detail text.
+ */
 export function botStatusOf(botId, work, approvals) {
   if (Array.isArray(approvals) && approvals.some(item => item !== null && typeof item === 'object' && item.botId === botId)) {
     return { status: 'approval' }
