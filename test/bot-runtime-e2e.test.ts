@@ -219,6 +219,16 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       })
       expect(await readSidecarSessions(accountB.home)).toEqual({})
 
+      // The authenticated sidecar route sees each account's own mapping through the wrapped Host handler.
+      const sessionsApiA = await getJson(hostA.origin, '/api/desktop-bots/sessions', hostA.cookie)
+      expect(sessionsApiA).toMatchObject({
+        sessions: {
+          'session-a': { botId: 'bot-a', source: 'bot-link', assignedAt: expect.any(String) }
+        }
+      })
+      const sessionsApiB = await getJson(hostB.origin, '/api/desktop-bots/sessions', hostB.cookie)
+      expect(sessionsApiB).toEqual({ sessions: {} })
+
       const healthB = await getJson(hostB.origin, '/api/desktop-bots/health', hostB.cookie)
       expect(healthB.ok).toBe(true)
     } finally {

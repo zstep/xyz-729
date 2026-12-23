@@ -578,7 +578,7 @@ export function apply(ctx, config) {
     path,
     methods,
     requestBody: 'buffered',
-    fetch: request => host.handlers[handler](request)
+    fetch: request => (typeof handler === 'function' ? handler(request) : host.handlers[handler](request))
   })
   register('/api/desktop-bots/health', ['GET'], 'health')
   register('/api/desktop-bots/catalog', ['GET'], 'catalog')

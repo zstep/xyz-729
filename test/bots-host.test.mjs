@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { writeBotPackage } from '../packages/pengbao-desktop-bots/bot-package.mjs'
-import { createBotsHost } from '../packages/pengbao-desktop-bots/index.js'
+import { apply as applyBotsHost, createBotsHost } from '../packages/pengbao-desktop-bots/index.js'
 
 const roots = []
 afterEach(async () => Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))))
@@ -32,6 +32,90 @@ function jsonRequest(path, method, body) {
 function expectNoStore(response) {
   expect(response.headers.get('cache-control')).toBe('no-store')
 }
+
+describe('desktop bots route registration', () => {
+  it('dispatches wrapped function handlers for sessions, onboarding and bindings', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bots-host-routes-'))
+    roots.push(root)
+    const routes = new Map()
+    const ctx = {
+      logger: { warn: vi.fn() },
+      effect: fn => fn(),
+      inject: (_deps, callback) => callback({ effect: fn => fn(), pluginManager: undefined }),
+      connection: {
+        fetch: {
+          register: route => {
+            expect(routes.has(route.path), route.path).toBe(false)
+            routes.set(route.path, route)
+          }
+        }
+      }
+    }
+    applyBotsHost(ctx, { root, botRoot: join(root, 'bot') })
+    for (const route of routes.values()) expect(route.requestBody).toBe('buffered')
+
+    const sessionsRoute = routes.get('/api/desktop-bots/sessions')
+    expect([...sessionsRoute.methods].sort()).toEqual(['DELETE', 'GET', 'POST'])
+    const empty = await sessionsRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/sessions'))
+    expectNoStore(empty)
+    expect(empty.status).toBe(200)
+    expect(await empty.json()).toEqual({ sessions: {} })
+
+    const assigned = await sessionsRoute.fetch(jsonRequest('sessions', 'POST', {
+      sessionId: 'session-route',
+      botId: 'bot-route',
+      source: 'guide'
+    }))
+    expectNoStore(assigned)
+    expect(assigned.status).toBe(200)
+    expect((await assigned.json()).sessions['session-route']).toMatchObject({ botId: 'bot-route', source: 'guide' })
+
+    const listed = await sessionsRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/sessions'))
+    expect((await listed.json()).sessions['session-route']).toMatchObject({ botId: 'bot-route' })
+
+    const removed = await sessionsRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/sessions?sessionId=session-route', {
+      method: 'DELETE'
+    }))
+    expect(removed.status).toBe(200)
+    expect(await removed.json()).toEqual({ sessions: {} })
+
+    const onboardingRoute = routes.get('/api/desktop-bots/onboarding')
+    const initialOnboarding = await onboardingRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/onboarding'))
+    expect(initialOnboarding.status).toBe(200)
+    expect(await initialOnboarding.json()).toEqual({ guideSeen: false })
+    const setOnboarding = await onboardingRoute.fetch(jsonRequest('onboarding', 'POST', { guideSeen: true }))
+    expect(setOnboarding.status).toBe(200)
+    expect(await setOnboarding.json()).toEqual({ guideSeen: true })
+
+    const bindingsRoute = routes.get('/api/desktop-bots/bindings')
+    const binding = {
+      entryId: 'pengbao/demo-bot-12345678',
+      packageId: 'demo-bot',
+      version: '1.2.3',
+      sha256: 'a'.repeat(64),
+      scope: 'enterprise',
+      teamId: '',
+      generationId: '1.2.3-aaaaaaaaaaaa'
+    }
+    const bound = await bindingsRoute.fetch(jsonRequest('bindings', 'POST', { botId: 'bot-route', binding }))
+    expect(bound.status).toBe(200)
+    expect((await bound.json()).bindings['bot-route']).toMatchObject(binding)
+    const listedBindings = await bindingsRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/bindings'))
+    expect((await listedBindings.json()).bindings['bot-route']).toMatchObject(binding)
+
+    const unbindRoute = routes.get('/api/desktop-bots/bindings/unbind')
+    const unbound = await unbindRoute.fetch(jsonRequest('bindings/unbind', 'POST', { botId: 'bot-route' }))
+    expect(unbound.status).toBe(200)
+    expect((await unbound.json()).bindings['bot-route']).toBeUndefined()
+
+    // String handler names still dispatch through the same helper.
+    const healthRoute = routes.get('/api/desktop-bots/health')
+    const health = await healthRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/health'))
+    expectNoStore(health)
+    expect(health.status).toBe(200)
+    expect((await health.json()).ok).toBe(true)
+  })
+})
 
 describe('desktop bots host handlers', () => {
   it('health reports version and market configuration', async () => {
