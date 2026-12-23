@@ -1,6 +1,7 @@
 import React from 'react'
 import { errorMessage, resolveMessage } from './locales.js'
 import { MAX_AVATAR_BYTES, MAX_AVATAR_IMAGE, semverLt } from './bot-create.jsx'
+import { BotSkillsSection } from './bot-skills.jsx'
 
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
@@ -1332,7 +1333,15 @@ export function BotSettingsDialog({
             <div className="dshBotsSectionHead">
               <h4 className="dshBotsSectionTitle">{tr('settings.skillsSection')}</h4>
             </div>
-            {binding === null ? (
+            {typeof runtime?.skillsList === 'function' ? (
+              <BotSkillsSection
+                bot={bot}
+                runtime={runtime}
+                t={tr}
+                locale={locale}
+                onChanged={refreshAfterChange}
+              />
+            ) : binding === null ? (
               <p className="dshBotsHint">{tr('settings.noInlineSkills')}</p>
             ) : templateState.status === 'loading' ? (
               <p className="dshBotsHint">{tr('common.loading')}</p>

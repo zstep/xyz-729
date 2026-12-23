@@ -103,6 +103,42 @@ describe('createBotRuntime', () => {
     ])
   })
 
+  it('sends the exact skill endpoint payloads', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: { skills: [] } }))
+    const runtime = createBotRuntime({ fetchImpl })
+    const bundle = {
+      kind: 'pengbao-skill',
+      schemaVersion: 1,
+      name: 'imported-skill',
+      description: 'd',
+      content: 'c'
+    }
+    await runtime.skillsList('b1')
+    await runtime.skillRead('b1', 'okr-writer')
+    await runtime.skillSave('b1', { name: 'weekly-report', description: '周报', content: '# 周报' })
+    await runtime.skillDelete('b1', 'okr-writer')
+    await runtime.skillImport('b1', bundle)
+    await runtime.skillExport('b1', 'okr-writer')
+    await runtime.skillDisable('b1', 'okr-writer')
+    await runtime.skillEnable('b1', 'okr-writer')
+    await runtime.skillsConsent('b1')
+
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'bot-skills-list', payload: { botId: 'b1' } },
+      { endpoint: 'bot-skill-read', payload: { botId: 'b1', name: 'okr-writer' } },
+      {
+        endpoint: 'bot-skill-save',
+        payload: { botId: 'b1', name: 'weekly-report', description: '周报', content: '# 周报' }
+      },
+      { endpoint: 'bot-skill-delete', payload: { botId: 'b1', name: 'okr-writer' } },
+      { endpoint: 'bot-skill-import', payload: { botId: 'b1', bundle } },
+      { endpoint: 'bot-skill-export', payload: { botId: 'b1', name: 'okr-writer' } },
+      { endpoint: 'bot-skill-disable', payload: { botId: 'b1', name: 'okr-writer' } },
+      { endpoint: 'bot-skill-enable', payload: { botId: 'b1', name: 'okr-writer' } },
+      { endpoint: 'bot-skills-consent', payload: { botId: 'b1' } }
+    ])
+  })
+
   it('sends the remaining runtime endpoint payloads', async () => {
     const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: null }))
     const runtime = createBotRuntime({ fetchImpl })

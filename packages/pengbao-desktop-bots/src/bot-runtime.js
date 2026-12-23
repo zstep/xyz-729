@@ -88,6 +88,39 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     avatar(botId) {
       return call('avatar', { botId })
     },
+    skillsList(botId) {
+      return call('bot-skills-list', { botId })
+    },
+    skillRead(botId, name) {
+      return call('bot-skill-read', { botId, name })
+    },
+    skillSave(botId, skill) {
+      const input = skill !== null && typeof skill === 'object' ? skill : {}
+      return call('bot-skill-save', {
+        botId,
+        name: input.name,
+        description: input.description,
+        content: input.content
+      })
+    },
+    skillDelete(botId, name) {
+      return call('bot-skill-delete', { botId, name })
+    },
+    skillImport(botId, bundle) {
+      return call('bot-skill-import', { botId, bundle })
+    },
+    skillExport(botId, name) {
+      return call('bot-skill-export', { botId, name })
+    },
+    skillDisable(botId, name) {
+      return call('bot-skill-disable', { botId, name })
+    },
+    skillEnable(botId, name) {
+      return call('bot-skill-enable', { botId, name })
+    },
+    skillsConsent(botId) {
+      return call('bot-skills-consent', { botId })
+    },
     chat(botId, cursor) {
       return call('chat', {
         botId,

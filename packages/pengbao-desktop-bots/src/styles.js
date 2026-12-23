@@ -681,6 +681,43 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   font-size: 12px;
   text-align: center;
 }
+.dshBotsSkillSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dshBotsSkillRow {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.dshBotsSkillMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dshBotsSkillName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsSkillActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsSkillConsent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--dsw-static-amber-600) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dsw-static-amber-600) 8%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
 .dshBotsModalForm {
   display: flex;
   flex-direction: column;

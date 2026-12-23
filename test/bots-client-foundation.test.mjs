@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import * as csstree from 'css-tree'
@@ -358,6 +358,8 @@ describe('BOTS_CSS', () => {
     expect(BOTS_CSS).toContain('.dshBotsPage')
     expect(BOTS_CSS).toContain('.dshBotsCard')
     expect(BOTS_CSS).toContain('.dshBotsBadge')
+    expect(BOTS_CSS).toContain('.dshBotsSkillRow')
+    expect(BOTS_CSS).toContain('.dshBotsSkillConsent')
     expect(BOTS_CSS).toContain('.dshBotsBtn')
     expect(BOTS_CSS).toContain('.dshBotsBtnPrimary')
     expect(BOTS_CSS).toContain('.dshBotsModalBackdrop')
@@ -374,6 +376,39 @@ describe('BOTS_CSS', () => {
     expect(BOTS_CSS).toContain('outline: 2px solid var(--dsw-alias-state-business-primary)')
     expect(BOTS_CSS).toMatch(/@media\s*\(\s*hover:\s*hover\s*\)/)
     expect(BOTS_CSS).toMatch(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/)
+  })
+})
+
+describe('client source static audit', () => {
+  const srcDir = path.join(projectRoot, 'packages', 'pengbao-desktop-bots', 'src')
+  const sources = readdirSync(srcDir)
+    .filter(name => name.endsWith('.jsx'))
+    .sort()
+    .map(name => ({ name, source: readFileSync(path.join(srcDir, name), 'utf8') }))
+  const forbiddenSlots = [
+    'sidebar',
+    'sidebar.brand.mark',
+    'sidebar.brand.name',
+    'sidebar.settings',
+    'sidebar.primaryNavigation',
+    'sidebar.workspaces'
+  ]
+
+  it('includes bot-skills.jsx in the static style, color and slot audit', () => {
+    expect(sources.some(entry => entry.name === 'bot-skills.jsx')).toBe(true)
+    for (const { name, source } of sources) {
+      expect(source, name).not.toContain('!important')
+      expect(source, name).not.toContain('[data-slot')
+      expect(source, name).not.toContain('.dshDesktop')
+      expect(source, name).not.toMatch(/#[0-9a-f]{3,8}\b/iu)
+      expect(source, name).not.toMatch(/\b(?:rgb|rgba|hsl|hsla)\(/iu)
+      for (const match of source.matchAll(/var\((--[a-z0-9-]+)\)/gi)) {
+        expect(match[1], `${name}: ${match[1]}`).toMatch(/^--dsw-/i)
+      }
+      for (const slot of forbiddenSlots) {
+        expect(source, `${name}: ${slot}`).not.toMatch(new RegExp(`name:\\s*['"]${slot.replaceAll('.', '\\.')}['"]`))
+      }
+    }
   })
 })
 
