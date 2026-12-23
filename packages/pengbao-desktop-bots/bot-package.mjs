@@ -19,8 +19,8 @@ const MAX_SCOPES = 50
 const BOT_ID_PATTERN = /^[a-z][a-z0-9._-]{2,99}$/u
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u
-// Skills use the stricter name shape specified by the manifest contract.
-const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u
+// Match the backend manifest contract: skill names allow dots and underscores.
+const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u
 const NAME_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/u
 const AVATAR_FILE_PATTERN = /^avatar\.(?:png|jpe?g|webp)$/iu

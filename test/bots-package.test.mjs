@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import {
@@ -160,6 +161,28 @@ describe('bot manifest validation', () => {
     })))
     expect(duplicateSkills).toBeInstanceOf(BotPackageError)
     expect(duplicateSkills.status).toBe(400)
+
+    // Skill names follow the backend contract: dots and underscores are valid.
+    const dottedSkills = parseBotManifest(baseManifest({
+      skills: [{ name: 'my.skill' }, { name: 'my_skill' }]
+    }))
+    expect(dottedSkills.skills).toEqual([
+      { name: 'my.skill', path: 'skills/my.skill/SKILL.md', description: '' },
+      { name: 'my_skill', path: 'skills/my_skill/SKILL.md', description: '' }
+    ])
+    for (const badSkillName of ['Upper', '_leading', '.leading', 'bad/name', 'a'.repeat(65), '']) {
+      const error = caught(() => parseBotManifest(baseManifest({ skills: [{ name: badSkillName }] })))
+      expect(error).toBeInstanceOf(BotPackageError)
+      expect(error.status).toBe(400)
+    }
+    const dottedPack = writeBotPackage({
+      manifest: baseManifest({ skills: [{ name: 'my.skill' }, { name: 'my_skill' }] }),
+      files: {
+        'skills/my.skill/SKILL.md': Buffer.from('---\nname: my.skill\n---\n# Dotted\n'),
+        'skills/my_skill/SKILL.md': Buffer.from('---\nname: my_skill\n---\n# Under\n')
+      }
+    })
+    expect(readBotPackage(dottedPack.bytes).manifest.skills.map(skill => skill.name)).toEqual(['my.skill', 'my_skill'])
 
     const missingId = caught(() => parseBotManifest({
       schemaVersion: 1,
@@ -359,5 +382,21 @@ describe('bot package archive', () => {
     const error = caught(() => writeBotPackage({ manifest, files: { 'workdir/random.bin': noise } }))
     expect(error).toBeInstanceOf(BotPackageError)
     expect(error.status).toBe(413)
+  })
+
+  it('declares the semver runtime dependency', async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL('../packages/pengbao-desktop-bots/package.json', import.meta.url), 'utf8')
+    )
+    const installed = JSON.parse(
+      await readFile(new URL('../node_modules/semver/package.json', import.meta.url), 'utf8')
+    )
+    expect(manifest.dependencies?.semver).toBe(installed.version)
+
+    const lock = JSON.parse(
+      await readFile(new URL('../package-lock.json', import.meta.url), 'utf8')
+    )
+    expect(lock.packages['packages/pengbao-desktop-bots']?.dependencies?.semver).toBe(manifest.dependencies.semver)
+    expect(lock.packages['node_modules/semver']?.version).toBe(installed.version)
   })
 })
