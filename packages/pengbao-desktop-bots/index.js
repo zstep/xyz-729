@@ -13,6 +13,7 @@ import {
   normalizeBotCatalogUrl
 } from './constants.mjs'
 import { BotMarketError, createBotMarketClient } from './market-client.mjs'
+import { buildPublishBody, sanitizeTemplatePackage } from './publish-pack.mjs'
 import { DesktopBotsError, createDesktopBotsStore } from './session-index.mjs'
 import { createTemplateStore } from './template-store.mjs'
 
@@ -92,6 +93,21 @@ function encodeFiles(files) {
   return Object.fromEntries(
     Object.entries(files).map(([path, content]) => [path, Buffer.from(content).toString('base64')])
   )
+}
+
+function normalizeReason(reason) {
+  if (reason === undefined || reason === null) return undefined
+  if (typeof reason !== 'string') throw new DesktopBotsError('reason must be a string.', 400)
+  const trimmed = reason.trim()
+  if (trimmed.length > 500) throw new DesktopBotsError('reason must be at most 500 characters.', 400)
+  return trimmed === '' ? undefined : trimmed
+}
+
+function requireBotEntryId(id) {
+  if (typeof id !== 'string' || !BOT_ID_PATTERN.test(id)) {
+    throw new DesktopBotsError('A Bot entry id is required.', 400)
+  }
+  return id
 }
 
 function assertDesktopVersionSupported(requiredVersion) {
@@ -425,6 +441,60 @@ export function createBotsHost(config, deps = {}) {
       } catch (error) {
         return failure(error, 'Could not roll back the Bot template.')
       }
+    },
+    async publish(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot publish request is invalid.')
+        const packed = sanitizeTemplatePackage({
+          template: payload.template,
+          meta: payload.meta,
+          desktopVersion: process.env.DSH_CLIENT_VERSION
+        })
+        const body = buildPublishBody(payload.meta, packed)
+        const result = await marketClient.publish(body)
+        return respond({ bot: result.bot, version: result.version })
+      } catch (error) {
+        return failure(error, 'Could not publish the Bot package.')
+      }
+    },
+    async withdraw(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot withdraw request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const reason = normalizeReason(payload.reason)
+        const result = await marketClient.withdraw(id, reason)
+        return respond({ bot: result.bot })
+      } catch (error) {
+        return failure(error, 'Could not withdraw the Bot entry.')
+      }
+    },
+    async setStatus(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot status request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        if (payload.status !== 'active' && payload.status !== 'delisted') {
+          throw new DesktopBotsError('status must be active or delisted.', 400)
+        }
+        const reason = normalizeReason(payload.reason)
+        const result = await marketClient.setStatus(id, payload.status, reason)
+        return respond({ bot: result.bot })
+      } catch (error) {
+        return failure(error, 'Could not update the Bot entry status.')
+      }
+    },
+    async deleteVersion(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot version deletion request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const version = payload.version
+        if (typeof version !== 'string' || !SEMVER_PATTERN.test(version)) {
+          throw new DesktopBotsError('A valid Bot version is required.', 400)
+        }
+        const result = await marketClient.deleteVersion(id, version)
+        return respond({ deleted: result.deleted })
+      } catch (error) {
+        return failure(error, 'Could not delete the Bot version.')
+      }
     }
   }
 
@@ -465,4 +535,8 @@ export function apply(ctx, config) {
   register('/api/desktop-bots/download', ['POST'], 'download')
   register('/api/desktop-bots/templates', ['GET'], 'templates')
   register('/api/desktop-bots/rollback', ['POST'], 'rollback')
+  register('/api/desktop-bots/publish', ['POST'], 'publish')
+  register('/api/desktop-bots/withdraw', ['POST'], 'withdraw')
+  register('/api/desktop-bots/status', ['POST'], 'setStatus')
+  register('/api/desktop-bots/delete-version', ['POST'], 'deleteVersion')
 }
