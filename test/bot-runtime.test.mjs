@@ -303,6 +303,15 @@ describe('createBotRuntime', () => {
     ])
   })
 
+  it('sends the browser status endpoint payload', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: { available: true } }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await expect(runtime.browserStatus()).resolves.toEqual({ available: true })
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'pengbao-browser-status', payload: {} }
+    ])
+  })
+
   it('sends the remaining runtime endpoint payloads', async () => {
     const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: null }))
     const runtime = createBotRuntime({ fetchImpl })

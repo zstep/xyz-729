@@ -931,6 +931,43 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.dshBotsBrowserSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dshBotsBrowserStatus {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dshBotsBrowserStatus[data-browser-status="fallback"] {
+  background: var(--dsw-alias-bg-layer-1);
+}
+.dshBotsBrowserHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsBrowserNotes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dshBotsBrowserForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+}
 /* .dshBotsBtnPrimary uses --dsw-alias-label-primary-foreground: the theme
    defines it as light text in light mode (dark fill) and dark text in dark
    mode (light fill), so no dark-theme override is needed. */

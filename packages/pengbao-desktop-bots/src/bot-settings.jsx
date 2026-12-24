@@ -4,6 +4,7 @@ import { MAX_AVATAR_BYTES, MAX_AVATAR_IMAGE, semverLt } from './bot-create.jsx'
 import { BotSkillsSection } from './bot-skills.jsx'
 import { BotConnectorsSection } from './bot-connectors.jsx'
 import { BotTasksSection } from './bot-tasks.jsx'
+import { BotBrowserSection } from './bot-browser.jsx'
 
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
@@ -1403,6 +1404,19 @@ export function BotSettingsDialog({
                 onChanged={refreshAfterChange}
               />
             )}
+          </section>
+
+          <section className="dshBotsSection" data-settings-section="browser">
+            <div className="dshBotsSectionHead">
+              <h4 className="dshBotsSectionTitle">{tr('settings.browserSection')}</h4>
+            </div>
+            <BotBrowserSection
+              bot={bot}
+              runtime={runtime}
+              api={api}
+              t={tr}
+              locale={locale}
+            />
           </section>
 
           <section

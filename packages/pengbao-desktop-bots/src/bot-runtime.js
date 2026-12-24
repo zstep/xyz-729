@@ -240,6 +240,9 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     },
     jobKill(sessionId, jobId) {
       return call('job-kill', { sessionId, jobId })
+    },
+    browserStatus() {
+      return call('pengbao-browser-status', {})
     }
   }
 }

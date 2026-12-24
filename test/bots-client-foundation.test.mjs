@@ -427,6 +427,17 @@ describe('client source static audit', () => {
     expect(BOTS_CSS).toContain('.dshBotsTaskRow')
     expect(BOTS_CSS).toContain('.dshBotsJobOutput')
   })
+
+  it('includes bot-browser.jsx in the static audit and keeps browser UI free of storage or logging', () => {
+    const entry = sources.find(item => item.name === 'bot-browser.jsx')
+    expect(entry).toBeTruthy()
+    expect(entry.source).not.toMatch(/localStorage|sessionStorage/u)
+    expect(entry.source).not.toMatch(/\bconsole\s*\./u)
+    expect(entry.source).toContain('data-browser-status')
+    expect(entry.source).toContain('data-browser-restart-note')
+    expect(BOTS_CSS).toContain('.dshBotsBrowserStatus')
+    expect(BOTS_CSS).toContain('.dshBotsBrowserForm')
+  })
 })
 
 describe('built client plugin', () => {
