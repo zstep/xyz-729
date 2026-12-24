@@ -67,7 +67,7 @@ describe('GitHub release contract', () => {
       await writeFile(path.join(packageDir, 'pengbao', 'cordis.patch.yml'), '- insert: []\n')
       await writeFile(path.join(packageDir, 'LICENSE'), 'Apache License 2.0\n')
       await writeFile(path.join(packageDir, 'NOTICE'), 'DS Bot\n')
-      for (const dependency of ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver']) {
+      for (const dependency of ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver', 'playwright-core']) {
         const dependencyDir = path.join(generationDir, 'node_modules', ...dependency.split('/'))
         await mkdir(dependencyDir, { recursive: true })
         await writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({ name: dependency, version: '1.0.0' }))

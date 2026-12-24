@@ -1,14 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
-
-/** Runtime dependencies the vendored host imports at the top of its generation. */
-const REQUIRED_GENERATION_DEPENDENCIES = [
-  '@dagrejs/dagre',
-  'jpeg-js',
-  'jsonrepair',
-  'ws',
-  'semver'
-]
+const { REQUIRED_GENERATION_DEPENDENCIES } = require('../../build/bot-runtime-validation.mjs')
 
 function readJson(file, label) {
   let raw

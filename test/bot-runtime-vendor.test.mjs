@@ -755,6 +755,10 @@ describe('bot runtime vendoring', () => {
     expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/client/u)
     await rm(join(packageDir, 'client.js'))
 
+    await rm(join(generationDir, 'node_modules', 'playwright-core'), { recursive: true })
+    expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/playwright-core/u)
+    await cp(join(dir, 'node_modules', 'playwright-core'), join(generationDir, 'node_modules', 'playwright-core'), { recursive: true })
+
     await rm(join(generationDir, 'node_modules', 'jpeg-js'), { recursive: true })
     expect(() => verifyPackagedBotRuntime(resources, lock)).toThrowError(/jpeg-js/u)
   })
