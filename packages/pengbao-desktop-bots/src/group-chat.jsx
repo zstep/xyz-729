@@ -10,6 +10,7 @@ import {
   saveRoomDraft
 } from './group-model.js'
 import { errorMessage } from './locales.js'
+import { RoomInfoDialog } from './room-info.jsx'
 
 const ROOM_STATUS_KEYS = {
   approval: 'roomStatus.approval',
@@ -461,6 +462,7 @@ export function GroupChatPage({
   const [outbox, setOutbox] = React.useState([])
   const [actionError, setActionError] = React.useState(null)
   const [resetToken, setResetToken] = React.useState(0)
+  const [infoOpen, setInfoOpen] = React.useState(false)
   const mountedRef = React.useRef(false)
   const refreshTimerRef = React.useRef(null)
 
@@ -817,6 +819,14 @@ export function GroupChatPage({
               {t('group.stopMember', { name: speakingName })}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-action="room-info"
+            onClick={() => setInfoOpen(true)}
+          >
+            {t('group.info')}
+          </button>
           {typeof onOpenSettings === 'function' ? (
             <button
               type="button"
@@ -852,6 +862,17 @@ export function GroupChatPage({
         draftStorage={draftStorage}
         resetToken={resetToken}
       />
+      {infoOpen ? (
+        <RoomInfoDialog
+          room={room}
+          bots={botList}
+          runtime={runtime}
+          store={store}
+          t={t}
+          now={now}
+          onClose={() => setInfoOpen(false)}
+        />
+      ) : null}
     </section>
   )
 }

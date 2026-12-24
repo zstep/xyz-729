@@ -85,6 +85,26 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     stopMemberWork({ roomId, botId } = {}) {
       return call('stop-member-work', { roomId, botId })
     },
+    memoryView({ roomId } = {}) {
+      return call('memory-view', { roomId })
+    },
+    memoryAdd({ roomId, text, topic } = {}) {
+      return call('memory-add', {
+        roomId,
+        text,
+        ...(topic ? { topic } : {})
+      })
+    },
+    memoryForget({ roomId, text, topic } = {}) {
+      return call('memory-forget', {
+        roomId,
+        text,
+        ...(topic ? { topic } : {})
+      })
+    },
+    memoryAsk({ roomId, text } = {}) {
+      return call('memory-ask', { roomId, text })
+    },
     exportTemplate(botId, defaults = {}) {
       const options = defaults !== null && typeof defaults === 'object' ? defaults : {}
       return call('bot-template-export', {

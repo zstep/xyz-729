@@ -1753,6 +1753,200 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   border-radius: 12px;
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, transparent);
 }
+.dshBotsModalRoomInfo {
+  width: min(600px, calc(100vw - 32px));
+  padding: 16px 20px;
+}
+.dshBotsRoomInfoMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsRoomInfoBadge {
+  font-size: 11px;
+}
+.dshBotsRoomInfoNotice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.dshBotsRoomInfoTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.dshBotsRoomInfoTab {
+  appearance: none;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+.dshBotsRoomInfoTabActive {
+  border-bottom-color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+.dshBotsRoomInfoBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 160px;
+}
+.dshBotsRoomInfoMembers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dshBotsRoomInfoMember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 13px;
+}
+.dshBotsRoomInfoMemberName {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsRoomInfoMemberRole {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsRoomInfoMemberStatus {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsRoomInfoDirectory {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dshBotsRoomInfoFolderPath {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+.dshBotsRoomInfoMemory {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dshBotsRoomInfoMemoryError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsMemorySummary {
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dshBotsMemorySummaryTitle,
+.dshBotsMemoryTopic {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsMemorySummaryText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+}
+.dshBotsMemoryGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dshBotsMemoryList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dshBotsMemoryEntry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dshBotsMemoryEntryExpired {
+  opacity: 0.6;
+}
+.dshBotsMemoryText {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dshBotsMemoryMeta {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsMemoryExpiredTag {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsMemoryRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dshBotsMemoryRow input:not([type=checkbox]) {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .dshBotsModalRoomInfo {
+    width: calc(100vw - 16px);
+    padding: 14px;
+  }
+  .dshBotsRoomInfoTab {
+    flex: 1;
+  }
+}
 @media (hover: hover) {
   .dshBotsSidebarNeedsYouBtn:hover {
     background: color-mix(in srgb, var(--dsw-static-amber-600) 16%, transparent);
@@ -1779,7 +1973,8 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsQuestionOptionBtn,
   .dshBotsOptBtn,
   .dshBotsMenuItem,
-  .dshBotsHistoryRow {
+  .dshBotsHistoryRow,
+  .dshBotsRoomInfoTab {
     transition: none;
   }
 }
