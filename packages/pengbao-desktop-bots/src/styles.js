@@ -40,6 +40,210 @@ export const BOTS_CSS = `
   gap: 10px;
   flex-wrap: wrap;
 }
+.dshBotsGroupChatAvatar {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+}
+.dshBotsGroupMeta {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsGroupChatActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.dshBotsGroupProgress {
+  font-size: 12px;
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
+}
+.dshBotsGroupChatBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.dshBotsLoadEarlier {
+  align-self: center;
+}
+.dshBotsRoomMessages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dshBotsMsgRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+.dshBotsMsgRowUser {
+  justify-content: flex-end;
+}
+.dshBotsMsgRowBot {
+  justify-content: flex-start;
+}
+.dshBotsMsgRowEvent {
+  justify-content: center;
+}
+.dshBotsMsgEventText {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
+  text-align: center;
+}
+.dshBotsMsgAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dshBotsMsgBubble {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 78%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  word-break: break-word;
+}
+.dshBotsMsgBubbleUser {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent);
+  border-bottom-right-radius: 4px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+}
+.dshBotsMsgBubbleBot {
+  border-bottom-left-radius: 4px;
+}
+.dshBotsMsgMeta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsMsgName {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsMsgText {
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.dshBotsMsgFiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dshBotsMsgFile {
+  padding: 1px 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsMsgTime {
+  flex: none;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
+}
+.dshBotsMsgStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.dshBotsMsgSending {
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsMsgFailed {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary) 12%);
+}
+.dshBotsMsgError {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary) 12%);
+}
+.dshBotsRoomComposer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dshBotsRoomComposerRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.dshBotsRoomComposerInput {
+  flex: 1;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.dshBotsRoomComposerInput::placeholder {
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
+}
+.dshBotsRoomComposerInput:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: none;
+}
+.dshBotsMentionMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-self: flex-start;
+  min-width: 140px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dshBotsMentionItem {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
 .dshBotsHeader {
   display: flex;
   align-items: flex-start;
@@ -1102,6 +1306,9 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsRoomRow:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+  .dshBotsMentionItem:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
   .dshBotsMenuItem:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
@@ -1510,6 +1717,7 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsSidebarTempBtn,
   .dshBotsSidebarBotHead,
   .dshBotsRoomRow,
+  .dshBotsMentionItem,
   .dshBotsSidebarNeedsYouBtn,
   .dshBotsQuestionOptionBtn,
   .dshBotsOptBtn,

@@ -1225,6 +1225,8 @@ export function BotsShell(props = {}) {
     historySlot,
     menuActionStore,
     onOpenRoom,
+    onOpenRoomSettings,
+    onOpenRoomBoard,
     groupNav,
     now
   } = props
@@ -1527,7 +1529,10 @@ export function BotsShell(props = {}) {
           store={store}
           runtime={runtime}
           t={tr}
+          now={now}
           onBack={closeRoom}
+          onOpenSettings={onOpenRoomSettings}
+          onOpenRoomBoard={onOpenRoomBoard}
         />
       ) : (
         <BotHomePage
