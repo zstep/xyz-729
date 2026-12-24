@@ -4,11 +4,13 @@ import React from 'react'
 import { botCollabStatus } from './collab-model.js'
 import { roomTitle } from './group-model.js'
 import { errorMessage, resolveMessage } from './locales.js'
+import { BotSchedulesSection } from './schedule-panel.jsx'
 
 const TABS = [
   { id: 'members', labelKey: 'room.tabMembers' },
   { id: 'memory', labelKey: 'room.tabMemory' },
-  { id: 'directory', labelKey: 'room.tabDirectory' }
+  { id: 'directory', labelKey: 'room.tabDirectory' },
+  { id: 'schedules', labelKey: 'room.tabSchedules' }
 ]
 
 const STATUS_KEY_BY_STATE = {
@@ -160,7 +162,6 @@ function MemberRow({ botId, bot, adminId, status, role, t }) {
 }
 
 export function RoomInfoDialog({ room, bots, runtime, t, onClose, now, store }) {
-  void now
   const tr = typeof t === 'function' ? t : (key, params) => resolveMessage('zh', key, params)
   const base = isObject(room) ? room : {}
   const roomId = nonEmptyString(base.id)
@@ -343,6 +344,27 @@ export function RoomInfoDialog({ room, bots, runtime, t, onClose, now, store }) 
           )
         })}
       </ul>
+    )
+  } else if (tab === 'schedules') {
+    panel = (
+      <div className="dshBotsRoomInfoSchedules" data-room-info-panel="schedules">
+        <BotSchedulesSection
+          target={{ kind: 'room', roomId, name: title }}
+          runtime={runtime}
+          t={tr}
+          now={now}
+          onChanged={() => {
+            if (store && typeof store.refreshBots === 'function') {
+              try {
+                const refresh = store.refreshBots()
+                if (refresh && typeof refresh.catch === 'function') refresh.catch(() => {})
+              } catch {
+                // Refreshing the Bot list after a schedule change is best effort.
+              }
+            }
+          }}
+        />
+      </div>
     )
   } else if (tab === 'directory') {
     panel = (

@@ -4,6 +4,7 @@ import { MAX_AVATAR_BYTES, MAX_AVATAR_IMAGE, semverLt } from './bot-create.jsx'
 import { BotSkillsSection } from './bot-skills.jsx'
 import { BotConnectorsSection } from './bot-connectors.jsx'
 import { BotTasksSection } from './bot-tasks.jsx'
+import { BotSchedulesSection } from './schedule-panel.jsx'
 import { BotBrowserSection } from './bot-browser.jsx'
 
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
@@ -1395,14 +1396,26 @@ export function BotSettingsDialog({
             ) : templateUnavailable ? (
               <p className="dshBotsHint" data-settings-template-unavailable>{tr('settings.templateUnavailable')}</p>
             ) : (
-              <BotTasksSection
-                bot={bot}
-                runtime={runtime}
-                manifestTasks={tasks}
-                t={tr}
-                locale={locale}
-                onChanged={refreshAfterChange}
-              />
+              <React.Fragment>
+                <BotTasksSection
+                  bot={bot}
+                  runtime={runtime}
+                  manifestTasks={tasks}
+                  t={tr}
+                  locale={locale}
+                  onChanged={refreshAfterChange}
+                  showSchedules={false}
+                />
+                {botId !== '' ? (
+                  <BotSchedulesSection
+                    target={{ kind: 'bot', botId, name: firstString(bot?.name) }}
+                    runtime={runtime}
+                    t={tr}
+                    locale={locale}
+                    onChanged={refreshAfterChange}
+                  />
+                ) : null}
+              </React.Fragment>
             )}
           </section>
 

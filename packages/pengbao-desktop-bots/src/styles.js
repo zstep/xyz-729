@@ -1228,6 +1228,29 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
+.dshBotsSchedules {
+  min-width: 0;
+}
+.dshBotsScheduleSummary {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsScheduleToneOk {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
+}
+.dshBotsScheduleToneWarn {
+  border-color: color-mix(in srgb, var(--dsw-static-amber-600) 45%, transparent);
+  background: color-mix(in srgb, var(--dsw-static-amber-600) 12%, transparent);
+  color: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
+}
+.dshBotsScheduleToneMuted {
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsScheduleToneDanger {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary) 12%);
+}
 .dshBotsJobOutput {
   box-sizing: border-box;
   margin: 0;

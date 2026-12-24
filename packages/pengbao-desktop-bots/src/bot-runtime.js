@@ -335,8 +335,14 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     scheduleEnable() {
       return call('schedule-enable', {})
     },
-    scheduleCreate(payload) {
-      return call('schedule-create', payload ?? {})
+    scheduleCreate(input = {}) {
+      const options = input !== null && typeof input === 'object' ? input : {}
+      return call('schedule-create', {
+        target: options.target,
+        title: options.title,
+        prompt: options.prompt,
+        when: options.when
+      })
     },
     schedulePause(input = {}) {
       const options = input !== null && typeof input === 'object' ? input : {}
