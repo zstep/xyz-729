@@ -24,10 +24,19 @@ function nonEmptyString(value) {
   return trimmed === '' ? undefined : trimmed
 }
 
+function ctxOption(ctx, name) {
+  try {
+    return ctx?.[name]
+  } catch {
+    return undefined
+  }
+}
+
 function resolveDocument(options, ctx) {
   if (options.documentRef !== undefined) return options.documentRef
   if (options.document !== undefined) return options.document
-  if (ctx?.document !== undefined) return ctx.document
+  const fromCtx = ctxOption(ctx, 'document')
+  if (fromCtx !== undefined) return fromCtx
   try {
     return typeof document === 'undefined' ? undefined : document
   } catch {
@@ -38,7 +47,8 @@ function resolveDocument(options, ctx) {
 function resolveWindow(options, ctx, doc) {
   if (options.windowRef !== undefined) return options.windowRef
   if (options.window !== undefined) return options.window
-  if (ctx?.window !== undefined) return ctx.window
+  const fromCtx = ctxOption(ctx, 'window')
+  if (fromCtx !== undefined) return fromCtx
   try {
     return typeof window === 'undefined' ? doc?.defaultView : window
   } catch {

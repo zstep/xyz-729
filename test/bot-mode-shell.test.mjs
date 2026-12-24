@@ -118,6 +118,22 @@ function makeService({ storage = memoryStorage(), sessions, layout, uiWorkspace,
 }
 
 describe('bot mode service', () => {
+  it('treats Cordis properties without inject as absent', () => {
+    const ctx = new Proxy({}, {
+      get(_target, prop) {
+        if (prop === 'window' || prop === 'document') throw new Error(`cannot get property '${String(prop)}' without inject`)
+        return undefined
+      }
+    })
+    const service = createBotModeService(ctx, {
+      storage: memoryStorage(),
+      layout: { selectPanel: vi.fn() },
+      imagegen: createImagegenBridge({ documentRef: dom.window.document, windowRef: dom.window })
+    })
+    services.push(service)
+    expect(service.getMode()).toBe('session')
+  })
+
   it('defaults to session mode, persists toggles and restores the persisted mode', async () => {
     const storage = memoryStorage()
     const layout = { selectPanel: vi.fn() }
