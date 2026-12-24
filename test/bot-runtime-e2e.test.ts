@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -8,9 +8,11 @@ import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { generationId } from 'pengbao-desktop-market-installer/generations/registry'
 import { preparePengbaoBotMarketOverlay } from '../src/main/enterprise/bot-market-overlay'
+import { defaultBotRuntimeSettings, preparePengbaoBotRuntimeOverlay } from '../src/main/enterprise/bot-runtime-overlay'
 import { resolveBundledBotRuntime } from '../src/main/profile/bot-runtime-bundle'
 import { prepareHostPluginSourcesPatch } from '../src/main/profile/host-plugin-sources'
 import { DesktopHostProcess } from '../src/main/shell/backend/host-process'
+import { officeLaunchPaths, resolvePrimaryRuntime } from '../src/main/shell/office-launch'
 import { writeDesktopProductPatch } from '../src/main/shell/product-patch'
 import { prepareDesktopProfileForHost } from '../src/main/shell/profile-startup'
 import { ensureHostBundle, hostBundle } from './host/host-bundle-helper'
@@ -23,14 +25,57 @@ const { readBotPackage } = require('../packages/pengbao-desktop-bots/bot-package
     files: Record<string, Buffer>
   }
 }
+interface BotRuntimeClient {
+  state(options?: { avatars?: string }): Promise<unknown>
+  skillsList(botId: string): Promise<unknown>
+  skillRead(botId: string, name: string): Promise<unknown>
+  skillSave(botId: string, skill: { name: string; description: string; content: string }): Promise<unknown>
+  skillDelete(botId: string, name: string): Promise<unknown>
+  connectors(): Promise<unknown>
+  connectorAdd(payload: Record<string, unknown>): Promise<unknown>
+  schedules(): Promise<unknown>
+  scheduleCreate(payload: Record<string, unknown>): Promise<unknown>
+  scheduleDelete(payload: { id: string; sessionId: string }): Promise<unknown>
+  browserStatus(): Promise<unknown>
+}
+const { createBotRuntime } = require('../packages/pengbao-desktop-bots/src/bot-runtime.js') as {
+  createBotRuntime: (options: { fetchImpl: typeof fetch; baseUrl: string }) => BotRuntimeClient
+}
 const root = resolve(import.meta.dirname, '..')
 const generationManifest = join(root, '.build', 'pengbao-bot', 'generation', 'manifest.json')
+const officePaths = officeLaunchPaths(resolvePrimaryRuntime(root, join(root, 'out'), false))
+const officeEnvironment =
+  officePaths !== undefined &&
+  existsSync(join(officePaths.resources, 'business-skills')) &&
+  existsSync(officePaths.cli)
+    ? {
+        DSH_DESKTOP_OFFICE_RESOURCES: officePaths.resources,
+        DSH_DESKTOP_OFFICE_CLI: officePaths.cli
+      }
+    : {}
+
+/** The desktop renderer's typed runtime client, authenticated with the Host owner cookie. */
+function botRuntimeFor(origin: string, cookie: string): BotRuntimeClient {
+  const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) =>
+    fetch(input, {
+      ...init,
+      headers: { ...(init?.headers as Record<string, string> | undefined), cookie },
+      signal: AbortSignal.timeout(120_000)
+    })) as typeof fetch
+  return createBotRuntime({ fetchImpl, baseUrl: origin + '/api/bot' })
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new TypeError('Expected a JSON object: ' + JSON.stringify(value))
   }
   return value as Record<string, unknown>
+}
+
+function rowsOf(value: unknown, field: string): Record<string, unknown>[] {
+  const items = record(value)[field]
+  expect(Array.isArray(items)).toBe(true)
+  return (items as unknown[]).map(record)
 }
 
 function parseBootGraph(html: string): { entries?: Array<{ id?: string }> } {
@@ -102,6 +147,9 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
           capabilityToken: options.marketToken ?? ''
         }))
       }
+      // The desktop main process always composes the managed bot runtime overlay
+      // (connectors + OAuth client metadata + browser channel selection).
+      additionalPatchFiles.push(await preparePengbaoBotRuntimeOverlay(home, defaultBotRuntimeSettings()))
       return { home, workspace, patch, additionalPatchFiles }
     }
 
@@ -127,6 +175,7 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
           DSH_DESKTOP_PRODUCT_NAME: '鹏宝',
           PENGBAO_DESKTOP_VERSION: packageJson.version,
           PENGBAO_WORKSPACE_ROOT: workspace,
+          ...officeEnvironment,
           npm_config_offline: 'true',
           npm_config_update_notifier: 'false',
           npm_config_registry: 'http://127.0.0.1:1',
@@ -340,6 +389,142 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       expect(anonymousSessions.status).toBe(401)
       await anonymousSessions.body?.cancel()
 
+      // 3b. Phase 2 surfaces over the real Host, driven through the desktop runtime client.
+      const mainBotIdText = String(mainBotId)
+      const runtimeA = botRuntimeFor(hostA.origin, hostA.cookie)
+      const runtimeOverlayA = join(accountA.home, 'pengbao-bot-runtime.patch.yml')
+      expect(existsSync(runtimeOverlayA)).toBe(true)
+      const runtimeOverlayText = await readFile(runtimeOverlayA, 'utf8')
+      expect(runtimeOverlayText).toContain('connectors: true')
+      expect(runtimeOverlayText).toContain("oauthClientId: '")
+      expect(runtimeOverlayText).not.toContain('dsbot.app')
+      expect(runtimeOverlayText).toContain('browser: false')
+      expect(runtimeOverlayText).toContain("browserPlugin: 'bot-browser'")
+
+      // Browser status reflects the desktop runtime overlay and never fails the Host when
+      // no system browser is installed (the slot degrades to builtin:readonly).
+      const browserStatus = record(await runtimeA.browserStatus())
+      expect(typeof browserStatus.available).toBe('boolean')
+      expect(browserStatus.profileRoot).toBe(join(accountA.home, 'bot', 'browser-profiles'))
+      expect(typeof browserStatus.guidanceKey).toBe('string')
+      expect(browserStatus.fallback).toBe(browserStatus.activePlugin === 'builtin:readonly')
+      if (browserStatus.available === true) {
+        expect(browserStatus.activePlugin).toBe('builtin:bot-browser')
+        expect(browserStatus.source).not.toBe('none')
+      } else {
+        expect(browserStatus.activePlugin).toBe('builtin:readonly')
+        expect(browserStatus.source).toBe('none')
+      }
+
+      const statePhase2 = record(await runtimeA.state({ avatars: 'ref' }))
+      expect(statePhase2.browser).toBe(false)
+      expect(Object.hasOwn(statePhase2, 'questions')).toBe(true)
+      expect(statePhase2.questions).not.toBeNull()
+      expect(typeof statePhase2.questions).toBe('object')
+      expect(Array.isArray(statePhase2.questions)).toBe(false)
+      expect(Array.isArray(statePhase2.secrets)).toBe(true)
+
+      // Schedules are served by the Host's dsh-schedule service.
+      const schedulesA = record(await runtimeA.schedules())
+      expect(schedulesA.available).toBe(true)
+      expect(Array.isArray(schedulesA.tasks)).toBe(true)
+
+      // Skills include the Host's Office provider skill (and the desktop business skills
+      // when the office payload is prepared) but never ds-bot's host-less office-tools
+      // provider, and the Bot can create a new project skill.
+      const skillsA = record(await runtimeA.skillsList(mainBotIdText))
+      const skillsBefore = rowsOf(skillsA, 'skills')
+      const officeSkill = skillsBefore.find(skill => skill.name === 'office')
+      expect(officeSkill).toBeDefined()
+      expect(officeSkill?.source).toBe('provider')
+      expect(skillsBefore.some(skill => skill.name === 'office-tools')).toBe(false)
+      if (Object.keys(officeEnvironment).length > 0) {
+        // The desktop office plugin registers the bundled business skills on the Host.
+        const providerNames = skillsBefore
+          .filter(skill => skill.source === 'provider')
+          .map(skill => String(skill.name))
+        expect(providerNames).toEqual(expect.arrayContaining(['gov-doc-writing', 'data-viz-gen']))
+      }
+
+      const newSkill = {
+        name: 'e2e-new-skill',
+        description: 'Skill created by the end-to-end test',
+        content: 'Follow the end-to-end checklist.'
+      }
+      const savedSkill = record(await runtimeA.skillSave(mainBotIdText, newSkill))
+      expect(record(savedSkill.skill)).toMatchObject({
+        name: newSkill.name,
+        description: newSkill.description,
+        source: 'project',
+        editable: true,
+        enabled: true
+      })
+      const readSkill = record(await runtimeA.skillRead(mainBotIdText, newSkill.name))
+      expect(readSkill.content).toBe(newSkill.content)
+      const skillsAfter = rowsOf(record(await runtimeA.skillsList(mainBotIdText)), 'skills')
+      expect(skillsAfter.find(skill => skill.name === newSkill.name)).toMatchObject({
+        source: 'project',
+        enabled: true
+      })
+
+      // Connectors: the catalog view carries OAuth connector configuration, the custom
+      // connector is added with its header stored only as a secret reference, and no
+      // plaintext secret value leaks into state, the view or the response.
+      const connectorSecret = 'e2e-connector-secret-value'
+      const connectorName = 'E2E Local MCP'
+      const addResult = await runtimeA.connectorAdd({
+        name: connectorName,
+        url: 'http://127.0.0.1:1/mcp',
+        headers: { Authorization: `Bearer ${connectorSecret}` }
+      })
+      expect(JSON.stringify(addResult)).not.toContain(connectorSecret)
+      const connectorsView = record(await runtimeA.connectors())
+      const connectorRows = rowsOf(connectorsView, 'connectors')
+      expect(connectorRows.length).toBeGreaterThanOrEqual(30)
+      const github = connectorRows.find(row => row.id === 'github')
+      expect(github).toMatchObject({ name: 'GitHub', category: 'dev' })
+      const githubAuth = record(github?.auth)
+      expect(githubAuth.kind).toBe('oauth')
+      expect(typeof record(githubAuth.client).id).toBe('string')
+      const customConnector = connectorRows.find(row => row.custom === true)
+      expect(customConnector?.name).toBe(connectorName)
+      const customConnectorId = String(customConnector?.id)
+      expect(customConnectorId).not.toBe('')
+      expect(JSON.stringify(connectorsView)).not.toContain(connectorSecret)
+
+      const stateAfterConnector = record(await runtimeA.state({ avatars: 'ref' }))
+      const secretRows = rowsOf(stateAfterConnector, 'secrets')
+      const connectorSecretMeta = secretRows.find(secret =>
+        typeof secret.name === 'string' && secret.name.startsWith(`CONNECTOR_${customConnectorId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_HEAD_`)
+      )
+      expect(connectorSecretMeta).toBeDefined()
+      expect(Object.hasOwn(record(connectorSecretMeta), 'value')).toBe(false)
+      expect(JSON.stringify(stateAfterConnector.secrets)).not.toContain(connectorSecret)
+      expect(JSON.stringify(stateAfterConnector)).not.toContain(connectorSecret)
+      expect(JSON.stringify(record(stateAfterConnector.connectors))).not.toContain(connectorSecret)
+
+      const secretsFileA = join(accountA.home, 'bot', 'secrets.json')
+      expect((await stat(secretsFileA)).mode & 0o077).toBe(0)
+      expect(await readFile(secretsFileA, 'utf8')).toContain(connectorSecret)
+      expect(await readFile(join(accountA.home, 'bot', 'state.json'), 'utf8')).not.toContain(connectorSecret)
+
+      // Create a schedule in account A so the account isolation checks can prove it never
+      // appears for account B.
+      const scheduleTitle = 'E2E 定时任务'
+      const scheduledA = await runtimeA.scheduleCreate({
+        target: mainBotId,
+        title: scheduleTitle,
+        prompt: 'Report the end-to-end status.',
+        when: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' }
+      })
+      const createdTask = rowsOf(scheduledA, 'tasks').find(task => task.title === scheduleTitle)
+      expect(createdTask).toBeDefined()
+      expect(createdTask?.botId).toBe(mainBotId)
+      expect(typeof createdTask?.id).toBe('string')
+      expect(typeof createdTask?.sessionId).toBe('string')
+      const createdTaskId = String(createdTask?.id)
+      const createdTaskSessionId = String(createdTask?.sessionId)
+
       // 4. A second account gets its own DSH_HOME; files and API state never cross accounts.
       const accountB = await prepareHome('dsh-bot-e2e-b-')
       const hostB = await startHost(accountB.home, accountB.workspace, accountB.patch)
@@ -391,6 +576,42 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
 
       const healthB = await getJson(hostB.origin, '/api/desktop-bots/health', hostB.cookie)
       expect(healthB.ok).toBe(true)
+
+      // 4b. Phase 2 data stays per account: account B never sees account A's skill,
+      // connector or schedule.
+      const runtimeB = botRuntimeFor(hostB.origin, hostB.cookie)
+      const stateB = record(await runtimeB.state({ avatars: 'ref' }))
+      const mainBotBId = String(stateB.mainBotId)
+      expect(mainBotBId).not.toBe(mainBotId)
+      expect(stateB.questions).not.toBeNull()
+      expect(typeof stateB.questions).toBe('object')
+      expect(Array.isArray(stateB.questions)).toBe(false)
+
+      const skillsB = rowsOf(record(await runtimeB.skillsList(mainBotBId)), 'skills')
+      expect(skillsB.some(skill => skill.name === newSkill.name)).toBe(false)
+      expect(skillsB.some(skill => skill.name === 'office')).toBe(true)
+      await expect(runtimeB.skillRead(mainBotBId, newSkill.name)).rejects.toMatchObject({ code: 'bot/not-found' })
+      await expect(runtimeB.skillDelete(mainBotBId, newSkill.name)).rejects.toMatchObject({ code: 'bot/not-found' })
+
+      const scheduleRowsB = rowsOf(record(await runtimeB.schedules()), 'tasks')
+      expect(scheduleRowsB.some(task => task.id === createdTaskId || task.title === scheduleTitle)).toBe(false)
+      await expect(runtimeB.scheduleDelete({
+        id: createdTaskId,
+        sessionId: createdTaskSessionId
+      })).rejects.toMatchObject({ code: 'bot/invalid' })
+
+      const connectorsB = rowsOf(record(await runtimeB.connectors()), 'connectors')
+      expect(connectorsB.some(row => row.id === customConnectorId || row.custom === true)).toBe(false)
+      expect(rowsOf(stateB, 'secrets').some(secret =>
+        typeof secret.name === 'string' && secret.name.startsWith(`CONNECTOR_${customConnectorId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_HEAD_`)
+      )).toBe(false)
+      expect(existsSync(join(accountB.home, 'bot', 'secrets.json'))).toBe(false)
+      expect(JSON.stringify(stateB)).not.toContain(connectorSecret)
+
+      // Account A still owns its data and can remove the schedule again.
+      expect(rowsOf(record(await runtimeA.schedules()), 'tasks').some(task => task.id === createdTaskId)).toBe(true)
+      const afterDeleteA = await runtimeA.scheduleDelete({ id: createdTaskId, sessionId: createdTaskSessionId })
+      expect(rowsOf(afterDeleteA, 'tasks').some(task => task.id === createdTaskId)).toBe(false)
     } finally {
       await Promise.allSettled(hosts.map(host => host.stop()))
       if (marketServer !== undefined) {
