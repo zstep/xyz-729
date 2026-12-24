@@ -55,7 +55,7 @@ describe('desktop plugin closure', () => {
   it('ships the Pengbao image plugins and keeps them out of Safe Mode', async () => {
     const manifest = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8')) as Manifest
     const lock = JSON.parse(await readFile(path.join(projectRoot, 'package-lock.json'), 'utf8')) as {
-      packages: Record<string, { dependencies?: Record<string, string>; link?: boolean }>
+      packages: Record<string, { dependencies?: Record<string, string>; link?: boolean; resolved?: string }>
     }
     const mounted = (await readProfilePatch()).flatMap(row => row.insert ?? []).map(row => row.name)
     expect(mounted.filter(name => name === 'dsh-image-generation')).toHaveLength(1)
@@ -129,5 +129,22 @@ describe('desktop plugin closure', () => {
     expect(mounted).not.toContain('@dickpy/dsh-imagegen')
     expect(await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')).not.toContain('"pengbao-desktop-imagegen"')
     await expect(readFile(path.join(projectRoot, 'patches/@dickpy+dsh-imagegen+1.11.0.patch'))).resolves.toBeTruthy()
+  })
+
+  it('mounts the vendored DS-Bot UI plugin in normal mode only and anchors it in the Harness closure', async () => {
+    const manifest = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8')) as Manifest
+    const lock = JSON.parse(await readFile(path.join(projectRoot, 'package-lock.json'), 'utf8')) as {
+      packages: Record<string, { dependencies?: Record<string, string>; link?: boolean; resolved?: string }>
+    }
+    const mounted = (await readProfilePatch()).flatMap(row => row.insert ?? []).map(row => row.name)
+    expect(mounted.filter(name => name === 'pengbao-desktop-bot-ui')).toHaveLength(1)
+    expect(manifest.dependencies['pengbao-desktop-bot-ui']).toBe('file:packages/pengbao-desktop-bot-ui')
+    expect(lock.packages['']?.dependencies?.['pengbao-desktop-bot-ui']).toBe('file:packages/pengbao-desktop-bot-ui')
+    expect(lock.packages['node_modules/pengbao-desktop-bot-ui']?.link).toBe(true)
+    expect(lock.packages['node_modules/pengbao-desktop-bot-ui']?.resolved).toBe('packages/pengbao-desktop-bot-ui')
+    expect(lock.packages['packages/pengbao-desktop-bot-ui']).toBeDefined()
+    const safe = await readFile(path.join(projectRoot, 'build/pengbao-desktop-safe.patch.yml'), 'utf8')
+    expect(safe).not.toContain('pengbao-desktop-bot-ui')
+    expect(await readFile(patchPath('@deepseek-ai/dsh'), 'utf8')).toContain('+    "pengbao-desktop-bot-ui": "0.1.0",')
   })
 })

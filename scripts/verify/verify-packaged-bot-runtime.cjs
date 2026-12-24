@@ -1,6 +1,11 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const { REQUIRED_GENERATION_DEPENDENCIES } = require('../../build/bot-runtime-validation.mjs')
+const {
+  BOT_UI_LOCK_PLUGIN_NAME,
+  BOT_UI_PLUGIN_NAME,
+  REQUIRED_GENERATION_DEPENDENCIES,
+  assertBotUiDirectory
+} = require('../../build/bot-runtime-validation.mjs')
 
 function readJson(file, label) {
   let raw
@@ -84,4 +89,56 @@ function verifyPackagedBotRuntime(resourcesDir, lock) {
   }
 }
 
-module.exports = { verifyPackagedBotRuntime }
+/**
+ * Gate the packaged DS-Bot UI plugin against `pengbao-bot-ui.lock.json`.
+ *
+ * Kept separate from `verifyPackagedBotRuntime` so the host-only generation
+ * contract (and its tests) stay unchanged.
+ *
+ * @param {string} resourcesDir electron-builder Resources directory.
+ * @param {{ pluginName: string, version: string, ref: string, artifact: string, artifactSha256: string, manifest: string }} lock parsed `pengbao-bot-ui.lock.json`.
+ */
+function verifyPackagedBotUi(resourcesDir, lock) {
+  if (typeof resourcesDir !== 'string' || resourcesDir === '') {
+    throw new Error('A resources directory is required to verify the packaged bot UI')
+  }
+  if (lock === null || typeof lock !== 'object' || Array.isArray(lock)) {
+    throw new Error('The bot UI lock is missing or invalid')
+  }
+  if (lock.pluginName !== BOT_UI_LOCK_PLUGIN_NAME) {
+    throw new Error(`Packaged bot UI lock pluginName mismatch: ${JSON.stringify(lock.pluginName)}`)
+  }
+  if (typeof lock.version !== 'string' || lock.version.trim() === '') {
+    throw new Error('The bot UI lock version is missing or invalid')
+  }
+  if (typeof lock.ref !== 'string' || lock.ref.trim() === '') {
+    throw new Error('The bot UI lock ref is missing or invalid')
+  }
+  if (typeof lock.artifactSha256 !== 'string' || lock.artifactSha256.trim() === '') {
+    throw new Error('The bot UI lock artifactSha256 is missing or invalid')
+  }
+  if (typeof lock.artifact !== 'string' || lock.artifact.trim() === '') {
+    throw new Error('The bot UI lock artifact is missing or invalid')
+  }
+  if (typeof lock.manifest !== 'string' || lock.manifest.trim() === '') {
+    throw new Error('The bot UI lock manifest is missing or invalid')
+  }
+  const uiDir = path.join(resourcesDir, 'pengbao-bot', 'ui')
+  const manifestPath = path.join(uiDir, 'manifest.json')
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Packaged bot UI manifest does not exist: ${manifestPath}`)
+  }
+  const manifest = readJson(manifestPath, 'packaged bot UI manifest')
+  if (manifest?.pluginName !== BOT_UI_PLUGIN_NAME) {
+    throw new Error(`Packaged bot UI pluginName mismatch: manifest=${JSON.stringify(manifest?.pluginName)} lock=${JSON.stringify(BOT_UI_PLUGIN_NAME)}`)
+  }
+  if (manifest.version !== lock.version) {
+    throw new Error(`Packaged bot UI version mismatch: manifest=${JSON.stringify(manifest.version)} lock=${JSON.stringify(lock.version)}`)
+  }
+  if (manifest.sha256 !== lock.artifactSha256) {
+    throw new Error(`Packaged bot UI artifact sha256 mismatch: manifest=${JSON.stringify(manifest.sha256)} lock=${JSON.stringify(lock.artifactSha256)}`)
+  }
+  return assertBotUiDirectory(uiDir, lock)
+}
+
+module.exports = { verifyPackagedBotRuntime, verifyPackagedBotUi }

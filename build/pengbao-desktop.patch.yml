@@ -61,6 +61,10 @@
       config:
         root: !!js dshHomePath('desktop-workbenches')
 
+    # Vendored DS-Bot UI client plugin (normal profile only, never Safe Mode).
+    - id: pengbao-desktop-bot-ui
+      name: pengbao-desktop-bot-ui
+
     - id: pengbao-desktop-onboarding
       name: pengbao-desktop-onboarding
 

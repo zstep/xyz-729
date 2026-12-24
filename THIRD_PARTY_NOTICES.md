@@ -33,3 +33,18 @@ Copyright 2026 Fei2411 and the DS Bot contributors
 Apache License, Version 2.0.
 
 来源：[Gitee `cheilpengtai/pengbao-bot`](https://gitee.com/cheilpengtai/pengbao-bot) 的 `prod` 分支（版本与提交固定在 `pengbao-bot.lock.json`）。随包 `ds-bot` 运行时已修改：去掉 client 面（不复制 `client.js`、`office.js`、`src/client/`、`test/`、`dev/`，并移除 `package.json` 的 `dsh.client` 与 `exports["./client"]`），并加入 `pengbao/` 适配层。原始 `LICENSE` 与 `NOTICE` 随 vendored 包保留在安装包的 `pengbao-bot/generation/node_modules/ds-bot/` 中；随包保留的宿主侧 `link.js` 是上游构建的 Node bundle（供 `src/host/phone.js` 使用），内含 `@noble/ciphers`、`@noble/curves`、`@noble/hashes`（MIT，Paul Miller）、`@lukeburns/clatterjs`（MIT，Joni Lepistö）与 `ws`（MIT，contributors），详细许可清单见随包的 `NOTICE`。宿主 PWA 图标与 README 中的 DS Bot 品牌素材不在本任务处理范围，留给 Task 17/18 的品牌门禁处置。
+
+## DS Bot UI 组件 (pengbao-ui)
+
+Copyright 2026 Fei2411 and the DS Bot contributors
+
+Apache License, Version 2.0.
+
+来源：[Gitee `cheilpengtai/pengbao-bot`](https://gitee.com/cheilpengtai/pengbao-bot) 的 `pengbao-ui/`（版本与提交固定在 `pengbao-bot-ui.lock.json`，构建产物提交在该仓库的 `pengbao-ui/dist/`）。桌面端随包分发的 `pengbao-bot-ui-client.js` 是 DS-Bot UI 组件的单文件 CJS 产物，随包保留在其所在目录与 tarball 中的原始 `LICENSE` 与 `NOTICE` 里（安装包位置：`pengbao-bot/ui/` 与 `app.asar/node_modules/pengbao-desktop-bot-ui/`）。
+
+上游修改说明：
+- 新增 `pengbao-ui/` 薄入口：仅复用 DS-Bot 的 `CapabilitiesPage`、`DetailsDrawer`/`BotSettingsForm`、`TeamSidebar` 与 `team-core` actions/样式/i18n，对接桌面端已有的 host-only `/api/bot` 运行时；不打包 DS-Bot 的设置壳、完整 `client.js`、`NotificationWatcher` 或 `conversation.*` 槽位注册。
+- `ds-bot/src/client/sidebar.js`：`TeamSidebar` 增加可选 `embedded` 属性，内嵌到 DSH 侧栏时跳过 `body` portal、`chatRoom` 布局副作用与快捷键接管；默认未传时行为不变。
+- `ds-bot/src/client/details-drawer.js`：`DetailsDrawer` 增加可选 `browserView` 属性，用于在桌面端「浏览器」tab 渲染 Phase 2D 桌面浏览器状态；默认未传时行为不变。
+
+产物通过 DSH 平台模块 `react` / `react-dom`（MIT，Copyright (c) Meta Platforms, Inc. and affiliates）与 `@deepseek-ai/dsh-client-ui-primitives`（随 DSH，MIT）在运行时解析，不内联进该 bundle；bundle 内联的 DS-Bot 组件代码、7 语言文案与样式来自上述 Apache-2.0 上游，其中涉及的第三方许可见随包 `NOTICE`。

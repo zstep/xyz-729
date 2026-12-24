@@ -103,6 +103,9 @@ function desktopNormalRows(): DesktopInsertRow[] {
         botRoot: jsExpr("dshHomePath('bot')")
       }
     },
+    // Vendored DS-Bot UI client plugin. Normal profile only: Safe Mode never
+    // loads the Bot UI bundle.
+    { id: 'pengbao-desktop-bot-ui', name: 'pengbao-desktop-bot-ui' },
     {
       id: 'pengbao-desktop-office',
       name: 'pengbao-desktop-office',

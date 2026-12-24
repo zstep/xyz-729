@@ -37,6 +37,7 @@ docs/history/harness-0.2.2-rc.4-rc.5-test-cases.md
 # Local pnpm content store
 /.pnpm-store/
 /.build/
+/packages/pengbao-desktop-bot-ui/client.js
 /packages/pengbao-desktop-imagegen/.generated/
 /packages/ppt-runtime/templates/
 /packages/ppt-bundles/

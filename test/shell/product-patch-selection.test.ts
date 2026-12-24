@@ -95,6 +95,16 @@ describe('explicit Desktop product plugin selection', () => {
     }
   })
 
+  it('mounts the vendored Bot UI plugin only in the normal profile', () => {
+    const normal = insertRows(parse(buildDesktopProductPatch({}), { logLevel: 'silent' }) as unknown[])
+    expect(normal.filter(row => row.id === 'pengbao-desktop-bot-ui')).toEqual([
+      { id: 'pengbao-desktop-bot-ui', name: 'pengbao-desktop-bot-ui' }
+    ])
+    const safe = insertRows(parse(DESKTOP_SAFE_PRODUCT_PATCH, { logLevel: 'silent' }) as unknown[])
+    expect(safe.some(row => row.name === 'pengbao-desktop-bot-ui')).toBe(false)
+    expect(DESKTOP_SAFE_PRODUCT_PATCH).not.toContain('pengbao-desktop-bot-ui')
+  })
+
   it('mounts the desktop bots host once even when declared as an installation plugin', () => {
     const rows = insertRows(parse(buildDesktopProductPatch({
       dshDesktopHostPlugins: ['pengbao-desktop-bots']
