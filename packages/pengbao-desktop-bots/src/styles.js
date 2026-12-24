@@ -2424,6 +2424,9 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   color: var(--dsw-alias-label-primary);
   font-variant-numeric: tabular-nums;
 }
+.dshBotsPhoneLink {
+  text-decoration: none;
+}
 .dshBotsPhoneDeviceMain {
   display: flex;
   align-items: center;

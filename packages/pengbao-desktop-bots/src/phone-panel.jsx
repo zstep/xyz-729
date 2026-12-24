@@ -4,6 +4,7 @@
 import React from 'react'
 import {
   PHONE_MODES,
+  browserPairingUrl,
   formatCountdown,
   pairingExpired,
   pairingSecondsLeft,
@@ -131,6 +132,7 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
   const [pairing, setPairing] = React.useState(null)
+  const [pairingServer, setPairingServer] = React.useState('')
   const [qrSrc, setQrSrc] = React.useState('')
   const [pairingError, setPairingError] = React.useState('')
   const [copyNotice, setCopyNotice] = React.useState('')
@@ -209,6 +211,7 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
     await runtime.phoneSet({ on: nextOn })
     if (!nextOn) {
       setPairing(null)
+      setPairingServer('')
       setQrSrc('')
     }
     await refresh()
@@ -304,6 +307,7 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
       const view = await runtime.phonePair()
       const parsed = phoneStateOf(view && typeof view === 'object' ? view : {})
       setPairing(parsed.pairing)
+      setPairingServer(parsed.server || phone.server || relayDraft.trim())
       setQrSrc('')
       if (parsed.pairing !== null && api && typeof api.qr === 'function') {
         try {
@@ -319,7 +323,7 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
     } finally {
       setBusy(false)
     }
-  }, [runtime, api, refresh, t])
+  }, [runtime, api, refresh, t, phone.server, relayDraft])
 
   const handleCancelPair = React.useCallback(async () => {
     setError('')
@@ -329,6 +333,7 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
     try {
       await runtime.phonePairCancel()
       setPairing(null)
+      setPairingServer('')
       setQrSrc('')
       await refresh()
     } catch (failure) {
@@ -373,6 +378,9 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
         ? t('phone.pairNeedOnline')
         : ''
   const statusKey = phone.requiresRelayUrl ? 'phone.status.unconfigured' : phone.statusLabelKey
+  const browserLink = pairing !== null && pairing.browserUri
+    ? (browserPairingUrl(pairingServer || phone.server || relayDraft.trim(), pairing.browserUri) || pairing.browserUri)
+    : ''
   const statusValue = phone.requiresRelayUrl ? 'unconfigured' : phone.status
 
   return (
@@ -643,16 +651,27 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
               >
                 {t('phone.copyUri')}
               </button>
-              {pairing.browserUri ? (
+              {browserLink !== '' ? (
                 <button
                   type="button"
                   className="dshBotsBtn"
                   data-action="phone-copy-browser"
                   disabled={expired}
-                  onClick={() => { void handleCopy(pairing.browserUri) }}
+                  onClick={() => { void handleCopy(browserLink) }}
                 >
                   {t('phone.copyBrowser')}
                 </button>
+              ) : null}
+              {browserLink !== '' && !expired ? (
+                <a
+                  className="dshBotsBtn dshBotsPhoneLink"
+                  data-action="phone-open-browser"
+                  href={browserLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t('phone.openBrowser')}
+                </a>
               ) : null}
               <button
                 type="button"
@@ -664,7 +683,7 @@ export function PhoneRemotePanel({ store, runtime, api, t: tProp, now }) {
                 {t('phone.cancelPair')}
               </button>
             </div>
-            {pairing.browserUri && !expired ? (
+            {browserLink !== '' && !expired ? (
               <p className="dshBotsHint" data-phone-browser-hint>{t('phone.browserHint')}</p>
             ) : null}
             {copyNotice !== '' ? (

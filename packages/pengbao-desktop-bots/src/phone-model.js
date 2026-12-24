@@ -204,6 +204,25 @@ export function phoneSetPayload(next = {}, prev = {}) {
   return patch
 }
 
+// Port of the web client's browserPairingUrl: the browser has no dsbot: handler,
+// so the pairing URI is carried in the Relay web page fragment instead.
+export function browserPairingUrl(server, browserUri) {
+  const uri = textOf(browserUri).trim()
+  if (uri === '') return ''
+  let url
+  try {
+    url = new URL(textOf(server).trim())
+  } catch {
+    return ''
+  }
+  if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return ''
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
+  url.pathname = `${url.pathname.replace(/\/v1\/link\/?$/, '').replace(/\/+$/, '')}/web/`
+  url.search = ''
+  url.hash = `pair=${encodeURIComponent(uri)}`
+  return url.href
+}
+
 export function phoneErrorText(t, error) {
   const code = isObject(error) && typeof error.code === 'string' ? error.code : ''
   const isRpc = code.startsWith('bot/') || (isObject(error) && error.name === 'BotRpcError')

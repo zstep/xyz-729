@@ -271,8 +271,13 @@ describe('PhoneRemotePanel', () => {
     expect(container.querySelector('[data-role="pair-countdown"]').textContent).toBe('2:00')
     expect(container.querySelector('[data-action="phone-copy-browser"]')).toBeTruthy()
 
+    const expectedBrowserLink = `https://relay.example/web/#pair=${encodeURIComponent(pairing.browserUri)}`
+    const openLink = container.querySelector('[data-action="phone-open-browser"]')
+    expect(openLink).toBeTruthy()
+    expect(openLink.getAttribute('href')).toBe(expectedBrowserLink)
     await click(container.querySelector('[data-action="phone-copy-browser"]'))
-    expect(globalThis.navigator.clipboard.writeText).toHaveBeenCalledWith(pairing.browserUri)
+    expect(globalThis.navigator.clipboard.writeText).toHaveBeenCalledWith(expectedBrowserLink)
+    expect(globalThis.navigator.clipboard.writeText).not.toHaveBeenCalledWith(pairing.browserUri)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(61_000)
@@ -291,6 +296,36 @@ describe('PhoneRemotePanel', () => {
     await click(container.querySelector('[data-action="phone-pair-cancel"]'))
     expect(runtime.phonePairCancel).toHaveBeenCalledTimes(1)
     expect(store.refreshBots).toHaveBeenCalled()
+  })
+
+  it('browser_link_falls_back_to_raw_browser_uri', async () => {
+    vi.useFakeTimers()
+    const T0 = Date.UTC(2026, 11, 24, 12, 0, 0)
+    vi.setSystemTime(T0)
+    const phone = {
+      mode: 'custom-relay',
+      server: 'wss://relay.example/v1/link',
+      customServer: 'wss://relay.example/v1/link',
+      on: true,
+      status: 'online',
+      webSupported: true,
+      phones: []
+    }
+    const pairing = {
+      uri: 'dsbot://pair?code=abc',
+      browserUri: 'dsbot://pair?code=abc&device=browser',
+      expiresAt: T0 + 120_000
+    }
+    const runtime = createFakeRuntime({
+      phonePair: vi.fn(async () => ({ ...phone, server: 'http://not-a-relay.example', pairing }))
+    })
+    const { props } = panelProps({ phone, runtime, now: () => Date.now() })
+    await renderElement(h(PhoneRemotePanel, props))
+    await click(container.querySelector('[data-action="phone-pair"]'))
+    const openLink = container.querySelector('[data-action="phone-open-browser"]')
+    expect(openLink.getAttribute('href')).toBe(pairing.browserUri)
+    await click(container.querySelector('[data-action="phone-copy-browser"]'))
+    expect(globalThis.navigator.clipboard.writeText).toHaveBeenCalledWith(pairing.browserUri)
   })
 
   it('pair_disabled_when_offline_or_expired', async () => {

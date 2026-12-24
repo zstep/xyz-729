@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   PHONE_MODES,
+  browserPairingUrl,
   formatCountdown,
   pairingExpired,
   pairingSecondsLeft,
@@ -113,6 +114,23 @@ describe('phone model', () => {
     expect(tailscale.canTurnOn).toBe(true)
     expect(tailscale.tailscale).toEqual({ useServe: true, servePort: 8443, publicUrl: 'wss://ts.example/v1/link' })
     expect(tailscale.ssh).toMatchObject({ managed: true, target: 'u@host', remotePort: 8787, publicUrl: '' })
+  })
+
+  it('builds the relay web pairing link from server and browserUri', () => {
+    const browserUri = 'dsbot://pair?code=abc&device=browser'
+    const encoded = encodeURIComponent(browserUri)
+    expect(browserPairingUrl('wss://relay.example/v1/link', browserUri))
+      .toBe(`https://relay.example/web/#pair=${encoded}`)
+    expect(browserPairingUrl('wss://relay.example:8787/base/v1/link/', browserUri))
+      .toBe(`https://relay.example:8787/base/web/#pair=${encoded}`)
+    expect(browserPairingUrl('wss://relay.example', browserUri))
+      .toBe(`https://relay.example/web/#pair=${encoded}`)
+    expect(browserPairingUrl('ws://localhost:8787/v1/link', browserUri))
+      .toBe(`http://localhost:8787/web/#pair=${encoded}`)
+    expect(browserPairingUrl('https://relay.example/v1/link', browserUri)).toBe('')
+    expect(browserPairingUrl('', browserUri)).toBe('')
+    expect(browserPairingUrl('not a url', browserUri)).toBe('')
+    expect(browserPairingUrl('wss://relay.example/v1/link', '')).toBe('')
   })
 
   it('computes pairing countdown, expiry and formatting', () => {
