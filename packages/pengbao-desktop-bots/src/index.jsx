@@ -4,6 +4,7 @@ import { createDesktopBotsApi } from './bot-desktop-api.js'
 import { createBotRuntime } from './bot-runtime.js'
 import { dictionaries, LOCALE_NS, resolveMessage } from './locales.js'
 import { createBotsStore } from './store.js'
+import { createBotNotifier } from './bot-notifications.js'
 import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
 import { BotGlyph, BotsShell } from './bot-home.jsx'
 import { BotCreateWizard } from './bot-create.jsx'
@@ -24,6 +25,7 @@ let workspaceUi = null
 let botsRuntime = null
 let botsApi = null
 let botsStore = null
+let botsNotifier = null
 let botsMenuAction = null
 
 function mountStyles() {
@@ -62,18 +64,48 @@ export function apply(ctx) {
   const runtime = createBotRuntime()
   const api = createDesktopBotsApi()
   const feed = createBotFeed()
-  const store = createBotsStore({ runtime, feed, api, sessions: ctx.sessions, now: Date.now })
+  const notifier = createBotNotifier({
+    windowRef: typeof window === 'undefined' ? undefined : window,
+    docRef: typeof document === 'undefined' ? undefined : document,
+    locale: () => localeTagOf(ctx.locale),
+    onOpen: ({ botId, sessionId }) => {
+      let bot = null
+      try {
+        const snapshot = store?.getSnapshot?.()
+        const list = Array.isArray(snapshot?.bots?.value?.bots) ? snapshot.bots.value.bots : []
+        const match = list.find(candidate => candidate && candidate.id === botId)
+        if (match) bot = { ...match }
+      } catch {
+        // Fall back to the ids carried by the notification.
+      }
+      if (bot === null) bot = { id: botId }
+      if ((typeof bot.sessionId !== 'string' || bot.sessionId === '') && typeof sessionId === 'string' && sessionId !== '') {
+        bot.sessionId = sessionId
+      }
+      if (typeof bot.sessionId !== 'string' || bot.sessionId === '') return
+      try {
+        const opening = openBotConversation({ bot, ui: workspaceUi, sessions: ctx.sessions })
+        if (opening && typeof opening.catch === 'function') opening.catch(() => {})
+      } catch {
+        // Opening the conversation from a notification is best-effort.
+      }
+    }
+  })
+  const store = createBotsStore({ runtime, feed, api, sessions: ctx.sessions, now: Date.now, notifier })
   const menuActionStore = createBotMenuActionStore()
   botsRuntime = runtime
   botsApi = api
   botsStore = store
+  botsNotifier = notifier
   botsMenuAction = menuActionStore
 
   ctx.effect(() => {
     store.start()
     return () => {
       store.stop()
+      notifier.dispose()
       if (botsStore === store) botsStore = null
+      if (botsNotifier === notifier) botsNotifier = null
     }
   })
 
@@ -500,6 +532,10 @@ export function BotsRoot({ children }) {
 
 export function currentBotsStore() {
   return botsStore
+}
+
+export function currentBotsNotifier() {
+  return botsNotifier
 }
 
 export function currentBotsRuntime() {

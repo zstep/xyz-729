@@ -46,7 +46,7 @@ function initialSnapshot(feed) {
   }
 }
 
-export function createBotsStore({ runtime, feed, api, sessions, now = () => Date.now() } = {}) {
+export function createBotsStore({ runtime, feed, api, sessions, notifier, now = () => Date.now() } = {}) {
   void sessions
   void now
   let snapshot = initialSnapshot(feed)
@@ -56,10 +56,26 @@ export function createBotsStore({ runtime, feed, api, sessions, now = () => Date
   let botsSeq = 0
   let catalogSeq = 0
   let desktopSeq = 0
+  let notifying = false
+
+  function notifyChange(previous, next) {
+    if (notifier === null || notifier === undefined || typeof notifier.notifySnapshot !== 'function') return
+    if (notifying) return
+    notifying = true
+    try {
+      notifier.notifySnapshot(previous, next, { bots: next?.bots?.value?.bots })
+    } catch {
+      // Notifications must never break the store.
+    } finally {
+      notifying = false
+    }
+  }
 
   function emit(next) {
     if (next === snapshot) return
+    const previous = snapshot
     snapshot = next
+    notifyChange(previous, next)
     for (const listener of [...listeners]) {
       try {
         listener()
@@ -288,8 +304,15 @@ export function createBotsStore({ runtime, feed, api, sessions, now = () => Date
 
   if (typeof feed?.setHandlers === 'function') {
     feed.setHandlers({
-      onEvent: () => {
-        handleFeedEvent()
+      onEvent: (event, data) => {
+        if (notifier !== null && notifier !== undefined && typeof notifier.noteFeedEvent === 'function') {
+          try {
+            notifier.noteFeedEvent(event, data)
+          } catch {
+            // Feed hints are best-effort and must not break the store.
+          }
+        }
+        handleFeedEvent(event, data)
       },
       onStatus: status => {
         setFeedStatus(status)
