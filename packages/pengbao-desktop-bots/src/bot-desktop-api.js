@@ -158,6 +158,9 @@ export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
     },
     setRuntimeConfig({ browser } = {}) {
       return request('/runtime-config', { method: 'POST', body: { browser } })
+    },
+    qr(text) {
+      return request('/qr', { method: 'POST', body: { text } })
     }
   }
 }

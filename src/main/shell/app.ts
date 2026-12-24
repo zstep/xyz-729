@@ -12,7 +12,7 @@ import { PengbaoAccountController } from '../enterprise/account-controller'
 import { createAccountSwitchMenu } from '../enterprise/account-switch-menu'
 import { registerPengbaoAccountIpc } from '../enterprise/account-ipc'
 import { closePengbaoAccountWindow, createPengbaoAccountWindow } from '../enterprise/account-window'
-import { PENGBAO_PRODUCT, pengbaoAccountPaths } from '../enterprise/config'
+import { PENGBAO_PRODUCT, pengbaoAccountPaths, pengbaoRelayUrl } from '../enterprise/config'
 import {
   assertServableModels,
   preparePengbaoProviderOverlay,
@@ -1399,6 +1399,7 @@ async function main(): Promise<void> {
     }
   })
   const hostProfile = safeMode ? SAFE_MODE_PROFILE : 'desktop'
+  const relayUrl = pengbaoRelayUrl()
   let providerPatchPath: string | undefined
   let mcpPatchPath: string | undefined
   let workbenchMarketPatchPath: string | undefined
@@ -1426,6 +1427,7 @@ async function main(): Promise<void> {
         ...(additionalPatchFiles.length === 0 ? {} : {
           DSH_DESKTOP_ADDITIONAL_PATCH_FILES: JSON.stringify(additionalPatchFiles)
         }),
+        ...(relayUrl === '' ? {} : { PENGBAO_RELAY_URL: relayUrl }),
         ...(safeMode ? {} : officeEnvironment(primaryRuntime))
       },
       hideConsoleBootstrapPath: packagedPagePath('windows-hide-console-import.mjs'),

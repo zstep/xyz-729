@@ -2,6 +2,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import QRCode from 'qrcode'
 import semver from 'semver'
 import { BotPackageError, readBotPackage } from './bot-package.mjs'
 import { CatalogError, createBotCatalogReader } from './catalog.mjs'
@@ -29,6 +30,9 @@ export const Config = Schema.object({
 })
 
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
+const PAIRING_URI_PREFIX = 'dsbot://pair?'
+const MAX_QR_TEXT_LENGTH = 4096
+const QR_RENDER_OPTIONS = { type: 'svg', margin: 1, width: 320, errorCorrectionLevel: 'M' }
 const ICON_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const DEFAULT_OAUTH_CLIENT_ID = 'https://pengbao.ecombus.net/oauth/client.json'
 const RUNTIME_SETTINGS_FILE = 'settings.json'
@@ -162,6 +166,25 @@ function normalizeReason(reason) {
   return trimmed === '' ? undefined : trimmed
 }
 
+/** Validate a phone pairing URI rendered into a local QR code. */
+export async function readQrRequest(request) {
+  let payload
+  try {
+    payload = requireObject(await readPayload(request), 'Invalid pairing URI')
+  } catch {
+    throw new DesktopBotsError('Invalid pairing URI', 400, 'bot/invalid')
+  }
+  const text = payload.text
+  if (typeof text !== 'string'
+    || text.length < 1
+    || text.length > MAX_QR_TEXT_LENGTH
+    || /[\r\n]/u.test(text)
+    || !text.startsWith(PAIRING_URI_PREFIX)) {
+    throw new DesktopBotsError('Invalid pairing URI', 400, 'bot/invalid')
+  }
+  return text
+}
+
 function requireBotEntryId(id) {
   if (typeof id !== 'string' || !BOT_ID_PATTERN.test(id)) {
     throw new DesktopBotsError('A Bot entry id is required.', 400)
@@ -192,6 +215,9 @@ export function createBotsHost(config, deps = {}) {
     }
     return templateStore
   }
+  const renderQr = typeof deps.qrToString === 'function'
+    ? deps.qrToString
+    : (text, options) => QRCode.toString(text, options)
   const marketClient = deps.marketClient ?? createBotMarketClient({
     marketBaseUrl: config.marketBaseUrl,
     marketToken: config.marketToken,
@@ -623,6 +649,15 @@ export function createBotsHost(config, deps = {}) {
         return failure(error, 'Could not read the Bot runtime config.')
       }
     },
+    async qr(request) {
+      try {
+        const text = await readQrRequest(request)
+        const svg = await renderQr(text, { ...QR_RENDER_OPTIONS })
+        return respond({ svg })
+      } catch (error) {
+        return failure(error, 'Could not render the pairing QR code.')
+      }
+    },
     async setRuntimeConfig(request) {
       try {
         const raw = request.body === null ? {} : await readPayload(request)
@@ -714,4 +749,5 @@ export function apply(ctx, config) {
   register('/api/desktop-bots/runtime-config', ['GET', 'POST'], request => (
     request.method === 'GET' ? host.handlers.runtimeConfig(request) : host.handlers.setRuntimeConfig(request)
   ))
+  register('/api/desktop-bots/qr', ['POST'], 'qr')
 }
