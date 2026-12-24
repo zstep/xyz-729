@@ -1,0 +1,13 @@
+{
+  "sha": "70938e6b876c7fa2a7d4be8eeefb0a54b8ef2592",
+  "runId": "51599527768",
+  "runAttempt": "1",
+  "npmVersion": "0.16.0+pengbao.13",
+  "publicVersion": "0.16.0.13",
+  "jobs": {
+    "macos": "success",
+    "windows": "success",
+    "publish": "success"
+  },
+  "completedAt": "2026-12-24T14:23:08.241Z"
+}
