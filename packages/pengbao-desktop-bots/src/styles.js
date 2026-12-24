@@ -2526,6 +2526,19 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
 }
+.dshBotsChannelsItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 8px;
+  border-radius: 10px;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsChannelsName {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 480px) {
   .dshBotsModalRoomInfo {
     width: calc(100vw - 16px);

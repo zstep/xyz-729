@@ -6,6 +6,7 @@ import { BotConnectorsSection } from './bot-connectors.jsx'
 import { BotTasksSection } from './bot-tasks.jsx'
 import { BotSchedulesSection } from './schedule-panel.jsx'
 import { BotBrowserSection } from './bot-browser.jsx'
+import { ExternalChannelsSection } from './external-channels.jsx'
 
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
@@ -400,6 +401,7 @@ export function BotSettingsDialog({
     return snapshotRef.current
   }, [])
 
+  const state = isObject(snapshot?.bots?.value) ? snapshot.bots.value : {}
   const bindings = isObject(snapshot?.desktop?.bindings) ? snapshot.desktop.bindings : {}
   const binding = botId !== '' && isObject(bindings[botId]) ? bindings[botId] : null
   const bindingRef = React.useRef(binding)
@@ -1472,6 +1474,8 @@ export function BotSettingsDialog({
             ) : null}
             <p className="dshBotsHint" data-settings-plugins-note>{tr('settings.pluginsSharedNote')}</p>
           </section>
+
+          <ExternalChannelsSection state={state} t={tr} />
 
           <section
             className="dshBotsSection"
