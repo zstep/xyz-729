@@ -64,17 +64,56 @@ async function mount(mode: string, safe: boolean): Promise<void> {
     if (event.level === 'error' && !event.message.includes('Electron Security Warning')) errors.push(event.message)
   })
   await window.loadURL('dsh-app://app/')
-  const result: { cookie: string; serializedBoot: string; loaderMode: string; composerCount: number; mobile: string } = await window.webContents.executeJavaScript("new Promise((resolve, reject) => { const deadline = Date.now() + 35000; const timer = setInterval(async () => { const inputs = [...document.querySelectorAll('[data-composer-card] [data-composer-input][role=\"textbox\"][aria-multiline=\"true\"]')].filter(element => { const rect = element.getBoundingClientRect(); return element.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) && rect.width > 100 && rect.height > 20 && rect.top >= 0 && rect.bottom <= innerHeight }); if (window.__ModuleLoader__?.mode !== 'queue' && inputs.length === 1) { clearInterval(timer); resolve({cookie:document.cookie, serializedBoot:JSON.stringify(await dshDesktopBoot.ready()), loaderMode:window.__ModuleLoader__?.mode, composerCount:inputs.length, mobile:typeof dshDesktop.openMobilePairing}) } else if (Date.now() > deadline) { clearInterval(timer); reject(new Error('Composer/bootstrap did not mount: ' + document.body.innerText.slice(0,1000))) } }, 100) })")
-  assert.equal(result.composerCount, 1)
+  const result: { cookie: string; serializedBoot: string; loaderMode: string; homeMounted: boolean; composerCount: number; mobile: string } = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+    const expectHome = ${safe ? 'false' : 'true'}
+    const deadline = Date.now() + 35000
+    const timer = setInterval(async () => {
+      const home = document.querySelector('[data-dsh-bots="home"]')
+      const homeRect = home ? home.getBoundingClientRect() : null
+      const homeReady = Boolean(
+        home
+        && home.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        && homeRect && homeRect.width > 100 && homeRect.height > 100
+        && home.querySelector('[data-dsh-bots-section="my-bots"]')
+        && home.querySelector('[data-action="talk-to-main"]')
+      )
+      const inputs = [...document.querySelectorAll('[data-composer-card] [data-composer-input][role="textbox"][aria-multiline="true"]')].filter(element => {
+        const rect = element.getBoundingClientRect()
+        return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && rect.width > 100 && rect.height > 20 && rect.top >= 0 && rect.bottom <= innerHeight
+      })
+      const ready = expectHome ? homeReady : inputs.length === 1
+      if (window.__ModuleLoader__?.mode !== 'queue' && ready) {
+        clearInterval(timer)
+        resolve({
+          cookie: document.cookie,
+          serializedBoot: JSON.stringify(await dshDesktopBoot.ready()),
+          loaderMode: window.__ModuleLoader__?.mode,
+          homeMounted: Boolean(home),
+          composerCount: inputs.length,
+          mobile: typeof dshDesktop.openMobilePairing
+        })
+      } else if (Date.now() > deadline) {
+        clearInterval(timer)
+        reject(new Error((expectHome ? 'Bot home' : 'Safe Mode composer') + '/bootstrap did not mount: ' + document.body.innerText.slice(0, 1000)))
+      }
+    }, 100)
+  })`)
   assert.equal(result.loaderMode, 'live')
   assert.equal(result.cookie.length === 0, true, 'Renderer cookie jar must stay empty')
   assert.equal(result.mobile, safe ? 'undefined' : 'function')
+  if (safe) {
+    assert.equal(result.homeMounted, false, 'Safe Mode keeps the stock composer without the Bot shell')
+    assert.equal(result.composerCount, 1)
+  } else {
+    assert.equal(result.homeMounted, true, 'Normal startup mounts the Bot home')
+    assert.equal(result.composerCount, 0)
+  }
   const cookie = boot.ready?.cookie
   assert.ok(cookie)
   assert.equal(result.serializedBoot.includes(cookie.slice(cookie.indexOf('=') + 1)), false)
   assert.equal((await session.defaultSession.cookies.get({})).some(item => item.name.startsWith('dsh-')), false)
   assert.deepEqual(errors, [])
-  console.log('PASS ' + mode + ' bootstrap-active composer-visible cookie-main-only')
+  console.log('PASS ' + mode + ' bootstrap-active ' + (safe ? 'safe-composer-visible' : 'bot-home-visible') + ' cookie-main-only')
 }
 async function start(safe: boolean): Promise<void> {
   safeMode = safe

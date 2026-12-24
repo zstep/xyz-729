@@ -649,6 +649,16 @@ describe('CollabPanel and DecisionCard', () => {
     expect(container.querySelector('[data-collab-empty]').textContent).toContain(zhT('collab.empty'))
   })
 
+  it('missing_works_data_shows_empty_state_instead_of_error', async () => {
+    const snapshot = collabSnapshot({ bots: [], works: undefined })
+    const store = createFakeStore(snapshot)
+    await renderCollab({ store, runtime: {}, bots: [], rooms: [] })
+
+    expect(container.querySelector('[data-collab-works-error]')).toBeNull()
+    expect(container.querySelector('[data-collab-empty]').textContent).toContain(zhT('collab.empty'))
+    expect(container.querySelector('[data-dsh-bots="collab"] [role="alert"]')).toBeNull()
+  })
+
   it('multi_select_disables_empty_submit_and_single_merges_custom', async () => {
     const bot = { id: 'b1', name: '鹏宝' }
     const snapshot = collabSnapshot({
