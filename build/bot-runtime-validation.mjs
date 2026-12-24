@@ -8,13 +8,14 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/u
 const HOST_ONLY_VIOLATION_CODE = 'BOT_HOST_ONLY_VIOLATION'
 
 /** Runtime dependencies the vendored host must expose at the top of its generation. */
-const REQUIRED_GENERATION_DEPENDENCIES = [
+export const REQUIRED_GENERATION_DEPENDENCIES = Object.freeze([
   '@dagrejs/dagre',
   'jpeg-js',
   'jsonrepair',
   'ws',
-  'semver'
-]
+  'semver',
+  'playwright-core'
+])
 
 function hostOnlyViolation(message) {
   const error = new Error(message)
@@ -131,7 +132,10 @@ export function assertBotGenerationDirectory(generationDir) {
   for (const dependency of REQUIRED_GENERATION_DEPENDENCIES) {
     const dependencyManifest = join(generationDir, 'node_modules', ...dependency.split('/'), 'package.json')
     if (!existsSync(dependencyManifest)) {
-      throw new Error(`Bot generation is missing runtime dependency ${dependency}: ${dependencyManifest}`)
+      throw new Error(
+        `Bot generation is missing runtime dependency ${dependency}: ${dependencyManifest}. `
+        + 'Re-run `npm run bot:prepare` to rebuild the generation (offline environments need the pinned pengbao-bot tarball pre-seeded).'
+      )
     }
   }
   return {

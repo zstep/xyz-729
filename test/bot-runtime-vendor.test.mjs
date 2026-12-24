@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extract as extractTar } from 'tar'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as botRuntimeValidation from '../build/bot-runtime-validation.mjs'
 import {
   assertBotGenerationDirectory,
   computeBotGenerationDigest,
@@ -129,7 +130,7 @@ async function makeGeneration({ manifestOverrides = {}, packageVersion = '0.4.15
     dsh: { bundle: { patch: './pengbao/cordis.patch.yml' } }
   }))
   await writeFile(join(pluginDir, 'pengbao', 'cordis.patch.yml'), '- insert: []\n')
-  for (const dependency of ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver']) {
+  for (const dependency of ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver', 'playwright-core']) {
     const dependencyDir = join(dir, 'node_modules', ...dependency.split('/'))
     await mkdir(dependencyDir, { recursive: true })
     await writeFile(join(dependencyDir, 'package.json'), JSON.stringify({ name: dependency, version: '1.0.0' }))
@@ -425,6 +426,21 @@ describe('bot runtime vendoring', () => {
     expect(() => assertBotGenerationDirectory(declaredClient.dir)).toThrowError(/client/u)
   })
 
+  it('assert_generation_requires_playwright_core_with_prepare_guidance', async () => {
+    expect(botRuntimeValidation.REQUIRED_GENERATION_DEPENDENCIES).toContain('playwright-core')
+    const valid = await makeGeneration()
+    expect(assertBotGenerationDirectory(valid.dir)).toEqual({
+      pluginName: 'ds-bot',
+      version: '0.4.15',
+      digest: valid.manifest.digest
+    })
+
+    const { dir } = await makeGeneration()
+    await rm(join(dir, 'node_modules', 'playwright-core', 'package.json'))
+    expect(() => assertBotGenerationDirectory(dir)).toThrowError(/playwright-core/u)
+    expect(() => assertBotGenerationDirectory(dir)).toThrowError(/npm run bot:prepare/u)
+  })
+
   it('assert_generation_rejects_tampered_digest_and_formats', async () => {
     const { dir, manifest } = await makeGeneration()
     expect(computeBotGenerationDigest(manifest)).toBe(manifest.digest)
@@ -542,7 +558,7 @@ describe('bot runtime vendoring', () => {
         const nodeModules = join(cwd, 'node_modules')
         await mkdir(nodeModules, { recursive: true })
         await cp(join(cwd, 'package'), join(nodeModules, 'ds-bot'), { recursive: true })
-        for (const dependency of ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver']) {
+        for (const dependency of ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver', 'playwright-core']) {
           const dependencyDir = join(nodeModules, ...dependency.split('/'))
           await mkdir(dependencyDir, { recursive: true })
           await writeFile(join(dependencyDir, 'package.json'), JSON.stringify({
