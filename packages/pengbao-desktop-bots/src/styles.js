@@ -1938,12 +1938,284 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   width: auto;
   min-width: 0;
 }
+.dshBotsModalRoomBoard {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  padding: 16px 20px;
+  overflow: auto;
+}
+.dshBotsBoardTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.dshBotsBoardTab {
+  appearance: none;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+.dshBotsBoardTabActive {
+  border-bottom-color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+.dshBotsBoardPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  min-height: 200px;
+}
+.dshBotsBoardTasks,
+.dshBotsBoardGoal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dshBotsBoardTodos,
+.dshBotsBoardSection,
+.dshBotsBoardGoalSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dshBotsBoardSectionHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsBoardSectionTitle {
+  margin: 0;
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsBoardTodoList,
+.dshBotsBoardTaskList,
+.dshBotsBoardWorkList,
+.dshBotsBoardStages,
+.dshBotsBoardStageTasks,
+.dshBotsBoardNotes,
+.dshBotsBoardRules,
+.dshBotsBoardEvents {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dshBotsBoardTodo,
+.dshBotsBoardTask,
+.dshBotsBoardWorkRow,
+.dshBotsBoardStage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 13px;
+}
+.dshBotsBoardTodo,
+.dshBotsBoardWorkRow {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsBoardTodoLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.dshBotsBoardTodoText {
+  color: var(--dsw-alias-label-primary);
+  word-break: break-word;
+}
+.dshBotsBoardTaskHead,
+.dshBotsBoardStageHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsBoardTaskId {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsBoardTaskOwner,
+.dshBotsBoardWorkTitle {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+.dshBotsBoardTaskGoal {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dshBotsBoardTaskProgress,
+.dshBotsBoardTaskResult,
+.dshBotsBoardStageAcceptance,
+.dshBotsBoardGoalText {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dshBotsBoardTaskBlocked {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+}
+.dshBotsBoardTaskReason {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+.dshBotsBoardNotes {
+  padding-left: 10px;
+  border-left: 2px solid var(--dsw-alias-border-l2);
+}
+.dshBotsBoardNote {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dshBotsBoardNoteBy,
+.dshBotsBoardEventBy {
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsBoardTaskActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsBoardNoteForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+.dshBotsBoardNoteForm input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.dshBotsBoardConfirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsBoardGoalHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsBoardGoalTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsBoardGoalLabel {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsBoardGoalBrief {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dshBotsBoardStageIndex {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.dshBotsBoardStageTitle {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsBoardStageTask,
+.dshBotsBoardEvent {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+.dshBotsBoardGoalActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsBoardCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.dshBotsBoardGoalHint {
+  margin: 0;
+}
 @media (max-width: 480px) {
   .dshBotsModalRoomInfo {
     width: calc(100vw - 16px);
     padding: 14px;
   }
   .dshBotsRoomInfoTab {
+    flex: 1;
+  }
+  .dshBotsModalRoomBoard {
+    width: calc(100vw - 16px);
+    padding: 14px;
+  }
+  .dshBotsBoardTab {
     flex: 1;
   }
 }
@@ -1974,7 +2246,8 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsOptBtn,
   .dshBotsMenuItem,
   .dshBotsHistoryRow,
-  .dshBotsRoomInfoTab {
+  .dshBotsRoomInfoTab,
+  .dshBotsBoardTab {
     transition: none;
   }
 }

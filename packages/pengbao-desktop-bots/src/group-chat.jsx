@@ -837,16 +837,14 @@ export function GroupChatPage({
               {t('group.settings')}
             </button>
           ) : null}
-          {typeof onOpenRoomBoard === 'function' ? (
-            <button
-              type="button"
-              className="dshBotsBtn dshBotsBtnSmall"
-              data-action="room-board"
-              onClick={() => onOpenRoomBoard(room)}
-            >
-              {t('group.board')}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-action="room-board"
+            onClick={() => onOpenRoomBoard?.(room)}
+          >
+            {t('group.board')}
+          </button>
         </div>
       </header>
       {actionError ? <p className="dshBotsError" role="alert">{errorMessage(t, actionError)}</p> : null}

@@ -13,6 +13,7 @@ import { CollabPanel } from './bot-collab.jsx'
 import { botCollabStatus, mainBotOf } from './collab-model.js'
 import { GroupChatPage } from './group-chat.jsx'
 import { CreateRoomDialog, RoomSettingsDialog } from './group-admin.jsx'
+import { RoomBoardDialog } from './room-board.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -1399,6 +1400,29 @@ export function BotsShell(props = {}) {
   const [publishNotice, setPublishNotice] = React.useState('')
   const [settingsState, setSettingsState] = React.useState({ open: false, bot: null })
   const [roomSettingsState, setRoomSettingsState] = React.useState(null)
+  const [roomBoardState, setRoomBoardState] = React.useState(null)
+
+  const openRoomBoard = React.useCallback(room => {
+    const candidate = room && typeof room === 'object' && typeof room.id === 'string' && room.id !== ''
+      ? room
+      : activeRoom
+    if (!candidate || typeof candidate.id !== 'string' || candidate.id === '') return
+    setRoomBoardState(candidate)
+    if (typeof onOpenRoomBoard === 'function') onOpenRoomBoard(candidate)
+  }, [activeRoom, onOpenRoomBoard])
+
+  const closeRoomBoard = React.useCallback(() => {
+    setRoomBoardState(null)
+  }, [])
+
+  const handleRoomBoardChanged = React.useCallback(async () => {
+    if (!store || typeof store.refreshBots !== 'function') return
+    try {
+      await store.refreshBots()
+    } catch {
+      // The mutation succeeded; refreshing the list is best-effort.
+    }
+  }, [store])
 
   const openRoomSettings = React.useCallback(room => {
     const candidate = room && typeof room === 'object' && typeof room.id === 'string' && room.id !== ''
@@ -1443,6 +1467,15 @@ export function BotsShell(props = {}) {
       candidate && typeof candidate === 'object' && candidate.id === roomSettingsState.id
     ) ?? roomSettingsState
   }, [roomSettingsState, storeSnapshot])
+
+  const roomBoard = React.useMemo(() => {
+    if (roomBoardState === null) return null
+    const rawRooms = storeSnapshot?.bots?.value?.rooms
+    const list = Array.isArray(rawRooms) ? rawRooms : []
+    return list.find(candidate =>
+      candidate && typeof candidate === 'object' && candidate.id === roomBoardState.id
+    ) ?? roomBoardState
+  }, [roomBoardState, storeSnapshot])
 
   const openCreate = React.useCallback((mode, entry) => {
     const nextMode = mode === 'market' ? 'market' : 'blank'
@@ -1656,7 +1689,7 @@ export function BotsShell(props = {}) {
           now={now}
           onBack={closeRoom}
           onOpenSettings={openRoomSettings}
-          onOpenRoomBoard={onOpenRoomBoard}
+          onOpenRoomBoard={openRoomBoard}
         />
       ) : (
         <BotHomePage
@@ -1763,6 +1796,18 @@ export function BotsShell(props = {}) {
           onClose={closeRoomSettings}
           onSave={handleRoomSettingsSave}
           onDelete={handleRoomSettingsDelete}
+        />
+      ) : null}
+      {roomBoard !== null ? (
+        <RoomBoardDialog
+          room={roomBoard}
+          bots={shellBots}
+          works={storeSnapshot?.works?.items ?? []}
+          state={storeSnapshot?.bots?.value ?? null}
+          runtime={runtime}
+          t={tr}
+          onClose={closeRoomBoard}
+          onChanged={handleRoomBoardChanged}
         />
       ) : null}
     </React.Fragment>
