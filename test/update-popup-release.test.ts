@@ -34,8 +34,12 @@ with patch.object(update_popup_notes, 'collect_release_evidence', return_value=S
     expect(output).toContain('没有证据时不添加此项')
     expect(output).toContain('<diff>- rc.2\n+ rc.3</diff>')
   })
-  it('checks card states, Chinese-only edits, translation, duplicate actions and fail-closed errors', () => {
-    expect(() => execFileSync('python3', ['test/popup-release-gate.py'], { cwd: root, timeout: 10_000, stdio: 'pipe' })).not.toThrow()
+  it('is not wired into the OSS-only release workflow', () => {
+    const workflow = readFileSync('.github/workflows/release.yml', 'utf8')
+    for (const removed of [
+      'Wait for Feishu release confirmation', 'Inject approved popup notes into update feeds',
+      'confirm_popup_release.py', 'update_popup_notes.py', 'inject-popup-notes.mjs', 'FEISHU_'
+    ]) expect(workflow).not.toContain(removed)
   })
   it('writes approved notes only to matching versions and preserves installer hashes', () => {
     // Exercise the actual publishing script under Node (JS scripts are outside tsc's scope).
@@ -63,15 +67,13 @@ console.log('ok')
     expect(result.trim()).toBe('ok')
   })
 
-  it('places confirmation and metadata injection before public release and mirroring', () => {
+  it('mirrors verified assets to OSS without approval notes', () => {
     const workflow = readFileSync('.github/workflows/release.yml', 'utf8')
-    const gate = workflow.indexOf('- name: Wait for Feishu release confirmation')
-    const inject = workflow.indexOf('- name: Inject approved popup notes')
-    const publish = workflow.indexOf('- name: Create or update release')
-    const mirror = workflow.indexOf('- name: Mirror release assets to ModelScope', publish)
-    expect(gate).toBeGreaterThan(0)
-    expect(inject).toBeGreaterThan(gate)
-    expect(publish).toBeGreaterThan(inject)
-    expect(mirror).toBeGreaterThan(publish)
+    const verify = workflow.indexOf('- name: Verify release assets before publication')
+    const mirror = workflow.indexOf('- name: Mirror release assets to OSS')
+    expect(verify).toBeGreaterThan(0)
+    expect(mirror).toBeGreaterThan(verify)
+    expect(workflow).not.toContain('- name: Create or update release')
   })
+
 })

@@ -231,16 +231,11 @@ Description here.
     expect(buildPrompt(['--tag', 'v0.8.0'])).toContain('Previous stable tag: v0.7.1')
   })
 
-  it('integrates Feishu release notification into GitHub Actions workflow', () => {
+  it('is not invoked by the OSS-only release workflow', () => {
     const workflow = readFileSync(workflowPath, 'utf8')
-    expect(workflow).toContain('feishu_release_notes.py build-prompt')
-    expect(workflow).toContain('feishu_release_notes.py validate')
-    expect(workflow).toContain('feishu_release_notes.py send')
-    expect(workflow).toContain('FEISHU_RELEASE_WEBHOOK')
-
-    // Check publish-prerelease job has Feishu notification steps
-    expect(workflow).toMatch(/publish-prerelease:[\s\S]*feishu_release_notes\.py build-prompt[\s\S]*--prerelease/)
-    expect(workflow).toMatch(/publish-prerelease:[\s\S]*feishu_release_notes\.py validate[\s\S]*--prerelease/)
-    expect(workflow).toMatch(/publish-prerelease:[\s\S]*feishu_release_notes\.py send[\s\S]*--prerelease/)
+    expect(workflow).not.toContain('feishu_release_notes.py')
+    expect(workflow).not.toContain('FEISHU_RELEASE_WEBHOOK')
+    expect(workflow).not.toContain('publish-prerelease:')
   })
+
 })

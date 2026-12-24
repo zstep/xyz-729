@@ -52,29 +52,28 @@ describe('release CI scheduling', () => {
     expect(steps.findIndex(item => item.run === 'npm run build')).toBeGreaterThan(steps.findIndex(item => item.run?.startsWith('npm ci')))
   })
 
-  it('records final signed runtime sidecars after signing and before uploading', () => {
-    const macSteps = jobs.macos.steps
-    const finalIndex = macSteps.findIndex(item => item.name === 'Record final signed macOS runtime bytes')
-    expect(finalIndex).toBeGreaterThan(macSteps.findIndex(item => item.name?.startsWith('Verify signed and notarized')))
-    const final = macSteps[finalIndex]
-    expect(final.run).toContain('Pengbao AI.app/Contents/Resources')
-    expect(final.run).toContain('sidecar="dist/pengbao-desktop-mac-')
+  it('records the Windows runtime sidecar in the build job before uploading', () => {
+    const winSteps = jobs['windows-x64'].steps
+    const buildIndex = winSteps.findIndex(item => item.name === 'Build Windows release package')
+    const finalIndex = winSteps.findIndex(item => item.name === 'Record unsigned Windows runtime bytes')
+    expect(buildIndex).toBeGreaterThanOrEqual(0)
+    expect(finalIndex).toBeGreaterThan(buildIndex)
+    const final = winSteps[finalIndex]
+    expect(final.run).toContain('dist/win-unpacked/resources')
+    expect(final.run).toContain('dist/pengbao-desktop-windows-x64.runtime.json')
     expect(final.run).toContain('final-runtime-manifest.cjs create')
     expect(final.run).toContain('final-runtime-manifest.cjs verify')
-    expect(macSteps[finalIndex + 1].with.path).toContain('.runtime.json')
-    const sign = step('sign-windows', 'Sign Windows installer with SafeNet UKey').run
-    const create = sign.indexOf('final-runtime-manifest.cjs create')
-    const verify = sign.indexOf('final-runtime-manifest.cjs verify')
-    expect(create).toBeGreaterThan(sign.indexOf('--prepackaged'))
-    expect(verify).toBeGreaterThan(create)
-    expect(verify).toBeLessThan(sign.indexOf('rm -rf'))
-    expect(sign).toContain('release/win-unpacked/resources')
-    expect(sign).toContain('release/pengbao-desktop-windows-x64.runtime.json')
-    expect(sign).toContain('"$sidecar" win32 x64')
-    const upload = jobs['sign-windows'].steps.find(item => item.with?.name === 'windows-x64')
-    expect(upload.with.path).toContain('release/pengbao-desktop-windows-x64.runtime.json')
-    for (const mode of ['signed', 'prerelease']) expect(enabled(final.if, { mode })).toBe(true)
+    expect(final.run).toContain('win32 x64')
+    const upload = winSteps.find(item => item.with?.name === 'windows-x64')
+    expect(upload.with.path).toContain('dist/pengbao-desktop-windows-x64.runtime.json')
+    expect(upload.with.path).toContain('dist/pengbao-desktop-windows-x64-setup.exe')
+    for (const mode of ['signed']) expect(enabled(final.if, { mode })).toBe(true)
     expect(enabled(final.if, { mode: 'development' })).toBe(false)
+    expect(enabled(final.if, { event: 'push', ref: 'refs/tags/v1.0.0' })).toBe(true)
+    const macSteps = jobs.macos.steps
+    const macFinalIndex = macSteps.findIndex(item => item.name === 'Record final signed macOS runtime bytes')
+    expect(macFinalIndex).toBeGreaterThan(macSteps.findIndex(item => item.name?.startsWith('Verify signed and notarized')))
+    expect(macSteps[macFinalIndex].run).toContain('final-runtime-manifest.cjs verify')
   })
 
   it('cancels superseded pull-request checks while retaining running release builds', () => {
@@ -197,23 +196,19 @@ describe('release CI scheduling', () => {
     }
   })
 
-  it('archives pull-request payloads, release payloads and opt-in development builds', () => {
-    const archive = step('windows-x64', 'Archive and verify unpacked Windows payload')
-    expect(enabled(archive.if)).toBe(false)
-    expect(enabled(archive.if, { event: 'pull_request' })).toBe(true)
-    for (const input of [{ mode: 'signed' }, { mode: 'prerelease' }, { checks: 'extended' }, { event: 'push', ref: 'refs/tags/v1.0.0' }]) {
-      expect(enabled(archive.if, input)).toBe(true)
-    }
+  it('does not ship a separate Windows unpacked archive handoff', () => {
+    expect(jobs['windows-x64'].steps.some(item => item.name === 'Archive and verify unpacked Windows payload')).toBe(false)
     expect(workflow.on.workflow_dispatch.inputs.checks.default).toBe('standard')
+    const releaseUpload = jobs['windows-x64'].steps.find(item => item.with?.name === 'windows-x64')
+    expect(releaseUpload.if).toContain("inputs.mode == 'signed'")
+    expect(releaseUpload.if).toContain("startsWith(github.ref, 'refs/tags/v')")
   })
 
-  it('resigns existing artifacts without rebuilding either native platform', () => {
-    const input = { mode: 'resign', target: 'windows' }
-    expect(enabled(jobs.macos.if, input)).toBe(false)
-    expect(enabled(jobs['windows-x64'].if, input)).toBe(false)
-    expect(jobs['sign-windows'].needs).toEqual(['validate-dispatch', 'windows-x64'])
-    expect(jobs['sign-windows'].if).toContain('always()')
-    expect(jobs['sign-windows'].if).toContain("inputs.mode == 'resign'")
+  it('has no Windows resign mode or signing job', () => {
+    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual(['development', 'download', 'signed', 'publish'])
+    expect(jobs['sign-windows']).toBeUndefined()
+    expect(jobs['publish-signed-test']).toBeUndefined()
+    expect(jobs['publish-prerelease']).toBeUndefined()
   })
 
   it('splits the complete Windows test suite into parallel unit/contract and serial integration phases', () => {

@@ -6,7 +6,7 @@ import subprocess
 
 
 ARTIFACTS = ('macos-apple-silicon', 'macos-intel', 'windows-x64')
-JOBS = ('macOS Apple Silicon', 'macOS Intel', 'Windows x64', 'Sign Windows package locally with UKey')
+JOBS = ('macOS Apple Silicon', 'macOS Intel', 'Windows x64')
 
 
 def github_api(path):

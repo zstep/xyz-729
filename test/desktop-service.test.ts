@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DesktopService, desktopPlatform, isPrereleaseVersion, tailLog, SERVICE_URL } from '../src/main/desktop-service/service'
 import { attachDiagnostics } from '../src/main/desktop-service/diagnostics'
+import { parseDesktopUpdateConfig } from '../src/main/update/update-config'
+const POLICY_CONFIG = parseDesktopUpdateConfig({ updatesBaseUrl: 'https://dshdesktop.com/updates/', strategy: 'policy' })
 const roots: string[] = []
 const disposers: Array<() => void> = []
 afterEach(() => { disposers.splice(0).forEach(fn => fn()); roots.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true })) })
@@ -222,9 +224,9 @@ describe('desktop service', () => {
     })
     for (const manual of [false, true]) {
       policy = { updateAvailable: false }
-      await expect(service.checkUpdate(manual)).resolves.toEqual(policy)
+      await expect(service.checkUpdate(manual, POLICY_CONFIG)).resolves.toEqual(policy)
       policy = selected
-      await expect(service.checkUpdate(manual)).resolves.toEqual(selected)
+      await expect(service.checkUpdate(manual, POLICY_CONFIG)).resolves.toEqual(selected)
     }
     expect(request).toHaveBeenCalledTimes(4)
     expect(request.mock.calls.map(([address]) => new URL(address).searchParams.get('manual'))).toEqual([null, null, 'true', 'true'])
@@ -241,7 +243,7 @@ describe('desktop service', () => {
     ]) {
       request.mockClear()
       request.mockResolvedValueOnce(response)
-      await expect(service.checkUpdate(manual)).rejects.toThrow()
+      await expect(service.checkUpdate(manual, POLICY_CONFIG)).rejects.toThrow()
       expect(request).toHaveBeenCalledTimes(1)
       const call = request.mock.calls[0]
       if (!call) throw new Error('Expected an update policy request')
@@ -250,7 +252,7 @@ describe('desktop service', () => {
     request.mockClear()
     const timeout = new DOMException('Update policy request timed out', 'TimeoutError')
     request.mockRejectedValueOnce(timeout)
-    await expect(service.checkUpdate(manual)).rejects.toBe(timeout)
+    await expect(service.checkUpdate(manual, POLICY_CONFIG)).rejects.toBe(timeout)
     expect(request).toHaveBeenCalledTimes(1)
     const call = request.mock.calls[0]
     if (!call) throw new Error('Expected an update policy request')
@@ -259,21 +261,21 @@ describe('desktop service', () => {
   it('queries with no channel/arch and rejects invalid or downgraded policy responses', async () => {
     const { service, request } = fixture()
     request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: false })))
-    expect(await service.checkUpdate()).toEqual({ updateAvailable: false })
+    expect(await service.checkUpdate(false, POLICY_CONFIG)).toEqual({ updateAvailable: false })
     const url = new URL(request.mock.calls[0]![0])
     expect(url.searchParams.has('manual')).toBe(false)
     request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: false })))
-    await service.checkUpdate(true)
+    await service.checkUpdate(true, POLICY_CONFIG)
     expect(new URL(request.mock.calls.at(-1)![0]).searchParams.get('manual')).toBe('true')
     expect(url.searchParams.get('platform')).toBe('mac'); expect(url.searchParams.has('channel')).toBe(false); expect(url.searchParams.has('arch')).toBe(false)
     for (const version of ['0.7.0', '0.8.0', '0.9.0-rc.1', '../../evil', '0.9.0-01']) {
       request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version, feedUrl: `https://dshdesktop.com/updates/archive/${version}/` })))
-      await expect(service.checkUpdate()).rejects.toThrow('Invalid')
+      await expect(service.checkUpdate(false, POLICY_CONFIG)).rejects.toThrow('Invalid')
     }
     request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://evil.test/' })))
-    await expect(service.checkUpdate()).rejects.toThrow('Invalid')
+    await expect(service.checkUpdate(false, POLICY_CONFIG)).rejects.toThrow('Invalid')
     request.mockResolvedValue(new Response(JSON.stringify({ updateAvailable: true, version: '0.9.0', feedUrl: 'https://dshdesktop.com/updates/archive/0.9.0/' })))
-    expect(await service.checkUpdate()).toMatchObject({ updateAvailable: true, version: '0.9.0' })
+    expect(await service.checkUpdate(false, POLICY_CONFIG)).toMatchObject({ updateAvailable: true, version: '0.9.0' })
   })
 })
 describe('diagnostic event integration', () => {

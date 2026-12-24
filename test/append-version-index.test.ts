@@ -61,21 +61,20 @@ print('append history behavior passed')
     expect(output).toContain('append history behavior passed')
   })
 
-  it('serializes release and backfill writers and fetches signed changelog history', () => {
+  it('keeps ModelScope history backfill isolated from the OSS release workflow', () => {
     const require = createRequire(import.meta.url)
     const yaml = require('js-yaml') as { load(source: string): {
       jobs: Record<string, { concurrency?: { group: string; 'cancel-in-progress': boolean }; steps: Array<{
         uses?: string; with?: { 'fetch-depth'?: number }; run?: string
-      }> }>
+      }> } | undefined>
     } }
     const release = yaml.load(readFileSync('.github/workflows/release.yml', 'utf8'))
     const backfill = yaml.load(readFileSync('.github/workflows/backfill-archive.yml', 'utf8'))
-    for (const job of [release.jobs.publish, backfill.jobs.backfill]) {
-      expect(job?.concurrency).toEqual({ group: 'desktop-modelscope-release-history', 'cancel-in-progress': false })
-      expect(job?.steps.some(step => step.run?.includes('append_version_index(api, repo_id, token, version)'))).toBe(true)
-      expect(job?.steps.some(step => step.run?.includes('dshdesktop.com/updates/versions.json'))).toBe(false)
-    }
-    const checkout = release.jobs['publish-signed-test']?.steps.find(step => step.uses === 'actions/checkout@v4')
-    expect(checkout?.with?.['fetch-depth']).toBe(0)
+    expect(release.jobs.publish?.concurrency).toEqual({ group: 'pengbao-desktop-oss-publish', 'cancel-in-progress': false })
+    expect(release.jobs.publish?.steps.some(step => step.run?.includes('append_version_index'))).toBe(false)
+    expect(release.jobs['publish-signed-test']).toBeUndefined()
+    expect(backfill.jobs.backfill?.concurrency).toEqual({ group: 'desktop-modelscope-release-history', 'cancel-in-progress': false })
+    expect(backfill.jobs.backfill?.steps.some(step => step.run?.includes('append_version_index(api, repo_id, token, version)'))).toBe(true)
+    expect(backfill.jobs.backfill?.steps.some(step => step.run?.includes('dshdesktop.com/updates/versions.json'))).toBe(false)
   })
 })

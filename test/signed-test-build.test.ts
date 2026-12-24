@@ -197,32 +197,17 @@ print('model summary behavior passed')
     expect(output).toContain('model summary behavior passed')
   })
 
-  it('waits for the selected platform verification gates in signed mode', () => {
-    const yaml = require('js-yaml') as { load(source: string): { jobs: Record<string, { needs: string[]; if: string }> } }
+  it('keeps signed mode artifact-only with no external publication job', () => {
+    const yaml = require('js-yaml') as { load(source: string): { jobs: Record<string, { steps: Array<{ name?: string; if?: string }> } | undefined> } }
     const workflow = yaml.load(readFileSync('.github/workflows/release.yml', 'utf8'))
-    const job = workflow.jobs['publish-signed-test']
-    expect(job?.needs).toEqual(['macos', 'sign-windows'])
-    if (!job) throw new Error('Missing signed test publication job')
-    const expression = job.if.replace(/needs[.]([a-z]+(?:-[a-z]+)+)/g, (_, name: string) => "needs['" + name + "']")
-    const enabled = (target: string, results: Record<string, string>, mode = 'signed') => runInNewContext(expression, {
-      github: { event_name: 'workflow_dispatch' },
-      inputs: { mode, target },
-      needs: Object.fromEntries(job.needs.map(name => [name, { result: results[name] ?? 'success' }])),
-      always: () => true
-    })
-    expect(enabled('all', {})).toBe(true)
-    expect(enabled('windows', { macos: 'skipped' })).toBe(true)
-    expect(enabled('macos', { 'sign-windows': 'skipped' })).toBe(true)
-    for (const result of ['failure', 'cancelled', 'skipped']) {
-      expect(enabled('all', { macos: result })).toBe(false)
-      expect(enabled('macos', { macos: result })).toBe(false)
-      for (const target of ['all', 'windows']) {
-        expect(enabled(target, { 'sign-windows': result })).toBe(false)
-      }
-    }
-    for (const mode of ['development', 'publish', 'prerelease', 'resign']) {
-      expect(enabled('all', {}, mode)).toBe(false)
-    }
+    expect(workflow.jobs['publish-signed-test']).toBeUndefined()
+    expect(workflow.jobs['sign-windows']).toBeUndefined()
+    const macBuild = workflow.jobs.macos?.steps.find(step => step.name?.startsWith('Build signed'))
+    expect(macBuild?.if).toContain("inputs.mode == 'signed'")
+    expect(macBuild?.if).not.toContain('prerelease')
+    const winBuild = workflow.jobs['windows-x64']?.steps.find(step => step.name === 'Build Windows release package')
+    expect(winBuild?.if).toContain("inputs.mode == 'signed'")
+    expect(winBuild?.if).not.toContain('prerelease')
   })
 
   it('lists features and descriptions since the nearest reachable tag using real git history', () => {

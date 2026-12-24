@@ -459,7 +459,7 @@ describe('GitHub release contract', () => {
       jobs: Record<string, { steps: Array<{ name?: string; run?: string }> }>
     }
     const publishMirror = workflow.jobs.publish?.steps.find(step =>
-      step.name?.startsWith('Mirror download-page'))
+      step.name?.startsWith('Mirror release assets'))
     expect(publishMirror?.run).toContain('mirror-to-oss.py')
     expect(publishMirror?.run).toContain('--artifact-prefix pengbao-desktop')
     expect(publishMirror?.run).toContain('--mac-update-feed')
@@ -570,14 +570,12 @@ describe('GitHub release contract', () => {
     expect(acceptance).toContain("rpc('workspace/create'")
     expect(acceptance).toContain("rpc('session/create'")
     expect(acceptance).toContain('readyAfter20Seconds: true')
-    expect(workflow).toContain('node scripts/release/archive-windows-release.mjs "$env:ARCHIVE_DIST"')
-    expect(workflow).toContain("&& 'dist' || 'dist-dev'")
-    expect(workflow).not.toContain('tar -czf dist/win-unpacked.tar.gz')
     expect(workflow).toContain('version:')
     expect(workflow).not.toContain('signed_version:')
     expect(workflow).toContain('mode:')
-    expect(workflow).toContain('--prerelease')
     expect(workflow).toContain('name: windows-x64-dev')
+    expect(workflow).toContain('name: windows-x64\n')
+    expect(workflow).toContain('dist/pengbao-desktop-windows-x64.runtime.json')
     expect(workflow).toContain('dist-dev/pengbao-ai-dev-windows-x64-setup.exe')
     expect(workflow).toContain('pengbao-desktop-mac-${{ matrix.arch }}.dmg')
     expect(workflow).toContain('normalize-release-version.mjs')
@@ -612,10 +610,9 @@ describe('GitHub release contract', () => {
       { arch: 'x64', label: 'Intel', runner: 'macos-15-intel', 'app-directory': 'mac', artifact: 'macos-intel' }
     ])
     expect(config.jobs.macos['runs-on']).toBe('${{ matrix.runner }}')
-    for (const job of ['publish', 'publish-prerelease']) {
-      expect(config.jobs[job].needs).toContain('macos')
-      expect(config.jobs[job].if).toContain("needs.macos.result == 'success'")
-    }
+    expect(config.jobs.publish.needs).toContain('macos')
+    expect(config.jobs.publish.if).toContain("needs.macos.result == 'success'")
+    expect(config.jobs['publish-prerelease']).toBeUndefined()
     expect(workflow).toMatch(
       /windows-x64:\r?\n\s+name: Windows x64\r?\n(?:[\s\S]*?)runs-on: windows-2022\r?\n\s+steps:/
     )
@@ -644,69 +641,43 @@ describe('GitHub release contract', () => {
     }
   })
 
-  it('signs Windows installers on the local UKey runner before publishing', async () => {
-    const workflow = await readFile(
+  it('publishes unsigned Windows release packages directly from the Windows build job', async () => {
+    const workflowText = await readFile(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
     )
+    const workflow = parse(workflowText) as {
+      jobs: Record<string, {
+        needs?: string[]
+        steps?: Array<{ name?: string; uses?: string; run?: string; with?: Record<string, unknown> }>
+      } | undefined>
+    }
 
-    expect(workflow).toContain('name: windows-x64-unsigned')
-    expect(workflow).toContain('Sign Windows package locally with UKey')
-    expect(workflow).toContain('runs-on: [self-hosted, macOS, ARM64]')
-    expect(workflow).toContain('--storetype ETOKEN')
-    expect(workflow).toContain('--storepass "file:$pin_file"')
-    expect(workflow).toContain('--tsmode RFC3161')
-    expect(workflow).toContain('secrets.DESKTOP_WINDOWS_SIGNING_PIN')
-    expect(workflow).toContain(`printf '%s' "$WINDOWS_SIGNING_PIN" > "$pin_file"`)
-    expect(workflow).toContain('unset WINDOWS_SIGNING_PIN')
-    expect(workflow).not.toContain('security find-generic-password')
-    expect(workflow).not.toContain('WINDOWS_SIGNING_KEYCHAIN_SERVICE')
-    expect(workflow).toContain('finalize-windows-release.mjs')
-    expect(workflow).toContain('sign-windows-unpacked.mjs')
-    expect(workflow).toContain('win-unpacked.tar.gz')
-    expect(workflow).toContain('--prepackaged')
-    expect(workflow).toMatch(
-      /electron-builder-windows\.mjs --win --x64 --publish never[\s\S]*?--prepackaged[\s\S]*?--config electron-builder\.release\.cjs/
-    )
-    expect(workflow).toContain('set -euo pipefail')
-    expect(workflow).not.toContain('Falling back to original installer')
-    expect(workflow).not.toContain('Restoring original Windows installer')
-    expect(workflow).toContain("if (Test-Path $packagedNode) { throw 'Standalone Windows node.exe must not be packaged.' }")
-    expect(workflow).toContain('version="${PRERELEASE_TAG#v}"')
-    expect(workflow).toContain('version="${SIGNED_VERSION#v}"')
-    expect(workflow).not.toContain('version="${PRERELEASE_TAG:-${GITHUB_REF_NAME#v}}"')
-    expect(workflow).toContain('pattern: macos-*')
-    expect(workflow).toMatch(
-      /publish:[\s\S]*?needs\.sign-windows\.result == 'success'[\s\S]*?- sign-windows/
-    )
+    expect(workflowText).not.toContain('DESKTOP_WINDOWS_SIGNING_PIN')
+    expect(workflowText).not.toContain('self-hosted')
+    expect(workflowText).not.toContain('windows-x64-unsigned')
+    expect(workflowText).not.toContain('sign-windows')
+    const upload = workflow.jobs['windows-x64']?.steps?.find(step => step.with?.name === 'windows-x64')
+    expect(upload?.with?.path).toContain('dist/pengbao-desktop-windows-x64-setup.exe')
+    expect(upload?.with?.path).toContain('dist/latest.yml')
+    expect(upload?.with?.path).toContain('dist/pengbao-desktop-windows-x64.runtime.json')
+    const record = workflow.jobs['windows-x64']?.steps?.find(step => step.name === 'Record unsigned Windows runtime bytes')
+    expect(record?.run).toContain('final-runtime-manifest.cjs verify')
+    expect(workflow.jobs.publish?.needs).toContain('windows-x64')
   })
 
-  it('keeps Windows signing independent of macOS packaging and notarization', async () => {
+  it('publishes only after both platform builds succeed', async () => {
     const { jobs } = parse(await readFile(path.join(projectRoot, '.github/workflows/release.yml'), 'utf8')) as {
       jobs: Record<string, { needs?: string | string[]; if?: string }>
     }
-    expect(jobs['sign-windows']?.needs).toEqual(['validate-dispatch', 'windows-x64'])
-    const ancestors = new Set<string>()
-    const pending = ['sign-windows']
-    while (pending.length > 0) {
-      const name = pending.pop()
-      if (!name || ancestors.has(name)) continue
-      ancestors.add(name)
-      expect(jobs[name]).toBeDefined()
-      const needs = jobs[name]?.needs ?? []
-      pending.push(...(Array.isArray(needs) ? needs : [needs]))
-    }
-    expect(ancestors.has('macos')).toBe(false)
-    for (const name of ancestors) {
-      expect(jobs[name]?.if ?? '').not.toContain('needs.macos')
-    }
-    for (const name of ['publish', 'publish-prerelease', 'publish-signed-test']) {
-      expect(jobs[name]?.needs).toContain('macos')
-      expect(jobs[name]?.needs).toContain('sign-windows')
-    }
+    expect(jobs['sign-windows']).toBeUndefined()
+    expect(jobs.publish?.needs).toEqual(['validate-dispatch', 'macos', 'windows-x64'])
+    expect(jobs.publish?.if).toContain("needs.macos.result == 'success'")
+    expect(jobs.publish?.if).toContain("needs['windows-x64'].result == 'success'")
+    expect(jobs['windows-x64']?.needs).toEqual(['validate-dispatch', 'windows-tests'])
   })
 
-  it('uses local npm downloads and bounds Node setup on the persistent UKey signer', async () => {
+  it('has no persistent self-hosted jobs and keeps npm caches on hosted build jobs', async () => {
     const { jobs } = parse(await readFile(path.join(projectRoot, '.github/workflows/release.yml'), 'utf8')) as {
       jobs: Record<string, {
         'runs-on'?: string | string[]
@@ -716,13 +687,7 @@ describe('GitHub release contract', () => {
     const persistentJobs = Object.values(jobs).filter(job =>
       Array.isArray(job['runs-on']) && job['runs-on'].includes('self-hosted')
     )
-    expect(persistentJobs).toHaveLength(1)
-    for (const job of persistentJobs) {
-      const setup = job.steps.find(step => step.uses?.startsWith('actions/setup-node@'))
-      expect(setup).toBeDefined()
-      expect(setup?.with?.cache).toBeUndefined()
-      expect(setup?.['timeout-minutes']).toBe(5)
-    }
+    expect(persistentJobs).toHaveLength(0)
     for (const name of ['macos', 'windows-x64']) {
       const setup = jobs[name]?.steps.find(step => step.uses?.startsWith('actions/setup-node@'))
       expect(setup?.with?.cache).toBe('npm')
@@ -755,59 +720,45 @@ describe('GitHub release contract', () => {
   })
 })
 
-describe('prerelease parity workflow', () => {
+describe('release workflow modes', () => {
   const load = () =>
     readFile(path.join(projectRoot, '.github/workflows/release.yml'), 'utf8')
 
-  it('uses a single version input for all dispatch modes', async () => {
+  it('offers only development, download, signed and publish modes', async () => {
     const yml = await load()
-    expect(yml).toContain('version:')
+    expect(yml).toContain('  - development')
+    expect(yml).toContain('  - download')
+    expect(yml).toContain('  - signed')
+    expect(yml).toContain('  - publish')
+    expect(yml).not.toContain('  - prerelease')
+    expect(yml).not.toContain('  - resign')
     expect(yml).not.toContain('prerelease_tag:')
     expect(yml).not.toContain('windows_prerelease_tag')
-    expect(yml).not.toContain('Publish validated Windows development pre-release')
-  })
-
-  it('gates signing and both publish jobs so prerelease and release never overlap', async () => {
-    const yml = await load()
-    const windowsStart = yml.indexOf('\n  windows-x64:')
-    // The Windows test-phase job also runs on windows-2022 and comes first.
-    const windowsIf = yml.slice(
-      windowsStart,
-      yml.indexOf('runs-on: windows-2022', windowsStart)
-    )
-    const signWindows = yml.slice(
-      yml.indexOf('\n  sign-windows:'),
-      yml.indexOf('\n  publish:')
-    )
-    const publishJob = yml.slice(
-      yml.indexOf('\n  publish:'),
-      yml.indexOf('\n  publish-prerelease:')
-    )
-    const publishPrerelease = yml.slice(yml.indexOf('\n  publish-prerelease:'))
-
-    expect(yml).toContain('publish-prerelease:')
-    expect(yml).toContain('  - development')
-    expect(yml).toContain('  - signed')
-    expect(yml).toContain('  - prerelease')
-    expect(yml).toContain('validate-dispatch:')
-    expect(yml).toContain('requires a non-v semver version')
-    expect(windowsIf).toContain("inputs.target == 'all' || inputs.target == 'windows'")
-    expect(windowsIf).not.toContain('prerelease_tag')
-    expect(signWindows).toContain("inputs.mode == 'signed'")
-    expect(signWindows).toContain("inputs.mode == 'prerelease'")
-    expect(publishJob).toContain("startsWith(github.ref, 'refs/tags/v')")
-    expect(publishJob).toContain("inputs.version == ''")
-    expect(publishPrerelease).toContain("inputs.mode == 'prerelease'")
-    expect(publishPrerelease).toContain("inputs.target == 'all'")
-    expect(publishPrerelease).toContain("inputs.version != ''")
     expect(yml).toContain('normalize-release-version.mjs')
     expect(yml).toContain('vX.Y.Z[.N]')
     expect(yml).not.toContain('npm version --no-git-tag-version --allow-same-version "${{ inputs.version }}"')
   })
 
-  it('mirrors a prerelease to an isolated ModelScope directory', async () => {
+  it('gates signed builds on version input and keeps publish for tag runs and recovery', async () => {
     const yml = await load()
-    expect(yml).toContain('releases/prerelease/')
+    expect(yml).not.toContain('\n  sign-windows:')
+    const publishJob = yml.slice(yml.indexOf('\n  publish:'))
+    expect(publishJob).toContain("startsWith(github.ref, 'refs/tags/v')")
+    expect(publishJob).toContain("inputs.mode == 'publish'")
+    expect(publishJob).toContain("inputs.version == ''")
+    expect(yml).toContain('validate-dispatch:')
+    expect(yml).toContain('requires a non-v semver version')
+    expect(yml).toContain("inputs.mode == 'signed'")
+  })
+
+  it('does not reference ModelScope, Feishu or Copilot in the release workflow', async () => {
+    const yml = await load()
+    for (const forbidden of ['ModelScope', 'modelscope', 'MODELSCOPE_TOKEN', 'FEISHU', 'feishu', 'MODELS_TOKEN', 'copilot']) {
+      expect(yml).not.toContain(forbidden)
+    }
+    expect(yml).not.toContain('publish-prerelease:')
+    expect(yml).not.toContain('publish-signed-test:')
+    expect(yml).not.toContain('releases/prerelease/')
   })
 
   it('parametrises the Windows smoke test executable', async () => {
@@ -819,57 +770,29 @@ describe('prerelease parity workflow', () => {
   })
 })
 
-describe('rollback catalog publication', () => {
-  it('archives each release and rebuilds the version index', async () => {
-    const yml = await readFile(
-      path.join(projectRoot, '.github/workflows/release.yml'),
-      'utf8'
-    )
-    expect(yml).toContain('releases/archive/')
-    // Products may wrap the publisher; retain the archive-before-index contract.
-    const archive = yml.indexOf('path_in_repo=f"releases/archive/{version}"')
-    const publishIndex = yml.indexOf('append_version_index(api, repo_id, token, version)')
-    expect(archive).toBeGreaterThanOrEqual(0)
-    expect(publishIndex).toBeGreaterThan(archive)
-    expect(yml).toContain('releases/versions.json')
+describe('OSS-only publication', () => {
+  it('mirrors release assets to OSS and fails when OSS credentials are missing', async () => {
+    const yml = await readFile(path.join(projectRoot, '.github/workflows/release.yml'), 'utf8')
+    const publishJob = yml.slice(yml.indexOf('\n  publish:'))
+    expect(publishJob).toContain('mirror-to-oss.py')
+    expect(publishJob).toContain('--artifact-prefix pengbao-desktop --mac-update-feed')
+    expect(publishJob).toContain("echo \"::error::Missing OSS_ACCESS_KEY_ID\"")
+    expect(publishJob).toContain("echo \"::error::Missing OSS_SECRET_ACCESS_KEY\"")
+    expect(publishJob).not.toContain('exit 0')
+    expect(yml).not.toContain('releases/archive/')
+    expect(yml).not.toContain('releases/versions.json')
+    expect(yml).not.toContain('Create or update release')
   })
 })
 
-describe('AI-organized GitHub release body', () => {
-  const load = () =>
-    readFile(path.join(projectRoot, '.github/workflows/release.yml'), 'utf8')
-
-  it('drops --generate-notes for the real release and uses a notes file', async () => {
-    const yml = await load()
-    const publishJob = yml.slice(
-      yml.indexOf('\n  publish:'),
-      yml.indexOf('\n  publish-prerelease:')
-    )
-    expect(publishJob).not.toContain('--generate-notes')
-    expect(publishJob).toContain('--notes-file')
-    expect(publishJob).toContain('github_release_notes.py')
-    expect(publishJob).toContain('github-release-notes.md')
-  })
-
-  it('uses an available Copilot model and keeps generation failures diagnosable', async () => {
-    const yml = await load()
-    expect(yml).toContain('RELEASE_NOTES_MODEL: gpt-6-luna')
-    expect(yml).not.toContain('gpt-5.6-sol')
-    // Three detailed notifications plus the separate, fail-closed popup summary.
-    expect(yml.match(/--model "\$RELEASE_NOTES_MODEL"/g)).toHaveLength(4)
-    expect(yml.match(/2>"\$error_log"/g)).toHaveLength(3)
-    expect(yml).not.toContain('2>/dev/null')
-    expect(yml.match(/sed -n '1,20\{s\/\^\/copilot: \/;p;\}'/g)).toHaveLength(3)
-  })
-
-  it('still lets the prerelease job use --generate-notes', async () => {
-    const yml = await load()
-    const preJob = yml.slice(yml.indexOf('\n  publish-prerelease:'))
-    expect(preJob).toContain('--generate-notes')
-  })
-
-  it('ships a RELEASE_NOTES.md style reference', async () => {
-    const notes = await readFile(path.join(projectRoot, 'RELEASE_NOTES.md'), 'utf8')
-    expect(notes.startsWith('# ')).toBe(true)
+describe('GitHub release notes are not generated', () => {
+  it('does not create GitHub releases or generate release notes', async () => {
+    const yml = await readFile(path.join(projectRoot, '.github/workflows/release.yml'), 'utf8')
+    expect(yml).not.toContain('RELEASE_NOTES_MODEL')
+    expect(yml).not.toContain('github_release_notes.py')
+    expect(yml).not.toContain('gh release create')
+    expect(yml).not.toContain('--generate-notes')
+    expect(yml).not.toContain('--notes-file')
+    expect(yml).not.toContain('copilot')
   })
 })
