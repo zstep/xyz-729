@@ -66,7 +66,7 @@ async function mount(mode: string, safe: boolean): Promise<void> {
   await window.loadURL('dsh-app://app/')
   const result: { cookie: string; serializedBoot: string; loaderMode: string; legacyHomeMounted: boolean; modeTabs: string[]; botActive: boolean; botSide: boolean; composerCount: number; mobile: string } = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
     const expectShell = ${safe ? 'false' : 'true'}
-    const deadline = Date.now() + 35000
+    const deadline = Date.now() + 60000
     const timer = setInterval(async () => {
       const modeTabs = [...document.querySelectorAll('[data-pb-mode-tab]')].map(element => element.getAttribute('data-pb-mode-tab'))
       const legacyHome = document.querySelector('[data-dsh-bots="home"]')

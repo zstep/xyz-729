@@ -349,7 +349,7 @@ jobs:
           set -euo pipefail
           resources="dist/${{ matrix.app-directory }}/Pengbao AI.app/Contents/Resources"
           sidecar="dist/pengbao-desktop-mac-${{ matrix.arch }}.runtime.json"
-          release_version="$(node -p "require('./package.json').version.replace(/\\+pengbao\\.([1-9]\\d*)$/, '.$1')")"
+          release_version="$(node -p 'require("./package.json").version.replace(/\+pengbao\.([1-9]\d*)$/, ".$1")')"
           node scripts/release/final-runtime-manifest.cjs create "$resources" "$sidecar" darwin ${{ matrix.arch }} "$PWD" "$release_version"
           node scripts/release/final-runtime-manifest.cjs verify "$resources" "$sidecar" darwin ${{ matrix.arch }} "$PWD" "$release_version"
       - uses: actions/upload-artifact@v4
@@ -580,7 +580,7 @@ jobs:
           set -euo pipefail
           resources="dist/win-unpacked/resources"
           sidecar="dist/pengbao-desktop-windows-x64.runtime.json"
-          release_version="$(node -p "require('./package.json').version.replace(/\\+pengbao\\.([1-9]\\d*)$/, '.$1')")"
+          release_version="$(node -p 'require("./package.json").version.replace(/\+pengbao\.([1-9]\d*)$/, ".$1")')"
           node scripts/release/final-runtime-manifest.cjs create "$resources" "$sidecar" win32 x64 "$PWD" "$release_version"
           node scripts/release/final-runtime-manifest.cjs verify "$resources" "$sidecar" win32 x64 "$PWD" "$release_version"
       - name: Build isolated Windows development package
