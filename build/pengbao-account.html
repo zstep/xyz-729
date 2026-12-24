@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-nqrb/s2lQV3H1+iH9Vj6MqfSY4uQXpyDyE27gIodfu8='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Rvl2umb8GmoCNU2abObWTq4Qwtkf/517ZWU2cnp1Wjs='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none';">
   <title>Pengbao account</title>
   <style>
     :root { color-scheme: light; --paper:#f5f1e9; --ink:#17352f; --muted:#66736e; --line:#d5d8ce; --card:#fffdf8; --accent:#e2643c; --accent-dark:#b94324; --soft:#e7eee6; --focus:#26776a; }
@@ -75,9 +75,19 @@
     if(phase==='error'||phase==='mfa'&&next.error) $('status').classList.add('error');
     setBusy(phase==='busy'||phase==='signed-in');
   }
+  let busyTimer=null;
+  function stopBusyPoll(){ if(busyTimer!==null){clearInterval(busyTimer);busyTimer=null} }
+  function observeState(next){
+    if(!next||typeof next!=='object'||typeof next.phase!=='string'){ stopBusyPoll(); state({phase:'error',reason:'unknown'}); return }
+    const changed=current.phase!==next.phase||JSON.stringify(current)!==JSON.stringify(next);
+    if(changed) state(next);
+    if(next.phase==='busy'){
+      if(busyTimer===null) busyTimer=setInterval(()=>{ bridge.getState().then(observeState).catch(()=>{ stopBusyPoll(); state({phase:'error',reason:'unknown'}) }) }, 500);
+    } else stopBusyPoll();
+  }
   $('locale').onclick=()=>{if(busy)return;isZh=!isZh;renderLanguage()}; $('login-form').onsubmit=async e=>{e.preventDefault(); if(busy)return; const email=$('email').value.trim(), password=$('password').value; if(!email||!password){$('status').textContent=text('invalid');return} setBusy(true); try{state(await bridge.signIn({email,password}))}catch(_){state({phase:'error',reason:'unknown'})}finally{$('password').value=''}};
   $('mfa-form').onsubmit=async e=>{e.preventDefault();if(busy)return;setBusy(true);try{state(await bridge.verifyMfa({code:$('code').value.trim(),recovery}))}catch(_){state({phase:'error',reason:'unknown'})}finally{$('code').value=''}}; $('recovery').onclick=()=>{recovery=true;$('code-label').textContent=isZh?'恢复码':'Recovery code';$('code').inputMode='text';$('code').focus()}; $('enroll-button').onclick=async()=>{if(busy)return;setBusy(true);try{await bridge.openEnrollment()}catch(_){state({phase:'error',reason:'unknown'});return}setBusy(false)};
-  renderLanguage(); if(!bridge){state({phase:'error',reason:'unknown'})}else bridge.getState().then(state).catch(()=>state({phase:'error',reason:'unknown'}));
+  renderLanguage(); if(!bridge){state({phase:'error',reason:'unknown'})}else bridge.getState().then(observeState).catch(()=>state({phase:'error',reason:'unknown'}));
 })();
 </script>
 </body>

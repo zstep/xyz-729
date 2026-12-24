@@ -3,6 +3,13 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { isPengbaoMfaInput, isPengbaoSignInInput } from '../src/shared/pengbao-account'
 
+function accountPage() {
+  const page = readFileSync(new URL('../build/pengbao-account.html', import.meta.url), 'utf8')
+  const script = page.match(/<script>([\s\S]*?)<\/script>/)?.[1]
+  if (script === undefined) throw new Error('Account page script is missing')
+  return { page, script }
+}
+
 describe('Pengbao account IPC input validation', () => {
   it('accepts bounded login input without modifying the password', () => {
     expect(isPengbaoSignInInput({ email: 'person@example.test', password: ' pass ' })).toBe(true)
@@ -27,11 +34,9 @@ describe('Pengbao account IPC input validation', () => {
   })
 
   it('pins the account page inline script to its CSP digest', () => {
-    const page = readFileSync(new URL('../build/pengbao-account.html', import.meta.url), 'utf8')
-    const script = page.match(/<script>([\s\S]*?)<\/script>/)?.[1]
-    expect(script).toBeDefined()
+    const { page, script } = accountPage()
     // HTML parsing normalizes CRLF before CSP hashes are checked in the browser.
-    const digest = createHash('sha256').update(script!.replace(/\r\n?/g, '\n')).digest('base64')
+    const digest = createHash('sha256').update(script.replace(/\r\n?/g, '\n')).digest('base64')
     expect(page).toContain(`script-src 'sha256-${digest}'`)
   })
 })
