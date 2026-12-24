@@ -3,7 +3,10 @@ import {
   botStatusOf,
   buildBotSessionMap,
   groupSessionsByBot,
+  needsYouCount,
+  needsYouItems,
   openBotConversation,
+  questionCardsOf,
   searchResultGroups
 } from '../packages/pengbao-desktop-bots/src/bot-model.js'
 
@@ -279,5 +282,141 @@ describe('openBotConversation', () => {
     await openBotConversation({ bot: {}, ui, sessions })
     expect(sessions.refresh).not.toHaveBeenCalled()
     expect(ui.openSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('questionCardsOf', () => {
+  it('normalizes multi-question cards and puts recommended options first', () => {
+    const result = questionCardsOf({
+      id: 'q1',
+      questions: [
+        {
+          id: 'scope',
+          question: '选范围',
+          header: '范围',
+          options: [
+            { label: '本月', description: 'd1' },
+            { label: '本季 (Recommended)', description: 'd2' }
+          ]
+        }
+      ]
+    })
+    expect(result.questions).toHaveLength(1)
+    const card = result.questions[0]
+    expect(card).toMatchObject({ id: 'scope', header: '范围', question: '选范围', multiSelect: false })
+    expect(card.options.map(option => option.label)).toEqual(['本季', '本月'])
+    expect(card.options[0]).toEqual({ label: '本季', description: 'd2', recommended: true })
+    expect(card.options[1]).toEqual({ label: '本月', description: 'd1', recommended: false })
+  })
+
+  it('keeps multiSelect and parses the legacy single-question shape', () => {
+    const result = questionCardsOf({
+      id: 'q2',
+      header: '执行方式',
+      question: '怎么做',
+      multiSelect: true,
+      options: ['自动', { label: '手动（推荐）', description: '自行确认' }, { label: '跳过', recommended: true }]
+    })
+    expect(result.questions).toHaveLength(1)
+    const card = result.questions[0]
+    expect(card.id).toBe('q2')
+    expect(card.multiSelect).toBe(true)
+    expect(card.options.map(option => option.label)).toEqual(['手动', '跳过', '自动'])
+    expect(card.options[0].recommended).toBe(true)
+    expect(card.options[1].recommended).toBe(true)
+    expect(card.options[2].recommended).toBe(false)
+  })
+
+  it('tolerates empty or malformed entries', () => {
+    expect(questionCardsOf(null)).toEqual({ questions: [] })
+    expect(questionCardsOf({})).toEqual({ questions: [] })
+  })
+})
+
+describe('needsYouItems and needsYouCount', () => {
+  const bots = [{ id: 'b1', name: '鹏宝', sessionId: 'session-b1' }]
+
+  it('sums approvals, questions, views and connector/secret inbox items', () => {
+    const input = {
+      approvals: [{ id: 'a1', botId: 'b1', tool: 'shell', reason: 'rm -rf', at: 10 }],
+      questions: {
+        'session-b1': { id: 'q1', question: '选范围', askedAt: 20, options: [{ label: '本月' }, { label: '本季 (Recommended)' }] },
+        s2: { id: 'q2', question: '确认吗', askedAt: 21 }
+      },
+      views: {
+        s3: { id: 'v1', title: '发布计划', body: '请确认', askedAt: 30, actions: [{ id: 'approve', label: '批准', primary: true }] }
+      },
+      inbox: {
+        groups: {
+          decide: [
+            { id: 'connector:r1', kind: 'connector', ref: 'r1', botId: 'b1', text: 'GitHub', at: 40 },
+            { id: 'secret:r2', kind: 'secret', ref: 'r2', botId: 'b1', text: 'API Key', at: 41 },
+            { id: 'approval:a1', kind: 'approval', ref: 'a1', botId: 'b1', at: 10 }
+          ]
+        },
+        items: [
+          { id: 'connector:r1', kind: 'connector', ref: 'r1', botId: 'b1', text: 'GitHub', at: 40 }
+        ]
+      },
+      bots
+    }
+    const items = needsYouItems(input)
+    expect(items.map(item => item.kind)).toEqual(['approval', 'question', 'question', 'view', 'connector', 'secret'])
+    expect(items.map(item => item.id)).toEqual(['a1', 'q1', 'q2', 'v1', 'connector:r1', 'secret:r2'])
+    expect(needsYouCount(input)).toBe(6)
+    const question = items.find(item => item.id === 'q1')
+    expect(question).toMatchObject({ kind: 'question', botId: 'b1', sessionId: 'session-b1', title: '选范围' })
+    expect(question.questions[0].options.map(option => option.label)).toEqual(['本季', '本月'])
+    const view = items.find(item => item.id === 'v1')
+    expect(view).toMatchObject({
+      kind: 'view',
+      botId: '',
+      sessionId: 's3',
+      title: '发布计划',
+      body: '请确认',
+      actions: [{ id: 'approve', label: '批准', primary: true }]
+    })
+  })
+
+  it('lists approval and question items together when both exist', () => {
+    const items = needsYouItems({
+      approvals: [{ id: 'a1', botId: 'b1', tool: 'shell', reason: 'ls' }],
+      questions: { 'session-b1': { id: 'q1', question: '选范围', options: ['本月'] } },
+      bots
+    })
+    expect(items.map(item => item.kind)).toEqual(['approval', 'question'])
+    expect(items[0]).toMatchObject({ kind: 'approval', id: 'a1', botId: 'b1', tool: 'shell', reason: 'ls' })
+    expect(needsYouCount({})).toBe(0)
+    expect(needsYouCount()).toBe(0)
+  })
+
+  it('accepts inbox list items grouped by item.group and derives view actions from a view tree', () => {
+    const items = needsYouItems({
+      inbox: {
+        items: [
+          { kind: 'connector', group: 'decide', ref: 'c1', botId: 'b1', text: 'Notion' },
+          { kind: 'approval', group: 'decide', ref: 'a9', botId: 'b1' }
+        ]
+      },
+      views: {
+        s9: {
+          id: 'v9',
+          title: '计划',
+          view: {
+            type: 'stack',
+            children: [
+              { type: 'text', text: '准备发布' },
+              { type: 'submit', id: 'go', label: '开始', primary: true }
+            ]
+          }
+        }
+      },
+      bots
+    })
+    expect(items.map(item => item.id)).toEqual(['v9', 'connector:c1'])
+    expect(items.map(item => item.kind)).toEqual(['view', 'connector'])
+    expect(items[0].body).toContain('准备发布')
+    expect(items[0].actions).toEqual([{ id: 'go', label: '开始', primary: true }])
+    expect(items[1]).toMatchObject({ kind: 'connector', id: 'connector:c1', botId: 'b1', title: 'Notion' })
   })
 })

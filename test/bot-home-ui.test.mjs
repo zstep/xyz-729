@@ -110,6 +110,7 @@ function snapshotFixture({
   bots = [],
   mainBotId = 'b1',
   work = { bots: {}, approvals: [] },
+  state = {},
   catalog = {},
   desktop = {}
 } = {}) {
@@ -121,7 +122,8 @@ function snapshotFixture({
         mainBotId,
         mainBotIds: mainBotId === null || mainBotId === undefined ? [] : [mainBotId],
         bots,
-        work
+        work,
+        ...state
       }
     },
     catalog: { status: 'ready', entries: [], categories: [], stale: false, ...catalog },
@@ -267,7 +269,7 @@ describe('bot home page', () => {
     expect(cards[0].textContent).toContain('上次聊到发布流程')
     expect(cards[1].textContent).toContain('等你审批')
     expect(cards[1].textContent).toContain('市场版 v1.3.0')
-    expect(cards[1].textContent).toContain('处理审批')
+    expect(cards[1].textContent).toContain('待你处理 1')
     expect(cards[0].querySelector('.dshBotsAvatarFallback')?.textContent).toBe('鹏')
     expect(runtime.avatar).toHaveBeenCalledWith('b2')
     expect(cards[1].querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA')
@@ -486,10 +488,10 @@ describe('bot home page', () => {
     await click(findButton(container.querySelector('[data-bot-card="b1"]'), '分享'))
     expect(onOpenPublish).toHaveBeenCalledWith(main)
 
-    await click(findButton(container.querySelector('[data-bot-card="b1"]'), '处理审批'))
-    const sheet = container.querySelector('[data-dsh-bots="approvals"]')
+    await click(findButton(container.querySelector('[data-bot-card="b1"]'), '待你处理'))
+    const sheet = container.querySelector('[data-dsh-bots="needs-you"]')
     expect(sheet).toBeTruthy()
-    expect(sheet.textContent).toContain('待处理审批')
+    expect(sheet.textContent).toContain('待你处理')
     expect(sheet.textContent).toContain('shell')
     expect(sheet.textContent).toContain('ls')
     await click(findButton(sheet, '拒绝'))
@@ -497,6 +499,59 @@ describe('bot home page', () => {
     expect(runtime.answerApproval).toHaveBeenCalledWith({ id: 'a1', choice: 'reject' })
     expect(store.refreshBots).toHaveBeenCalledTimes(1)
     expect(order).toEqual(['refresh-sessions', 'open', 'answer', 'refresh'])
+  })
+
+  it('card_shows_needs_you_for_questions_and_answers_through_runtime', async () => {
+    const main = botFixture({ id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: 'session-b1' })
+    const snapshot = snapshotFixture({
+      bots: [main],
+      mainBotId: 'b1',
+      work: { bots: {}, approvals: [] },
+      state: {
+        questions: {
+          'session-b1': {
+            id: 'q1',
+            header: '范围',
+            question: '选范围',
+            options: [{ label: '本月' }, { label: '本季 (Recommended)' }]
+          }
+        }
+      }
+    })
+    const store = createFakeStore(snapshot)
+    const runtime = {
+      avatar: vi.fn(async () => null),
+      answerQuestion: vi.fn(async () => true),
+      viewReply: vi.fn(async () => true),
+      dismissQuestion: vi.fn(async () => true),
+      dismissView: vi.fn(async () => true)
+    }
+    await renderPage(pageProps({ store, runtime }))
+    await flush()
+
+    const card = container.querySelector('[data-bot-card="b1"]')
+    expect(card.textContent).toContain('待你处理 1')
+    expect(card.querySelector('[data-bot-status]').getAttribute('data-bot-status')).toBe('approval')
+    await click(findButton(card, '待你处理'))
+    const sheet = container.querySelector('[data-dsh-bots="needs-you"]')
+    expect(sheet).toBeTruthy()
+    expect(sheet.textContent).toContain('选范围')
+    expect(sheet.textContent).toContain('推荐')
+    const options = [...sheet.querySelectorAll('[data-question-option]')]
+    expect(options.map(node => node.getAttribute('data-question-option'))).toEqual(['本季', '本月'])
+    await click(options[1])
+    await click(findButton(sheet, '提交'))
+    expect(runtime.answerQuestion).toHaveBeenCalledWith({
+      sessionId: 'session-b1',
+      questionId: 'q1',
+      answer: { selected: ['本月'] }
+    })
+    expect(store.refreshBots).toHaveBeenCalledTimes(1)
+    // Skipping sends no answer; the host's dismiss endpoint closes the card.
+    await click(findButton(sheet, '跳过'))
+    expect(runtime.dismissQuestion).toHaveBeenCalledWith('session-b1')
+    expect(runtime.answerQuestion).toHaveBeenCalledTimes(1)
+    expect(store.refreshBots).toHaveBeenCalledTimes(2)
   })
 
   it('approvals_sheet_groups_choices_and_reports_refusal', async () => {

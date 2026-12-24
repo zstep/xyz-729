@@ -209,3 +209,262 @@ export async function openBotConversation({ bot, ui, sessions } = {}) {
   if (typeof ui?.openSession !== 'function') return undefined
   return ui.openSession(sessionId, 'explicit-session')
 }
+const RECOMMENDED_SUFFIX = /(?:\s*\(recommended\)|\s*[（(]推荐[）)])\s*$/iu
+
+export function normalizeQuestionOptions(rawOptions) {
+  const list = Array.isArray(rawOptions) ? rawOptions : []
+  const options = []
+  for (const item of list) {
+    const rawLabel = typeof item === 'string'
+      ? item
+      : item !== null && typeof item === 'object' && typeof item.label === 'string'
+        ? item.label
+        : ''
+    let label = rawLabel.trim()
+    if (label === '') continue
+    let recommended = item !== null && typeof item === 'object' && item.recommended === true
+    if (RECOMMENDED_SUFFIX.test(label)) {
+      recommended = true
+      label = label.replace(RECOMMENDED_SUFFIX, '').trim()
+    }
+    if (label === '') continue
+    const description = item !== null && typeof item === 'object' && typeof item.description === 'string' && item.description.trim() !== ''
+      ? item.description.trim()
+      : undefined
+    options.push({ label, ...(description === undefined ? {} : { description }), recommended })
+  }
+  return options
+    .map((option, index) => ({ option, index }))
+    .sort((left, right) => (Number(right.option.recommended) - Number(left.option.recommended)) || (left.index - right.index))
+    .map(entry => entry.option)
+}
+
+export function questionCardsOf(entry) {
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return { questions: [] }
+  if (Array.isArray(entry.questions) && entry.questions.length > 0) {
+    const questions = []
+    entry.questions.forEach((raw, index) => {
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return
+      const id = stringId(raw.id) ?? stringId(entry.id) ?? `question-${index + 1}`
+      const multiSelect = raw.multiSelect !== undefined ? raw.multiSelect === true : entry.multiSelect === true
+      questions.push({
+        id,
+        header: typeof raw.header === 'string' ? raw.header.trim() : (typeof entry.header === 'string' ? entry.header.trim() : ''),
+        question: typeof raw.question === 'string' ? raw.question : (typeof raw.title === 'string' ? raw.title : ''),
+        options: normalizeQuestionOptions(raw.options ?? entry.options),
+        multiSelect
+      })
+    })
+    return { questions }
+  }
+  const id = stringId(entry.id)
+  const hasContent = id !== undefined
+    || typeof entry.question === 'string'
+    || typeof entry.title === 'string'
+    || Array.isArray(entry.options)
+  if (!hasContent) return { questions: [] }
+  return {
+    questions: [{
+      id: id ?? 'question',
+      header: typeof entry.header === 'string' ? entry.header.trim() : '',
+      question: typeof entry.question === 'string' ? entry.question : (typeof entry.title === 'string' ? entry.title : ''),
+      options: normalizeQuestionOptions(entry.options),
+      multiSelect: entry.multiSelect === true
+    }]
+  }
+}
+
+function cardEntriesOf(value, fallbackKey) {
+  if (Array.isArray(value)) {
+    return value.map((entry, index) => {
+      const key = entry !== null && typeof entry === 'object'
+        ? stringId(entry.sessionId) ?? stringId(entry.botId) ?? `${fallbackKey}-${index}`
+        : `${fallbackKey}-${index}`
+      return [key, entry]
+    })
+  }
+  if (value !== null && typeof value === 'object') return Object.entries(value)
+  return []
+}
+
+function inboxRawItems(inbox) {
+  if (inbox === null || typeof inbox !== 'object' || Array.isArray(inbox)) {
+    return Array.isArray(inbox) ? inbox : []
+  }
+  const collected = []
+  if (inbox.groups !== null && typeof inbox.groups === 'object' && !Array.isArray(inbox.groups)) {
+    for (const list of Object.values(inbox.groups)) {
+      if (Array.isArray(list)) collected.push(...list)
+    }
+  }
+  if (Array.isArray(inbox.items)) collected.push(...inbox.items)
+  return collected
+}
+
+const VIEW_ACTION_TYPES = new Set(['options', 'confirm', 'form', 'submit'])
+
+function walkView(node, onNode) {
+  if (node === null || node === undefined || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (const item of node) walkView(item, onNode)
+    return
+  }
+  onNode(node)
+  for (const key of ['children', 'items', 'tabs']) {
+    if (Array.isArray(node[key])) {
+      for (const child of node[key]) walkView(child, onNode)
+    }
+  }
+}
+
+function actionsFromView(view) {
+  const actions = []
+  walkView(view, node => {
+    const type = typeof node.type === 'string' ? node.type.trim().toLowerCase() : ''
+    if (!VIEW_ACTION_TYPES.has(type) || typeof node.id !== 'string' || node.id === '') return
+    const candidates = [node.label, node.confirmLabel, node.submitLabel, node.text]
+    const label = candidates.find(value => typeof value === 'string' && value.trim() !== '')
+    actions.push({
+      id: node.id,
+      label: label === undefined ? type : label.trim(),
+      primary: actions.length === 0
+    })
+  })
+  return actions
+}
+
+function bodyFromView(view) {
+  const parts = []
+  walkView(view, node => {
+    for (const key of ['text', 'caption']) {
+      if (typeof node[key] === 'string' && node[key].trim() !== '') {
+        parts.push(node[key].trim())
+        return
+      }
+    }
+  })
+  return parts.join('\n')
+}
+
+function normalizeViewActions(raw) {
+  if (!Array.isArray(raw)) return []
+  const actions = []
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim() !== '') {
+      actions.push({ id: item.trim(), label: item.trim(), primary: actions.length === 0 })
+      continue
+    }
+    if (item === null || typeof item !== 'object') continue
+    const id = stringId(item.id)
+    if (id === undefined) continue
+    const label = typeof item.label === 'string' && item.label.trim() !== '' ? item.label.trim() : id
+    actions.push({ id, label, primary: item.primary === true })
+  }
+  return actions
+}
+
+function finiteAt(value) {
+  const number = Number(value)
+  return Number.isFinite(number) ? number : 0
+}
+
+export function needsYouItems({ approvals = [], questions = {}, views = {}, inbox = null, bots = [] } = {}) {
+  const items = []
+  const botMap = buildBotSessionMap({ bots: Array.isArray(bots) ? bots : [] })
+  const botIdFor = (sessionId, explicit) => stringId(explicit) ?? (typeof sessionId === 'string' ? botMap.botOf(sessionId) : undefined) ?? ''
+
+  for (const approval of Array.isArray(approvals) ? approvals : []) {
+    if (approval === null || typeof approval !== 'object') continue
+    const id = stringId(approval.id)
+    if (id === undefined) continue
+    const tool = typeof approval.tool === 'string' && approval.tool.trim() !== '' ? approval.tool.trim() : undefined
+    const reason = typeof approval.reason === 'string' && approval.reason.trim() !== '' ? approval.reason.trim() : undefined
+    items.push({
+      kind: 'approval',
+      id,
+      botId: botIdFor(undefined, approval.botId),
+      title: reason ?? tool ?? id,
+      ...(tool === undefined ? {} : { tool }),
+      ...(reason === undefined ? {} : { reason }),
+      at: finiteAt(approval.at)
+    })
+  }
+
+  for (const [sessionId, entry] of cardEntriesOf(questions, 'question')) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const id = stringId(entry.id)
+    if (id === undefined) continue
+    const cards = questionCardsOf(entry).questions
+    const first = cards[0]
+    const title = first?.question || (typeof entry.question === 'string' ? entry.question : '') || (typeof entry.title === 'string' ? entry.title : '')
+    const body = typeof entry.detail === 'string' && entry.detail.trim() !== ''
+      ? entry.detail.trim()
+      : typeof entry.body === 'string' && entry.body.trim() !== ''
+        ? entry.body.trim()
+        : undefined
+    items.push({
+      kind: 'question',
+      id,
+      botId: botIdFor(sessionId, entry.botId),
+      sessionId,
+      title,
+      ...(body === undefined ? {} : { body }),
+      ...(first !== undefined && first.options.length > 0 ? { options: first.options } : {}),
+      questions: cards,
+      at: finiteAt(entry.askedAt ?? entry.at)
+    })
+  }
+
+  for (const [sessionId, entry] of cardEntriesOf(views, 'view')) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const id = stringId(entry.id)
+    if (id === undefined) continue
+    const derivedBody = typeof entry.body === 'string' && entry.body.trim() !== ''
+      ? entry.body.trim()
+      : bodyFromView(entry.view)
+    const title = typeof entry.title === 'string' && entry.title.trim() !== ''
+      ? entry.title.trim()
+      : (typeof entry.title === 'string' ? entry.title : '')
+    const actions = Array.isArray(entry.actions) ? normalizeViewActions(entry.actions) : actionsFromView(entry.view)
+    items.push({
+      kind: 'view',
+      id,
+      botId: botIdFor(sessionId, entry.botId),
+      sessionId,
+      title,
+      ...(derivedBody === '' ? {} : { body: derivedBody }),
+      actions,
+      at: finiteAt(entry.askedAt ?? entry.at)
+    })
+  }
+
+  const seenInbox = new Set()
+  const inboxItems = inboxRawItems(inbox)
+  inboxItems.forEach((raw, index) => {
+    if (raw === null || typeof raw !== 'object') return
+    const kind = raw.kind === 'connector' || raw.kind === 'secret' ? raw.kind : undefined
+    if (kind === undefined) return
+    const ref = stringId(raw.ref)
+    const id = stringId(raw.id) ?? `${kind}:${ref ?? raw.botId ?? index}`
+    const dedupeKey = `${kind}:${ref ?? id}`
+    if (seenInbox.has(dedupeKey)) return
+    seenInbox.add(dedupeKey)
+    const sessionId = stringId(raw.sessionId)
+    const title = [raw.text, raw.name, raw.connectorId, ref]
+      .find(value => typeof value === 'string' && value.trim() !== '')
+    items.push({
+      kind,
+      id,
+      botId: botIdFor(sessionId, raw.botId),
+      ...(sessionId === undefined ? {} : { sessionId }),
+      title: typeof title === 'string' ? title.trim() : '',
+      at: finiteAt(raw.at)
+    })
+  })
+
+  return items
+}
+
+export function needsYouCount(input) {
+  return needsYouItems(input ?? {}).length
+}

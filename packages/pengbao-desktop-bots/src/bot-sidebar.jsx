@@ -3,9 +3,12 @@ import {
   botStatusOf,
   buildBotSessionMap,
   groupSessionsByBot,
+  needsYouItems,
   openBotConversation,
   searchResultGroups
 } from './bot-model.js'
+import { NeedsYouSheet, hostQuestionAnswer } from './bot-cards.jsx'
+import { createBotRuntime } from './bot-runtime.js'
 import { resolveMessage } from './locales.js'
 
 function hostLocaleName(locale) {
@@ -169,6 +172,7 @@ export function BotWorkspacesCollection({
   store,
   sessions,
   ui,
+  runtime,
   t,
   locale,
   usePanelInfo,
@@ -179,6 +183,8 @@ export function BotWorkspacesCollection({
   const tr = React.useMemo(() => createTranslator(t, locale), [t, locale])
   const active = usePanelInfo ? usePanelInfo(info => info.activePanelId === null) : true
   const snapshot = useStoreSnapshot(store)
+  const [needsYouOpen, setNeedsYouOpen] = React.useState(false)
+  const effectiveRuntime = React.useMemo(() => runtime ?? createBotRuntime(), [runtime])
 
   const searching = mode === 'search'
   const derived = React.useMemo(() => {
@@ -222,14 +228,63 @@ export function BotWorkspacesCollection({
         mainBotId,
         ...(now === undefined ? {} : { now })
       })
+    const needsYou = needsYouItems({
+      approvals,
+      questions: state?.questions && typeof state.questions === 'object' ? state.questions : {},
+      views: state?.views && typeof state.views === 'object' ? state.views : {},
+      inbox: state?.live?.inbox ?? state?.inbox ?? null,
+      bots
+    })
     return {
       work,
       approvals,
+      bots,
+      needsYou,
       botGroups: Array.isArray(grouped?.botGroups) ? grouped.botGroups : [],
       history: Array.isArray(grouped?.history) ? grouped.history : []
     }
   }, [snapshot, store, mode, items, sessions, now, searching])
-  const { work, approvals, botGroups, history } = derived
+  const { work, approvals, bots, needsYou, botGroups, history } = derived
+
+  React.useEffect(() => {
+    if (needsYouOpen && needsYou.length === 0) setNeedsYouOpen(false)
+  }, [needsYouOpen, needsYou.length])
+
+  const refreshBots = React.useCallback(async () => {
+    if (store && typeof store.refreshBots === 'function') await store.refreshBots()
+  }, [store])
+  const handleAnswerApproval = React.useCallback(async args => {
+    if (store && typeof store.answerApproval === 'function') return store.answerApproval(args)
+    const result = await effectiveRuntime.answerApproval?.(args)
+    await refreshBots()
+    return result
+  }, [store, effectiveRuntime, refreshBots])
+  const handleAnswerQuestion = React.useCallback(async ({ sessionId, questionId, answer }) => {
+    const adapted = hostQuestionAnswer(answer, questionId)
+    const empty = adapted === null || typeof adapted !== 'object'
+      || ((Array.isArray(adapted.selected) ? adapted.selected.length : 0) === 0
+        && !(typeof adapted.custom === 'string' && adapted.custom.trim() !== ''))
+    let result
+    if (empty && typeof effectiveRuntime?.dismissQuestion === 'function') {
+      result = await effectiveRuntime.dismissQuestion(sessionId)
+    } else {
+      result = await effectiveRuntime?.answerQuestion?.({ sessionId, questionId, answer: adapted })
+    }
+    await refreshBots()
+    return result
+  }, [effectiveRuntime, refreshBots])
+  const handleAnswerView = React.useCallback(async ({ sessionId, viewId, action, values }) => {
+    const result = await effectiveRuntime.viewReply?.({ sessionId, viewId, action, values: values ?? {} })
+    await refreshBots()
+    return result
+  }, [effectiveRuntime, refreshBots])
+  const handleDismiss = React.useCallback(async ({ kind, sessionId }) => {
+    const result = kind === 'question'
+      ? await effectiveRuntime.dismissQuestion?.(sessionId)
+      : await effectiveRuntime.dismissView?.(sessionId)
+    await refreshBots()
+    return result
+  }, [effectiveRuntime, refreshBots])
   const projectsContent = typeof projects === 'function' ? projects(active) : null
   const showProjects = isNonEmptyNode(projectsContent)
   const pending = searching && searchPending === true
@@ -241,9 +296,15 @@ export function BotWorkspacesCollection({
     if (ui && typeof ui.startSession === 'function') ui.startSession()
   }
 
-  const handleOpenBot = bot => {
+  const handleOpenBot = React.useCallback(bot => {
     void Promise.resolve(openBotConversation({ bot, ui, sessions })).catch(() => {})
-  }
+  }, [ui, sessions])
+
+  const handleOpenNeedsYouBot = React.useCallback(botId => {
+    setNeedsYouOpen(false)
+    const bot = bots.find(candidate => candidate.id === botId)
+    if (bot) handleOpenBot(bot)
+  }, [bots, handleOpenBot])
 
   let body
   if (pending) {
@@ -259,7 +320,8 @@ export function BotWorkspacesCollection({
           const bot = group?.bot
           if (!bot || typeof bot !== 'object') return null
           const botId = typeof bot.id === 'string' ? bot.id : ''
-          const status = botStatusOf(bot.id, work, approvals)
+          const pendingForBot = needsYou.some(item => item.botId === botId)
+          const status = pendingForBot ? { status: 'approval' } : botStatusOf(bot.id, work, approvals)
           const statusKind = status?.status === 'approval' || status?.status === 'running' ? status.status : 'idle'
           const label = statusLabel(tr, status)
           return (
@@ -339,12 +401,40 @@ export function BotWorkspacesCollection({
           <span>{tr('sidebar.tempChat')}</span>
         </button>
       </div>
+      {needsYou.length > 0 ? (
+        <div className="dshBotsSidebarNeedsYou">
+          <button
+            type="button"
+            className="dshBotsSidebarNeedsYouBtn"
+            data-needs-you-count={needsYou.length}
+            aria-label={tr('needsYou.title')}
+            onClick={() => setNeedsYouOpen(true)}
+          >
+            <span>{tr('needsYou.title')}</span>
+            <span className="dshBotsBadge dshBotsBadgeApproval">{tr('needsYou.count', { count: needsYou.length })}</span>
+          </button>
+        </div>
+      ) : null}
       {body}
       {showProjects ? (
         <div className="dshBotsSidebarSection" data-bot-workspaces>
           <div className="dshBotsSidebarSectionTitle">{tr('sidebar.workspaces')}</div>
           {projectsContent}
         </div>
+      ) : null}
+      {needsYouOpen ? (
+        <NeedsYouSheet
+          items={needsYou}
+          bots={bots}
+          onAnswerApproval={handleAnswerApproval}
+          onAnswerQuestion={handleAnswerQuestion}
+          onAnswerView={handleAnswerView}
+          onDismiss={handleDismiss}
+          onOpenBot={handleOpenNeedsYouBot}
+          onClose={() => setNeedsYouOpen(false)}
+          t={tr}
+          locale={locale}
+        />
       ) : null}
     </div>
   )

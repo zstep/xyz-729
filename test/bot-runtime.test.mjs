@@ -303,6 +303,28 @@ describe('createBotRuntime', () => {
     ])
   })
 
+  it('sends decision card, view reply and dismiss endpoint payloads', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: true }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await runtime.answerQuestion({ sessionId: 's1', questionId: 'q1', answer: { selected: ['本月'], custom: '补充' } })
+    await runtime.viewReply({ sessionId: 's2', viewId: 'v1', action: 'approve', values: {} })
+    await runtime.dismissQuestion('s1')
+    await runtime.dismissView('s2')
+
+    expect(calls.map(call => call.body)).toEqual([
+      {
+        endpoint: 'answer-question',
+        payload: { sessionId: 's1', questionId: 'q1', answer: { selected: ['本月'], custom: '补充' } }
+      },
+      {
+        endpoint: 'view-reply',
+        payload: { sessionId: 's2', viewId: 'v1', action: 'approve', values: {} }
+      },
+      { endpoint: 'dismiss-question', payload: { sessionId: 's1' } },
+      { endpoint: 'dismiss-view', payload: { sessionId: 's2' } }
+    ])
+  })
+
   it('sends the browser status endpoint payload', async () => {
     const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: { available: true } }))
     const runtime = createBotRuntime({ fetchImpl })

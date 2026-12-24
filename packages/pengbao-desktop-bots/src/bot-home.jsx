@@ -1,5 +1,6 @@
 import React from 'react'
-import { botStatusOf, buildBotSessionMap, openBotConversation } from './bot-model.js'
+import { botStatusOf, buildBotSessionMap, needsYouItems, openBotConversation } from './bot-model.js'
+import { NeedsYouSheet, hostQuestionAnswer } from './bot-cards.jsx'
 import {
   CreateBotFromSessionDialog,
   HistorySection,
@@ -405,7 +406,7 @@ function BotCard({
   mainBotId,
   status,
   binding,
-  hasApproval,
+  needsYouCount,
   runtime,
   sessions,
   ui,
@@ -413,7 +414,7 @@ function BotCard({
   t,
   onOpenSettings,
   onOpenPublish,
-  onOpenApprovals
+  onOpenNeedsYou
 }) {
   const active = useActiveLocale(locale)
   const isMain = mainBotId !== null && mainBotId !== undefined && bot.id === mainBotId
@@ -462,9 +463,14 @@ function BotCard({
         <button type="button" className="dshBotsBtn dshBotsBtnSmall" onClick={() => onOpenPublish?.(bot)}>
           {t('home.share')}
         </button>
-        {hasApproval ? (
-          <button type="button" className="dshBotsBtn dshBotsBtnSmall dshBotsBtnDanger" onClick={() => onOpenApprovals?.()}>
-            {t('home.handleApproval')}
+        {needsYouCount > 0 ? (
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall dshBotsBtnDanger"
+            data-needs-you={needsYouCount}
+            onClick={() => onOpenNeedsYou?.()}
+          >
+            {t('home.needsYou', { count: needsYouCount })}
           </button>
         ) : null}
       </div>
@@ -827,7 +833,7 @@ export function BotHomePage({
   void onClearMenuAction
   const snapshot = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const t = useTranslator(locale, tProp)
-  const [approvalsOpen, setApprovalsOpen] = React.useState(false)
+  const [needsYouOpen, setNeedsYouOpen] = React.useState(false)
   const [guideError, setGuideError] = React.useState('')
   const state = snapshot.bots?.value ?? null
   const bots = Array.isArray(state?.bots)
@@ -839,6 +845,14 @@ export function BotHomePage({
   const approvals = Array.isArray(work.approvals)
     ? work.approvals.filter(item => item && typeof item === 'object')
     : []
+  const needsYou = needsYouItems({
+    approvals,
+    questions: state?.questions && typeof state.questions === 'object' ? state.questions : {},
+    views: state?.views && typeof state.views === 'object' ? state.views : {},
+    inbox: state?.live?.inbox ?? state?.inbox ?? null,
+    bots: ordered
+  })
+  const needsYouForBot = botId => needsYou.filter(item => item.botId === botId).length
   const bindings = snapshot.desktop?.bindings && typeof snapshot.desktop.bindings === 'object' ? snapshot.desktop.bindings : {}
   const desktopStatus = snapshot.desktop?.status
   const onboardingReady = desktopStatus === undefined || desktopStatus === 'ready'
@@ -852,8 +866,8 @@ export function BotHomePage({
   const historyContent = typeof historySlot === 'function' ? historySlot() : historySlot
 
   React.useEffect(() => {
-    if (approvalsOpen && approvals.length === 0) setApprovalsOpen(false)
-  }, [approvalsOpen, approvals.length])
+    if (needsYouOpen && needsYou.length === 0) setNeedsYouOpen(false)
+  }, [needsYouOpen, needsYou.length])
 
   const retryCatalog = React.useCallback(() => {
     if (typeof store.refreshCatalog === 'function') return store.refreshCatalog({ force: true })
@@ -863,35 +877,68 @@ export function BotHomePage({
     if (typeof store.refreshBots === 'function') return store.refreshBots()
     return undefined
   }, [store])
+  const refreshBots = React.useCallback(async () => {
+    if (typeof store.refreshBots === 'function') await store.refreshBots()
+  }, [store])
   const handleAnswer = React.useCallback(async args => {
     if (typeof store.answerApproval === 'function') return store.answerApproval(args)
     const result = await runtime?.answerApproval?.(args)
-    if (typeof store.refreshBots === 'function') await store.refreshBots()
+    await refreshBots()
     return result
-  }, [store, runtime])
+  }, [store, runtime, refreshBots])
+  const handleAnswerQuestion = React.useCallback(async ({ sessionId, questionId, answer }) => {
+    const adapted = hostQuestionAnswer(answer, questionId)
+    const empty = adapted === null || typeof adapted !== 'object'
+      || ((Array.isArray(adapted.selected) ? adapted.selected.length : 0) === 0
+        && !(typeof adapted.custom === 'string' && adapted.custom.trim() !== ''))
+    let result
+    if (empty && typeof runtime?.dismissQuestion === 'function') {
+      result = await runtime.dismissQuestion(sessionId)
+    } else {
+      result = await runtime?.answerQuestion?.({ sessionId, questionId, answer: adapted })
+    }
+    await refreshBots()
+    return result
+  }, [runtime, refreshBots])
+  const handleAnswerView = React.useCallback(async ({ sessionId, viewId, action, values }) => {
+    const result = await runtime?.viewReply?.({ sessionId, viewId, action, values: values ?? {} })
+    await refreshBots()
+    return result
+  }, [runtime, refreshBots])
+  const handleDismiss = React.useCallback(async ({ kind, sessionId }) => {
+    const result = kind === 'question'
+      ? await runtime?.dismissQuestion?.(sessionId)
+      : await runtime?.dismissView?.(sessionId)
+    await refreshBots()
+    return result
+  }, [runtime, refreshBots])
 
   let myBotsBody
   if (ordered.length > 0) {
     myBotsBody = (
       <div className="dshBotsGrid">
-        {ordered.map(bot => (
-          <BotCard
-            key={bot.id}
-            bot={bot}
-            mainBotId={mainBotId}
-            status={botStatusOf(bot.id, work, approvals)}
-            binding={bindingForBot(bindings, bot.id)}
-            hasApproval={approvals.some(item => item.botId === bot.id)}
-            runtime={runtime}
-            sessions={sessions}
-            ui={ui}
-            locale={locale}
-            t={t}
-            onOpenSettings={onOpenSettings}
-            onOpenPublish={onOpenPublish}
-            onOpenApprovals={() => setApprovalsOpen(true)}
-          />
-        ))}
+        {ordered.map(bot => {
+          const pendingCount = needsYouForBot(bot.id)
+          const status = pendingCount > 0 ? { status: 'approval' } : botStatusOf(bot.id, work, approvals)
+          return (
+            <BotCard
+              key={bot.id}
+              bot={bot}
+              mainBotId={mainBotId}
+              status={status}
+              binding={bindingForBot(bindings, bot.id)}
+              needsYouCount={pendingCount}
+              runtime={runtime}
+              sessions={sessions}
+              ui={ui}
+              locale={locale}
+              t={t}
+              onOpenSettings={onOpenSettings}
+              onOpenPublish={onOpenPublish}
+              onOpenNeedsYou={() => setNeedsYouOpen(true)}
+            />
+          )
+        })}
       </div>
     )
   } else if (botsStatus === 'loading' || botsStatus === 'idle') {
@@ -1002,12 +1049,20 @@ export function BotHomePage({
           <span className="dshBotsHint">{t('home.tempHint')}</span>
         </div>
       </section>
-      {approvalsOpen ? (
-        <ApprovalsSheet
-          approvals={approvals}
+      {needsYouOpen ? (
+        <NeedsYouSheet
+          items={needsYou}
           bots={ordered}
-          onAnswer={handleAnswer}
-          onClose={() => setApprovalsOpen(false)}
+          onAnswerApproval={handleAnswer}
+          onAnswerQuestion={handleAnswerQuestion}
+          onAnswerView={handleAnswerView}
+          onDismiss={handleDismiss}
+          onOpenBot={botId => {
+            setNeedsYouOpen(false)
+            const bot = ordered.find(candidate => candidate.id === botId)
+            if (bot) onOpenSettings?.(bot)
+          }}
+          onClose={() => setNeedsYouOpen(false)}
           t={t}
           locale={locale}
         />

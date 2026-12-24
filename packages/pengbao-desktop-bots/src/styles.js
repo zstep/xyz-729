@@ -1006,6 +1006,138 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
+.dshBotsSidebarNeedsYou {
+  padding: 2px 4px 6px;
+}
+.dshBotsSidebarNeedsYouBtn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--dsw-static-amber-600) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-static-amber-600) 10%, transparent);
+  color: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.dshBotsNeedsYouItem {
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dshBotsBadgeRecommended {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
+}
+.dshBotsApprovalCard,
+.dshBotsQuestionCard,
+.dshBotsViewCard,
+.dshBotsRequestCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsQuestionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dshBotsQuestionTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsQuestionOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dshBotsQuestionOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.dshBotsQuestionOptionBtn {
+  appearance: none;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.dshBotsQuestionOptionSelected {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+}
+.dshBotsQuestionOptionLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsQuestionOptionDesc {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsQuestionCustom {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsQuestionInput {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dshBotsQuestionInput::placeholder {
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
+}
+.dshBotsViewBody {
+  margin: 0;
+}
+.dshBotsSidebarNeedsYouBtn:focus-visible,
+.dshBotsQuestionOptionBtn:focus-visible,
+.dshBotsQuestionInput:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .dshBotsSidebarNeedsYouBtn:hover {
+    background: color-mix(in srgb, var(--dsw-static-amber-600) 16%, transparent);
+  }
+  .dshBotsQuestionOptionBtn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    border-color: var(--dsw-alias-border-l4);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .dshBotsCard,
   .dshBotsBtn,
@@ -1013,6 +1145,8 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsListItem,
   .dshBotsSidebarTempBtn,
   .dshBotsSidebarBotHead,
+  .dshBotsSidebarNeedsYouBtn,
+  .dshBotsQuestionOptionBtn,
   .dshBotsMenuItem,
   .dshBotsHistoryRow {
     transition: none;

@@ -85,6 +85,23 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     answerApproval({ id, choice } = {}) {
       return call('approval-answer', { id, choice })
     },
+    answerQuestion({ sessionId, questionId, answer } = {}) {
+      return call('answer-question', { sessionId, questionId, answer })
+    },
+    viewReply({ sessionId, viewId, action, values } = {}) {
+      return call('view-reply', {
+        sessionId,
+        viewId,
+        action,
+        values: values === undefined || values === null ? {} : values
+      })
+    },
+    dismissQuestion(sessionId) {
+      return call('dismiss-question', { sessionId })
+    },
+    dismissView(sessionId) {
+      return call('dismiss-view', { sessionId })
+    },
     avatar(botId) {
       return call('avatar', { botId })
     },
