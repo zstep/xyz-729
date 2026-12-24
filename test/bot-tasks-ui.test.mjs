@@ -451,7 +451,8 @@ describe('BotTasksSection', () => {
     const pausedNext = paused.querySelector('[data-schedule-next]')
     expect(pausedNext).toBeTruthy()
     expect(pausedNext.getAttribute('data-schedule-next')).toBe('paused')
-    expect(pausedNext.textContent).not.toBe(resolveMessage('zh', 'settings.nextWakeDue'))
+    expect(pausedNext.textContent).toBe(resolveMessage('zh', 'settings.taskStatePaused'))
+    expect(pausedNext.textContent).not.toContain('下次唤醒')
   })
 
   it('creates daily and every schedules from the form and rejects invalid triggers', async () => {

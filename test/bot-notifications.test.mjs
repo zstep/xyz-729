@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notificationEventsOf } from '../packages/pengbao-desktop-bots/src/bot-model.js'
 import { createBotNotifier } from '../packages/pengbao-desktop-bots/src/bot-notifications.js'
+import { createBotFeed } from '../packages/pengbao-desktop-bots/src/bot-feed.js'
 import { createBotsStore } from '../packages/pengbao-desktop-bots/src/store.js'
 import { resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 
@@ -367,6 +368,115 @@ describe('createBotNotifier', () => {
       { bots }
     )
     expect(normal.completed.map(event => event.key)).toEqual(['completed:b1'])
+  })
+
+  it('consumes a schedule hint when the scheduled run ends by asking a question', () => {
+    const { notifier } = makeNotifier()
+    notifier.noteFeedEvent('message', {
+      botId: 'b1',
+      sessionId: 's-b1',
+      item: { kind: 'event', role: 'schedule', text: '每日汇总' }
+    })
+    const added = notifier.notifySnapshot(
+      snapshotOf({ bots, work: { bots: { b1: { tool: 'bash' } }, approvals: [] } }),
+      snapshotOf({
+        bots,
+        work: { bots: {}, approvals: [] },
+        questions: { 's-b1': { id: 'q-schedule', question: '继续吗？' } }
+      }),
+      { bots }
+    )
+    expect(added.added.map(event => event.key)).toEqual(['question:q-schedule'])
+    expect(added.completed).toEqual([])
+
+    const normal = notifier.notifySnapshot(
+      snapshotOf({ bots, work: { bots: { b1: { tool: 'bash' } }, approvals: [] } }),
+      snapshotOf({ bots, work: { bots: {}, approvals: [] } }),
+      { bots }
+    )
+    expect(normal.completed.map(event => event.key)).toEqual(['completed:b1'])
+  })
+
+  it('clears a schedule hint after an observed run ends without a completion event', () => {
+    const { notifier } = makeNotifier()
+    notifier.noteFeedEvent('message', {
+      botId: 'b1',
+      sessionId: 's-b1',
+      item: { kind: 'event', role: 'schedule', text: '每日汇总' }
+    })
+    notifier.notifySnapshot(
+      snapshotOf({ bots, work: { bots: {}, approvals: [] } }),
+      snapshotOf({ bots, work: { bots: { b1: { tool: 'bash' } }, approvals: [] } }),
+      { bots }
+    )
+    notifier.notifySnapshot(
+      snapshotOf({ bots, work: { bots: {}, approvals: [] } }),
+      snapshotOf({ bots, work: { bots: {}, approvals: [] } }),
+      { bots }
+    )
+    const normal = notifier.notifySnapshot(
+      snapshotOf({ bots, work: { bots: { b1: { tool: 'bash' } }, approvals: [] } }),
+      snapshotOf({ bots, work: { bots: {}, approvals: [] } }),
+      { bots }
+    )
+    expect(normal.completed.map(event => event.key)).toEqual(['completed:b1'])
+  })
+
+  it('keeps a schedule message delivered before a live event inside the feed merge window', async () => {
+    vi.useFakeTimers()
+    const encoder = new TextEncoder()
+    let controller
+    const stream = new ReadableStream({
+      start(next) {
+        controller = next
+      }
+    })
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, body: stream }))
+    const notifier = createBotNotifier({
+      windowRef: { Notification: FakeNotification },
+      docRef: { hidden: true },
+      onOpen: vi.fn(),
+      locale: 'zh'
+    })
+    const seen = []
+    const feed = createBotFeed({
+      fetchImpl,
+      onEvent: (event, data) => {
+        seen.push(event)
+        notifier.noteFeedEvent(event, data)
+      }
+    })
+    const flushPromises = async () => {
+      for (let index = 0; index < 12; index += 1) await Promise.resolve()
+    }
+    try {
+      feed.start()
+      await flushPromises()
+      controller.enqueue(encoder.encode('event: hello\ndata: {}\n\n'))
+      await flushPromises()
+      controller.enqueue(encoder.encode(
+        `event: message\ndata: ${JSON.stringify({
+          botId: 'b1',
+          sessionId: 's-b1',
+          item: { kind: 'event', role: 'schedule', text: '每日汇总' }
+        })}\n\n`
+      ))
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(100)
+      controller.enqueue(encoder.encode('event: live\ndata: {}\n\n'))
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(300)
+
+      expect(seen).toContain('message')
+      const result = notifier.notifySnapshot(
+        snapshotOf({ bots, work: { bots: { b1: { tool: 'bash' } }, approvals: [] } }),
+        snapshotOf({ bots, work: { bots: {}, approvals: [] } }),
+        { bots }
+      )
+      expect(result.completed.map(event => event.key)).toEqual(['schedule:b1'])
+    } finally {
+      feed.stop()
+    }
   })
 
   it('swallows notification failures and missing constructors without throwing', () => {

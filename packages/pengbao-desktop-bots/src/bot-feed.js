@@ -1,4 +1,7 @@
-const MERGED_EVENTS = new Set(['revision', 'live', 'message', 'send-confirmed'])
+// `message` is never coalesced: the feed carries schedule reminder delivery
+// markers on it, and a following `live` event must not replace it before it is
+// delivered (the store has its own refresh debounce).
+const MERGED_EVENTS = new Set(['revision', 'live', 'send-confirmed'])
 const MERGE_WINDOW_MS = 300
 const SSE_RETRY_MS = 30_000
 
@@ -66,6 +69,7 @@ export function createBotFeed({
   onStatus,
   refresh,
   pollMs = 2000,
+  hiddenPollMs = 15_000,
   helloTimeoutMs = 5000,
   reconnectMs = 1000
 } = {}) {
@@ -80,6 +84,7 @@ export function createBotFeed({
   let retryTimer = null
   let mergeTimer = null
   let pendingEvent = null
+  let lastPollAt = 0
   let handlers = { onEvent, onStatus, refresh }
 
   const emitStatus = next => {
@@ -165,7 +170,12 @@ export function createBotFeed({
 
   const pollTick = () => {
     if (stopped || mode !== 'polling') return
-    if (globalThis.document?.hidden === true) return
+    const nowMs = Date.now()
+    // A hidden window still polls at a lower frequency: the store only learns
+    // about new pending items and finished runs by refreshing, and desktop
+    // notifications are raised only while hidden.
+    if (globalThis.document?.hidden === true && nowMs - lastPollAt < hiddenPollMs) return
+    lastPollAt = nowMs
     invoke(handlers.refresh)
   }
 
@@ -178,6 +188,7 @@ export function createBotFeed({
     if (stopped) return
     if (mode !== 'polling') {
       mode = 'polling'
+      lastPollAt = Date.now()
       emitStatus('polling')
     }
     if (pollTimer === null) pollTimer = setInterval(pollTick, pollMs)

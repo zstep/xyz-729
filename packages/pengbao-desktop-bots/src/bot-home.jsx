@@ -1062,6 +1062,11 @@ export function BotHomePage({
             const bot = ordered.find(candidate => candidate.id === botId)
             if (bot) onOpenSettings?.(bot)
           }}
+          onOpenSettings={botId => {
+            setNeedsYouOpen(false)
+            const bot = ordered.find(candidate => candidate.id === botId)
+            if (bot) onOpenSettings?.(bot)
+          }}
           onClose={() => setNeedsYouOpen(false)}
           t={t}
           locale={locale}

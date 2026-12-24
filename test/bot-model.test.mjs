@@ -306,8 +306,25 @@ describe('questionCardsOf', () => {
     const card = result.questions[0]
     expect(card).toMatchObject({ id: 'scope', header: '范围', question: '选范围', multiSelect: false })
     expect(card.options.map(option => option.label)).toEqual(['本季', '本月'])
-    expect(card.options[0]).toEqual({ label: '本季', description: 'd2', recommended: true })
+    expect(card.options[0]).toEqual({
+      label: '本季',
+      rawLabel: '本季 (Recommended)',
+      description: 'd2',
+      recommended: true
+    })
     expect(card.options[1]).toEqual({ label: '本月', description: 'd1', recommended: false })
+  })
+
+  it('keeps raw host labels for trimmed and recommended options', () => {
+    const result = questionCardsOf({
+      id: 'q3',
+      options: ['自动', { label: '手动（推荐）', description: '自行确认' }, { label: ' 跳过 ' }, { label: '完成', recommended: true }]
+    })
+    const options = result.questions[0].options
+    expect(options.map(option => option.label)).toEqual(['手动', '完成', '自动', '跳过'])
+    expect(options.find(option => option.label === '手动').rawLabel).toBe('手动（推荐）')
+    expect(options.find(option => option.label === '完成').rawLabel).toBeUndefined()
+    expect(options.find(option => option.label === '跳过').rawLabel).toBe(' 跳过 ')
   })
 
   it('keeps multiSelect and parses the legacy single-question shape', () => {
@@ -485,7 +502,59 @@ describe('needsYouItems and needsYouCount', () => {
     expect(items.map(item => item.id)).toEqual(['v9', 'connector:c1'])
     expect(items.map(item => item.kind)).toEqual(['view', 'connector'])
     expect(items[0].body).toContain('准备发布')
-    expect(items[0].actions).toEqual([{ id: 'go', label: '开始', primary: true }])
+    expect(items[0].actions).toEqual([{ id: 'go', label: '开始', primary: true, type: 'submit' }])
     expect(items[1]).toMatchObject({ kind: 'connector', id: 'connector:c1', botId: 'b1', title: 'Notion' })
+  })
+
+  it('derives typed actions for options, confirm and form nodes of a view', () => {
+    const items = needsYouItems({
+      views: {
+        s1: {
+          id: 'v2',
+          title: '发布',
+          view: {
+            type: 'stack',
+            children: [
+              { type: 'text', text: '确认发布' },
+              { type: 'confirm', id: 'ok', confirmLabel: '发布', cancelLabel: '取消' },
+              { type: 'form', id: 'f1', fields: [{ id: 'note', label: '备注' }], cancelLabel: '放弃' },
+              { type: 'options', id: 'pick', label: '选择范围', options: [{ label: '本月' }, { label: '本季' }], multi: true }
+            ]
+          }
+        }
+      },
+      bots: []
+    })
+    const view = items.find(item => item.id === 'v2')
+    expect(view.actions).toEqual([
+      { id: 'ok', label: '发布', cancelLabel: '取消', primary: true, type: 'confirm' },
+      { id: 'f1', label: '放弃', primary: false, type: 'form', canceled: true },
+      { id: 'pick', label: '选择范围', primary: true, type: 'options', multi: true, options: ['本月', '本季'] }
+    ])
+  })
+
+  it('preserves explicit view action types and drops nothing from typed option actions', () => {
+    const items = needsYouItems({
+      views: {
+        s1: {
+          id: 'v3',
+          title: '自定义',
+          actions: [
+            { id: 'ok', label: '确认', type: 'confirm', primary: true },
+            { id: 'skip', label: '跳过', type: 'form', canceled: true },
+            { id: 'pick', label: '提交选择', type: 'options', multi: false, options: ['甲', '乙'] },
+            { id: 'odd', label: '未知', type: 'slider' }
+          ]
+        }
+      },
+      bots: []
+    })
+    const view = items.find(item => item.id === 'v3')
+    expect(view.actions).toEqual([
+      { id: 'ok', label: '确认', primary: true, type: 'confirm', confirmed: true },
+      { id: 'skip', label: '跳过', primary: false, type: 'form', canceled: true },
+      { id: 'pick', label: '提交选择', primary: false, type: 'options', multi: false, options: ['甲', '乙'] },
+      { id: 'odd', label: '未知', primary: false, type: 'slider' }
+    ])
   })
 })

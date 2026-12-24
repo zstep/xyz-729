@@ -738,7 +738,9 @@ export function BotTasksSection({
             >
               {next.due
                 ? tr('settings.nextWakeDue')
-                : tr('settings.nextRunAt', { time: scheduledAt })}
+                : next.mode === 'paused'
+                  ? tr('settings.taskStatePaused')
+                  : tr('settings.nextRunAt', { time: scheduledAt })}
             </span>
           ) : null}
         </div>

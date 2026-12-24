@@ -114,9 +114,12 @@ export function QuestionCard({ item, onAnswerQuestion, onDismiss, t, locale }) {
   function answersOf(skip) {
     return questions.map(question => {
       const picked = Array.isArray(selected[question.id]) ? selected[question.id] : []
+      // The host validates `selected` against the raw option labels; options
+      // whose display label dropped a "(Recommended)" suffix keep that raw
+      // label in `rawLabel`.
       const ordered = question.options
-        .map(option => option.label)
-        .filter(label => picked.includes(label))
+        .filter(option => picked.includes(option.label))
+        .map(option => option.rawLabel ?? option.label)
       const answer = {
         id: question.id,
         selected: skip ? [] : ordered
@@ -129,8 +132,20 @@ export function QuestionCard({ item, onAnswerQuestion, onDismiss, t, locale }) {
     })
   }
 
+  function isComplete() {
+    return questions.every(question => {
+      const picked = Array.isArray(selected[question.id]) ? selected[question.id] : []
+      const text = typeof custom[question.id] === 'string' ? custom[question.id].trim() : ''
+      return picked.length > 0 || text !== ''
+    })
+  }
+
   async function submit(skip) {
     if (busy) return
+    if (!skip && !isComplete()) {
+      setError(tr('needsYou.questionRequired'))
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -160,6 +175,9 @@ export function QuestionCard({ item, onAnswerQuestion, onDismiss, t, locale }) {
           {tr('needsYou.questionDismiss')}
         </button>
       </div>
+      {typeof item.body === 'string' && item.body !== '' ? (
+        <p className="dshBotsCardDesc" data-question-body>{item.body}</p>
+      ) : null}
       {questions.map(question => {
         const picked = Array.isArray(selected[question.id]) ? selected[question.id] : []
         return (
@@ -270,13 +288,22 @@ export function QuestionCard({ item, onAnswerQuestion, onDismiss, t, locale }) {
   )
 }
 
+const VIEW_SUPPORTED_ACTION_TYPES = new Set(['submit', 'confirm', 'form', 'options'])
+
+function viewOptionLabel(option) {
+  if (typeof option === 'string') return option
+  if (option !== null && typeof option === 'object' && typeof option.label === 'string') return option.label
+  return ''
+}
+
 export function ViewCard({ item, onAnswerView, onDismiss, t, locale }) {
   const tr = useTranslator(locale, t)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
+  const [optionSelected, setOptionSelected] = React.useState({})
   const actions = Array.isArray(item.actions) ? item.actions : []
 
-  async function handleAction(action) {
+  async function handleAction(action, values = {}) {
     if (busy) return
     setBusy(true)
     setError('')
@@ -285,13 +312,141 @@ export function ViewCard({ item, onAnswerView, onDismiss, t, locale }) {
         sessionId: item.sessionId,
         viewId: item.id,
         action: action.id,
-        values: {}
+        values
       })
     } catch (failure) {
       setError(displayError(tr, failure))
     } finally {
       setBusy(false)
     }
+  }
+
+  function toggleOption(action, label) {
+    setOptionSelected(prev => {
+      const current = Array.isArray(prev[action.id]) ? prev[action.id] : []
+      if (action.multi === true) {
+        return { ...prev, [action.id]: current.includes(label) ? current.filter(value => value !== label) : [...current, label] }
+      }
+      return { ...prev, [action.id]: [label] }
+    })
+  }
+
+  function renderAction(action, index) {
+    const type = typeof action.type === 'string' && action.type !== '' ? action.type : 'submit'
+    const key = `${action.id}-${type}-${index}`
+    if (!VIEW_SUPPORTED_ACTION_TYPES.has(type)) {
+      return (
+        <p key={key} className="dshBotsHint" data-view-unsupported={action.id}>
+          {tr('needsYou.viewReplyInChat')}
+        </p>
+      )
+    }
+    if (type === 'confirm') {
+      const confirmLabel = typeof action.label === 'string' && action.label !== '' ? action.label : tr('needsYou.viewConfirm')
+      const cancelLabel = typeof action.cancelLabel === 'string' && action.cancelLabel !== '' ? action.cancelLabel : tr('needsYou.viewCancel')
+      return (
+        <div key={key} className="dshBotsCardActions" data-view-action={action.id} data-view-action-type="confirm">
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall dshBotsBtnPrimary"
+            data-view-confirm="true"
+            disabled={busy}
+            onClick={() => { void handleAction(action, { confirmed: true }) }}
+          >
+            {confirmLabel}
+          </button>
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-view-confirm="false"
+            disabled={busy}
+            onClick={() => { void handleAction(action, { confirmed: false }) }}
+          >
+            {cancelLabel}
+          </button>
+        </div>
+      )
+    }
+    if (type === 'form') {
+      const cancelLabel = typeof action.label === 'string' && action.label !== '' ? action.label : tr('needsYou.viewCancel')
+      return (
+        <div key={key} className="dshBotsViewActionGroup" data-view-action={action.id} data-view-action-type="form">
+          <p className="dshBotsHint" data-view-form-hint>{tr('needsYou.viewFormHint')}</p>
+          <div className="dshBotsCardActions">
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-view-cancel="true"
+              disabled={busy}
+              onClick={() => { void handleAction(action, { canceled: true }) }}
+            >
+              {cancelLabel}
+            </button>
+          </div>
+        </div>
+      )
+    }
+    if (type === 'options') {
+      const options = (Array.isArray(action.options) ? action.options : []).map(viewOptionLabel).filter(label => label !== '')
+      if (options.length === 0) {
+        return (
+          <p key={key} className="dshBotsHint" data-view-unsupported={action.id}>
+            {tr('needsYou.viewReplyInChat')}
+          </p>
+        )
+      }
+      const picked = Array.isArray(optionSelected[action.id]) ? optionSelected[action.id] : []
+      return (
+        <div key={key} className="dshBotsViewActionGroup" data-view-action={action.id} data-view-action-type="options">
+          <div
+            className="dshBotsQuestionOptions"
+            role={action.multi === true ? 'group' : 'radiogroup'}
+            aria-label={typeof action.label === 'string' && action.label !== '' ? action.label : tr('needsYou.title')}
+          >
+            {options.map(option => {
+              const active = picked.includes(option)
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  className={`dshBotsQuestionOption dshBotsQuestionOptionBtn${active ? ' dshBotsQuestionOptionSelected' : ''}`}
+                  data-view-option={option}
+                  data-selected={active ? 'true' : 'false'}
+                  aria-pressed={active}
+                  disabled={busy}
+                  onClick={() => toggleOption(action, option)}
+                >
+                  {option}
+                </button>
+              )
+            })}
+          </div>
+          <div className="dshBotsCardActions">
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall dshBotsBtnPrimary"
+              data-view-action-submit={action.id}
+              disabled={busy || picked.length === 0}
+              onClick={() => { void handleAction(action, { selected: picked }) }}
+            >
+              {typeof action.label === 'string' && action.label !== '' ? action.label : tr('needsYou.viewSubmit')}
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div key={key} className="dshBotsCardActions" data-view-action={action.id} data-view-action-type="submit">
+        <button
+          type="button"
+          className={`dshBotsBtn dshBotsBtnSmall${action.primary ? ' dshBotsBtnPrimary' : ''}`}
+          disabled={busy}
+          onClick={() => { void handleAction(action, {}) }}
+        >
+          {typeof action.label === 'string' && action.label !== '' ? action.label : tr('needsYou.viewSubmit')}
+        </button>
+      </div>
+    )
   }
 
   return (
@@ -312,18 +467,8 @@ export function ViewCard({ item, onAnswerView, onDismiss, t, locale }) {
         <p className="dshBotsCardDesc dshBotsViewBody">{item.body}</p>
       ) : null}
       {actions.length > 0 ? (
-        <div className="dshBotsCardActions">
-          {actions.map(action => (
-            <button
-              key={action.id}
-              type="button"
-              className={`dshBotsBtn dshBotsBtnSmall${action.primary ? ' dshBotsBtnPrimary' : ''}`}
-              disabled={busy}
-              onClick={() => { void handleAction(action) }}
-            >
-              {typeof action.label === 'string' && action.label !== '' ? action.label : tr('needsYou.viewSubmit')}
-            </button>
-          ))}
+        <div className="dshBotsViewActions">
+          {actions.map((action, index) => renderAction(action, index))}
         </div>
       ) : null}
       {error !== '' ? <p className="dshBotsError" role="alert">{error}</p> : null}
@@ -389,11 +534,14 @@ export function ApprovalCard({ item, onAnswerApproval, t, locale }) {
   )
 }
 
-export function RequestCard({ item, onOpenBot, t, locale }) {
+export function RequestCard({ item, onOpenBot, onOpenSettings, t, locale }) {
   const tr = useTranslator(locale, t)
   const isSecret = item.kind === 'secret'
   const badge = isSecret ? tr('needsYou.secretBadge') : tr('needsYou.connectorBadge')
-  const goLabel = isSecret ? tr('needsYou.secretGoToSettings') : tr('needsYou.connectorGoToSettings')
+  const opensSettings = typeof onOpenSettings === 'function'
+  const goLabel = opensSettings
+    ? (isSecret ? tr('needsYou.secretGoToSettings') : tr('needsYou.connectorGoToSettings'))
+    : tr('needsYou.openBot')
   return (
     <div className="dshBotsRequestCard" data-needs-you-request={item.kind}>
       <div className="dshBotsRow">
@@ -404,7 +552,11 @@ export function RequestCard({ item, onOpenBot, t, locale }) {
         <button
           type="button"
           className="dshBotsBtn dshBotsBtnSmall dshBotsBtnPrimary"
-          onClick={() => onOpenBot?.(item.botId)}
+          data-needs-you-request-action={opensSettings ? 'settings' : 'open'}
+          onClick={() => {
+            if (opensSettings) onOpenSettings(item.botId)
+            else onOpenBot?.(item.botId)
+          }}
         >
           {goLabel}
         </button>
@@ -414,7 +566,7 @@ export function RequestCard({ item, onOpenBot, t, locale }) {
 }
 
 function cardForItem(item, props) {
-  const { onAnswerApproval, onAnswerQuestion, onAnswerView, onDismiss, onOpenBot, t, locale } = props
+  const { onAnswerApproval, onAnswerQuestion, onAnswerView, onDismiss, onOpenBot, onOpenSettings, t, locale } = props
   if (item.kind === 'approval') {
     return <ApprovalCard item={item} onAnswerApproval={onAnswerApproval} t={t} locale={locale} />
   }
@@ -424,7 +576,7 @@ function cardForItem(item, props) {
   if (item.kind === 'view') {
     return <ViewCard item={item} onAnswerView={onAnswerView} onDismiss={onDismiss} t={t} locale={locale} />
   }
-  return <RequestCard item={item} onOpenBot={onOpenBot} t={t} locale={locale} />
+  return <RequestCard item={item} onOpenBot={onOpenBot} onOpenSettings={onOpenSettings} t={t} locale={locale} />
 }
 
 export function NeedsYouSheet({
@@ -435,6 +587,7 @@ export function NeedsYouSheet({
   onAnswerView,
   onDismiss,
   onOpenBot,
+  onOpenSettings,
   onClose,
   t,
   locale
@@ -460,7 +613,7 @@ export function NeedsYouSheet({
     }
     group.items.push(item)
   }
-  const cardProps = { onAnswerApproval, onAnswerQuestion, onAnswerView, onDismiss, onOpenBot, t, locale }
+  const cardProps = { onAnswerApproval, onAnswerQuestion, onAnswerView, onDismiss, onOpenBot, onOpenSettings, t, locale }
 
   return (
     <div className="dshBotsModalBackdrop" data-dsh-bots="needs-you" role="presentation">

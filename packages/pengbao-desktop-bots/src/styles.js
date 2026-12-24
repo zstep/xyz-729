@@ -1123,6 +1123,16 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
 .dshBotsViewBody {
   margin: 0;
 }
+.dshBotsViewActions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dshBotsViewActionGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .dshBotsSidebarNeedsYouBtn:focus-visible,
 .dshBotsQuestionOptionBtn:focus-visible,
 .dshBotsQuestionInput:focus-visible {

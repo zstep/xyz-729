@@ -176,7 +176,8 @@ export function BotWorkspacesCollection({
   t,
   locale,
   usePanelInfo,
-  now
+  now,
+  onOpenSettings
 }) {
   void query
   void archivedOnly
@@ -431,6 +432,7 @@ export function BotWorkspacesCollection({
           onAnswerView={handleAnswerView}
           onDismiss={handleDismiss}
           onOpenBot={handleOpenNeedsYouBot}
+          onOpenSettings={onOpenSettings}
           onClose={() => setNeedsYouOpen(false)}
           t={tr}
           locale={locale}

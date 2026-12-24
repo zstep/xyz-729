@@ -135,6 +135,65 @@ describe('createBotFeed', () => {
     feed.stop()
   })
 
+  it('delivers message events immediately even when live arrives in the merge window', async () => {
+    vi.useFakeTimers()
+    const stream = streamResponse()
+    const fetchImpl = vi.fn(async () => stream.response)
+    const events = []
+    const feed = createBotFeed({
+      fetchImpl,
+      onEvent: (event, data) => events.push([event, data])
+    })
+    feed.start()
+    await flush()
+    stream.push('event: hello\ndata: {}\n\n')
+    await flush()
+    const schedule = {
+      botId: 'b1',
+      sessionId: 's-b1',
+      item: { kind: 'event', role: 'schedule', text: '每日汇总' }
+    }
+    stream.push(`event: message\ndata: ${JSON.stringify(schedule)}\n\n`)
+    await flush()
+    expect(events).toEqual([['message', schedule]])
+
+    stream.push('event: live\ndata: {}\n\n')
+    await flush()
+    expect(events.map(([event]) => event)).toEqual(['message'])
+    await vi.advanceTimersByTimeAsync(150)
+    stream.push('event: live\ndata: {}\n\n')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(events.map(([event]) => event)).toEqual(['message', 'live'])
+    feed.stop()
+  })
+
+  it('polls at a lower frequency while hidden so hidden notifications still refresh', async () => {
+    vi.useFakeTimers()
+    globalThis.document = { hidden: false }
+    const fetchImpl = vi.fn(() => pendingResponse())
+    const refresh = vi.fn()
+    const feed = createBotFeed({ fetchImpl, refresh, hiddenPollMs: 6000 })
+    feed.start()
+    await flush()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(feed.status()).toBe('polling')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    globalThis.document.hidden = true
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+
+    globalThis.document.hidden = false
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(refresh).toHaveBeenCalledTimes(3)
+    feed.stop()
+  })
+
   it('falls back to polling when fetch fails directly and never throws unhandled', async () => {
     vi.useFakeTimers()
     globalThis.document = { hidden: false }

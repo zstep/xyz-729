@@ -108,6 +108,26 @@ export function createBotNotifier(options = {}) {
     }
   }
 
+  function hintMatchesEvent(entry, event) {
+    if (event.botId !== '' && (entry.botId === event.botId || entry.sessionId === event.botId)) return true
+    if (event.sessionId !== undefined && (entry.sessionId === event.sessionId || entry.botId === event.sessionId)) return true
+    return false
+  }
+
+  function isHintRunning(entry, runningBotIds, botsList) {
+    if (entry.botId !== undefined && runningBotIds.has(entry.botId)) return true
+    if (entry.sessionId === undefined) return false
+    if (runningBotIds.has(entry.sessionId)) return true
+    for (const bot of botsList) {
+      if (bot === null || typeof bot !== 'object') continue
+      const primary = typeof bot.sessionId === 'string' ? bot.sessionId : undefined
+      const parts = Array.isArray(bot.parts) ? bot.parts : []
+      const ownsSession = primary === entry.sessionId || parts.some(part => part === entry.sessionId || part?.sessionId === entry.sessionId)
+      if (ownsSession && typeof bot.id === 'string' && runningBotIds.has(bot.id)) return true
+    }
+    return false
+  }
+
   function activeScheduleHints() {
     const hints = []
     for (const entry of scheduleHints.values()) {
@@ -231,7 +251,7 @@ export function createBotNotifier(options = {}) {
     if (target === null) return false
     const key = target.botId ?? target.sessionId
     if (key === undefined) return false
-    scheduleHints.set(key, { ...target, at: readNow() })
+    scheduleHints.set(key, { ...target, at: readNow(), sawRunning: false })
     return true
   }
 
@@ -250,20 +270,33 @@ export function createBotNotifier(options = {}) {
       scheduleDeliveries: activeScheduleHints()
     })
 
-    for (const event of events.completed) {
-      for (const [key, entry] of scheduleHints) {
-        if (
-          (event.botId !== '' && entry.botId === event.botId)
-          || (event.sessionId !== undefined && entry.sessionId === event.sessionId)
-          || (event.sessionId !== undefined && entry.botId === event.sessionId)
-        ) {
-          scheduleHints.delete(key)
-        }
+    // Consume schedule hints once they are accounted for: a completion, a new
+    // pending item for the same Bot (a scheduled run that ended in a question
+    // or approval), or a run observed while working that is no longer running
+    // (a completion missed by the snapshot stream).
+    const runningWork = nextState !== null && typeof nextState === 'object' && nextState.work && typeof nextState.work === 'object'
+      ? nextState.work.bots
+      : undefined
+    const runningBotIds = new Set(
+      runningWork !== null && typeof runningWork === 'object' && !Array.isArray(runningWork)
+        ? Object.keys(runningWork)
+        : []
+    )
+    const allEvents = [...events.added, ...events.completed]
+    for (const [key, entry] of scheduleHints) {
+      if (allEvents.some(event => hintMatchesEvent(entry, event))) {
+        scheduleHints.delete(key)
+        continue
       }
+      if (isHintRunning(entry, runningBotIds, botsList)) {
+        entry.sawRunning = true
+        continue
+      }
+      if (entry.sawRunning === true) scheduleHints.delete(key)
     }
 
     const hidden = docRef?.hidden === true
-    for (const event of [...events.added, ...events.completed]) {
+    for (const event of allEvents) {
       const previousAt = seen.get(event.key)
       if (previousAt !== undefined && nowMs - previousAt < DEDUPE_WINDOW_MS) continue
       seen.set(event.key, nowMs)

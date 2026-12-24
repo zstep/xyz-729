@@ -172,6 +172,7 @@ function questionAndViewItems() {
             id: 'scope',
             header: '范围',
             question: '选范围',
+            detail: '请选择本季度报告的统计范围',
             options: [
               { label: '本月', description: 'd1' },
               { label: '本季 (Recommended)', description: 'd2' }
@@ -204,6 +205,7 @@ function sheetProps(overrides = {}) {
     onAnswerView: vi.fn(async () => true),
     onDismiss: vi.fn(async () => true),
     onOpenBot: vi.fn(),
+    onOpenSettings: vi.fn(),
     onClose: vi.fn(),
     t: zhT,
     locale: fakeLocale('zh'),
@@ -240,6 +242,8 @@ describe('NeedsYouSheet', () => {
     expect(optionNodes[1].getAttribute('data-recommended')).toBe('false')
     expect(question.textContent).toContain('范围')
     expect(question.textContent).toContain('选范围')
+    expect(question.textContent).toContain('请选择本季度报告的统计范围')
+    expect(question.querySelector('[data-question-body]').textContent).toBe('请选择本季度报告的统计范围')
     expect(question.textContent).toContain('d2')
 
     await click(optionNodes[1])
@@ -248,6 +252,16 @@ describe('NeedsYouSheet', () => {
       sessionId: 's1',
       questionId: 'q1',
       answer: { answers: [{ id: 'scope', selected: ['本月'] }] }
+    })
+
+    // The recommended option keeps the host's raw label, including the suffix.
+    props.onAnswerQuestion.mockClear()
+    await click(optionNodes[0])
+    await click(findButton(question, '提交'))
+    expect(props.onAnswerQuestion).toHaveBeenCalledWith({
+      sessionId: 's1',
+      questionId: 'q1',
+      answer: { answers: [{ id: 'scope', selected: ['本季 (Recommended)'] }] }
     })
 
     // Skipping submits an empty selection.
@@ -298,8 +312,10 @@ describe('NeedsYouSheet', () => {
     const question = container.querySelector('[data-needs-you-item="question"]')
     const checkboxes = [...question.querySelectorAll('input[type="checkbox"]')]
     expect(checkboxes).toHaveLength(3)
+    expect(question.querySelector('[data-question-body]')).toBeNull()
     // 丙 is recommended and therefore first.
     expect(checkboxes.map(box => box.closest('label')?.getAttribute('data-question-option'))).toEqual(['丙', '甲', '乙'])
+    await click(checkboxes[0])
     await click(checkboxes[1])
     await click(checkboxes[2])
     const input = question.querySelector('input[type="text"]')
@@ -309,8 +325,126 @@ describe('NeedsYouSheet', () => {
     expect(onAnswerQuestion).toHaveBeenCalledWith({
       sessionId: 's1',
       questionId: 'q2',
-      answer: { answers: [{ id: 'q2', selected: ['甲', '乙'], custom: '补充说明' }] }
+      answer: { answers: [{ id: 'q2', selected: ['丙 (Recommended)', '甲', '乙'], custom: '补充说明' }] }
     })
+  })
+
+  it('rejects an empty submit with a validation message instead of dismissing the card', async () => {
+    const items = needsYouItems({
+      questions: {
+        s1: { id: 'q3', question: '选择一项', options: [{ label: '甲' }, { label: '乙' }] }
+      },
+      bots
+    })
+    const onAnswerQuestion = vi.fn(async () => true)
+    const onDismiss = vi.fn(async () => true)
+    await renderElement(h(NeedsYouSheet, sheetProps({ items, onAnswerQuestion, onDismiss })))
+    const question = container.querySelector('[data-needs-you-item="question"]')
+    expect(question.querySelector('[data-question-body]')).toBeNull()
+    await click(findButton(question, '提交'))
+    expect(onAnswerQuestion).not.toHaveBeenCalled()
+    expect(onDismiss).not.toHaveBeenCalled()
+    expect(question.textContent).toContain(resolveMessage('zh', 'needsYou.questionRequired'))
+    await click([...question.querySelectorAll('[data-question-option]')][0])
+    await click(findButton(question, '提交'))
+    expect(onAnswerQuestion).toHaveBeenCalledWith({
+      sessionId: 's1',
+      questionId: 'q3',
+      answer: { answers: [{ id: 'q3', selected: ['甲'] }] }
+    })
+  })
+
+  it('sends typed values for confirm, options and form views and hints unsupported actions', async () => {
+    const items = needsYouItems({
+      views: {
+        s10: {
+          id: 'v-confirm',
+          title: '确认发布',
+          view: {
+            type: 'stack',
+            children: [
+              { type: 'text', text: '确认发布计划' },
+              { type: 'confirm', id: 'ok', confirmLabel: '发布', cancelLabel: '取消' }
+            ]
+          }
+        },
+        s11: {
+          id: 'v-options',
+          title: '选颜色',
+          view: {
+            type: 'options',
+            id: 'pick',
+            label: '提交颜色',
+            options: [{ label: '红' }, { label: '蓝' }]
+          }
+        },
+        s12: {
+          id: 'v-form',
+          title: '填写表单',
+          view: {
+            type: 'form',
+            id: 'f1',
+            fields: [{ id: 'note', label: '备注' }],
+            cancelLabel: '放弃'
+          }
+        },
+        s13: {
+          id: 'v-unsupported',
+          title: '未知动作',
+          actions: [{ id: 'odd', label: '滑块', type: 'slider' }]
+        }
+      },
+      bots
+    })
+    const props = sheetProps({ items, onAnswerQuestion: vi.fn(async () => true) })
+    await renderElement(h(NeedsYouSheet, props))
+
+    const confirm = container.querySelector('[data-view-id="v-confirm"]')
+    expect(confirm.textContent).toContain('确认发布计划')
+    await click(findButton(confirm, '发布'))
+    expect(props.onAnswerView).toHaveBeenLastCalledWith({
+      sessionId: 's10',
+      viewId: 'v-confirm',
+      action: 'ok',
+      values: { confirmed: true }
+    })
+    await click(findButton(confirm, '取消'))
+    expect(props.onAnswerView).toHaveBeenLastCalledWith({
+      sessionId: 's10',
+      viewId: 'v-confirm',
+      action: 'ok',
+      values: { confirmed: false }
+    })
+
+    const options = container.querySelector('[data-view-id="v-options"]')
+    const submit = options.querySelector('[data-view-action-submit="pick"]')
+    expect(submit.disabled).toBe(true)
+    await click(options.querySelector('[data-view-option="蓝"]'))
+    expect(options.querySelector('[data-view-option="蓝"]').getAttribute('data-selected')).toBe('true')
+    expect(submit.disabled).toBe(false)
+    await click(submit)
+    expect(props.onAnswerView).toHaveBeenLastCalledWith({
+      sessionId: 's11',
+      viewId: 'v-options',
+      action: 'pick',
+      values: { selected: ['蓝'] }
+    })
+
+    const form = container.querySelector('[data-view-id="v-form"]')
+    expect(form.querySelector('[data-view-form-hint]').textContent).toBe(resolveMessage('zh', 'needsYou.viewFormHint'))
+    const cancel = form.querySelector('[data-view-cancel="true"]')
+    expect(cancel.textContent).toBe('放弃')
+    await click(cancel)
+    expect(props.onAnswerView).toHaveBeenLastCalledWith({
+      sessionId: 's12',
+      viewId: 'v-form',
+      action: 'f1',
+      values: { canceled: true }
+    })
+
+    const unsupported = container.querySelector('[data-view-id="v-unsupported"]')
+    expect(findButton(unsupported, '滑块')).toBeUndefined()
+    expect(unsupported.querySelector('[data-view-unsupported="odd"]').textContent).toBe(resolveMessage('zh', 'needsYou.viewReplyInChat'))
   })
 
   it('shows connector and secret requests without a secret input', async () => {
@@ -334,7 +468,24 @@ describe('NeedsYouSheet', () => {
       expect(findButton(request, '去 Bot 设置处理')).toBeTruthy()
     }
     await click(findButton(requests[0], '去 Bot 设置处理'))
+    expect(props.onOpenSettings).toHaveBeenCalledWith('b1')
+    expect(props.onOpenBot).not.toHaveBeenCalled()
+  })
+
+  it('labels the request action as opening the Bot when no settings handler is provided', async () => {
+    const items = needsYouItems({
+      inbox: {
+        items: [{ id: 'connector:r1', kind: 'connector', ref: 'r1', botId: 'b1', text: 'GitHub 连接' }]
+      },
+      bots
+    })
+    const props = sheetProps({ items, onOpenSettings: undefined })
+    await renderElement(h(NeedsYouSheet, props))
+    const request = container.querySelector('[data-needs-you-request="connector"]')
+    expect(request.querySelector('[data-needs-you-request-action]').getAttribute('data-needs-you-request-action')).toBe('open')
+    await click(findButton(request, resolveMessage('zh', 'needsYou.openBot')))
     expect(props.onOpenBot).toHaveBeenCalledWith('b1')
+    expect(props.onOpenSettings).toBeUndefined()
   })
 
   it('shows the empty hint when there is nothing to handle', async () => {

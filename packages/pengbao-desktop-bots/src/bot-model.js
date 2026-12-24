@@ -231,7 +231,20 @@ export function normalizeQuestionOptions(rawOptions) {
     const description = item !== null && typeof item === 'object' && typeof item.description === 'string' && item.description.trim() !== ''
       ? item.description.trim()
       : undefined
-    options.push({ label, ...(description === undefined ? {} : { description }), recommended })
+    // Keep the host's original label when display normalization changed it
+    // (e.g. stripped a "(Recommended)" suffix): the host validates answers
+    // against the raw labels. Re-normalizing an already normalized option
+    // keeps its existing `rawLabel`.
+    const originalLabel = item !== null && typeof item === 'object' && typeof item.rawLabel === 'string' && item.rawLabel !== ''
+      ? item.rawLabel
+      : rawLabel
+    const hostLabel = originalLabel === label ? undefined : originalLabel
+    options.push({
+      label,
+      ...(hostLabel === undefined ? {} : { rawLabel: hostLabel }),
+      ...(description === undefined ? {} : { description }),
+      recommended
+    })
   }
   return options
     .map((option, index) => ({ option, index }))
@@ -317,17 +330,79 @@ function walkView(node, onNode) {
   }
 }
 
+function firstViewText(node, keys) {
+  for (const key of keys) {
+    if (typeof node?.[key] === 'string' && node[key].trim() !== '') return node[key].trim()
+  }
+  return ''
+}
+
+function viewOptionLabels(node) {
+  const list = Array.isArray(node?.options) ? node.options : []
+  const labels = []
+  for (const option of list) {
+    if (typeof option === 'string' && option.trim() !== '') {
+      labels.push(option.trim())
+      continue
+    }
+    if (option !== null && typeof option === 'object') {
+      const label = typeof option.label === 'string' && option.label.trim() !== ''
+        ? option.label.trim()
+        : typeof option.value === 'string' && option.value.trim() !== '' ? option.value.trim() : ''
+      if (label !== '') labels.push(label)
+    }
+  }
+  return labels
+}
+
 function actionsFromView(view) {
   const actions = []
   walkView(view, node => {
     const type = typeof node.type === 'string' ? node.type.trim().toLowerCase() : ''
     if (!VIEW_ACTION_TYPES.has(type) || typeof node.id !== 'string' || node.id === '') return
-    const candidates = [node.label, node.confirmLabel, node.submitLabel, node.text]
-    const label = candidates.find(value => typeof value === 'string' && value.trim() !== '')
+    if (type === 'confirm') {
+      // `validateViewAnswer` requires `values.confirmed` for confirm nodes; the
+      // card renders both the confirm and the cancel answer for this node.
+      actions.push({
+        id: node.id,
+        label: firstViewText(node, ['confirmLabel', 'label', 'submitLabel', 'text']),
+        cancelLabel: firstViewText(node, ['cancelLabel']),
+        primary: true,
+        type: 'confirm'
+      })
+      return
+    }
+    if (type === 'form') {
+      // Fields need typed values this card cannot collect yet; cancellation is
+      // the one valid answer it can send without them.
+      actions.push({
+        id: node.id,
+        label: firstViewText(node, ['cancelLabel']),
+        primary: false,
+        type: 'form',
+        canceled: true
+      })
+      return
+    }
+    if (type === 'options') {
+      const options = viewOptionLabels(node)
+      if (options.length === 0) return
+      actions.push({
+        id: node.id,
+        label: firstViewText(node, ['label', 'submitLabel', 'text']),
+        primary: true,
+        type: 'options',
+        multi: node.multi === true,
+        options
+      })
+      return
+    }
+    const label = firstViewText(node, ['label', 'confirmLabel', 'submitLabel', 'text'])
     actions.push({
       id: node.id,
-      label: label === undefined ? type : label.trim(),
-      primary: actions.length === 0
+      label: label === '' ? type : label,
+      primary: actions.length === 0,
+      type: 'submit'
     })
   })
   return actions
@@ -351,14 +426,25 @@ function normalizeViewActions(raw) {
   const actions = []
   for (const item of raw) {
     if (typeof item === 'string' && item.trim() !== '') {
-      actions.push({ id: item.trim(), label: item.trim(), primary: actions.length === 0 })
+      actions.push({ id: item.trim(), label: item.trim(), primary: actions.length === 0, type: 'submit' })
       continue
     }
     if (item === null || typeof item !== 'object') continue
     const id = stringId(item.id)
     if (id === undefined) continue
     const label = typeof item.label === 'string' && item.label.trim() !== '' ? item.label.trim() : id
-    actions.push({ id, label, primary: item.primary === true })
+    const type = typeof item.type === 'string' && item.type.trim() !== '' ? item.type.trim().toLowerCase() : 'submit'
+    const action = { id, label, primary: item.primary === true, type }
+    if (type === 'confirm') {
+      action.confirmed = typeof item.confirmed === 'boolean' ? item.confirmed : true
+      if (typeof item.cancelLabel === 'string' && item.cancelLabel.trim() !== '') action.cancelLabel = item.cancelLabel.trim()
+    }
+    if (type === 'form' && item.canceled === true) action.canceled = true
+    if (type === 'options') {
+      action.multi = item.multi === true
+      action.options = viewOptionLabels(item)
+    }
+    actions.push(action)
   }
   return actions
 }
@@ -397,18 +483,23 @@ export function needsYouItems({ approvals = [], questions = {}, views = {}, inbo
     const cards = questionCardsOf(entry).questions
     const first = cards[0]
     const title = first?.question || (typeof entry.question === 'string' ? entry.question : '') || (typeof entry.title === 'string' ? entry.title : '')
-    const body = typeof entry.detail === 'string' && entry.detail.trim() !== ''
-      ? entry.detail.trim()
-      : typeof entry.body === 'string' && entry.body.trim() !== ''
-        ? entry.body.trim()
-        : undefined
+    const rawFirst = Array.isArray(entry.questions) && entry.questions.length > 0 && entry.questions[0] !== null && typeof entry.questions[0] === 'object'
+      ? entry.questions[0]
+      : undefined
+    const body = [
+      entry.detail,
+      entry.body,
+      rawFirst?.detail,
+      rawFirst?.body
+    ].find(value => typeof value === 'string' && value.trim() !== '')
+    const bodyText = body === undefined ? undefined : body.trim()
     items.push({
       kind: 'question',
       id,
       botId: botIdFor(sessionId, entry.botId),
       sessionId,
       title,
-      ...(body === undefined ? {} : { body }),
+      ...(bodyText === undefined ? {} : { body: bodyText }),
       ...(first !== undefined && first.options.length > 0 ? { options: first.options } : {}),
       questions: cards,
       at: finiteAt(entry.askedAt ?? entry.at)
