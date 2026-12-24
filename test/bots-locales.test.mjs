@@ -29,9 +29,11 @@ function translationKeysOf(source) {
 describe('bots locale dictionaries and component copy', () => {
   it('uses only keys present in zh and en dictionaries from every component', () => {
     expect(jsxFiles.length).toBeGreaterThanOrEqual(8)
-    for (const file of jsxFiles) {
+    // bot-mode-content.jsx renders layout children only and owns no copy.
+    const copyFiles = jsxFiles.filter(file => file !== 'bot-mode-content.jsx')
+    for (const file of copyFiles) {
       const source = jsxSources[file]
-      expect(source, file).toMatch(/\bt\(/)
+      expect(source, file).toMatch(/\b(?:t|tr)\(/)
       const keys = translationKeysOf(source)
       for (const key of keys) {
         expect(Object.prototype.hasOwnProperty.call(dictionaries.zh, key), `${file}: zh ${key}`).toBe(true)

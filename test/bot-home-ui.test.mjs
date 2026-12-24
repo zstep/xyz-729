@@ -1011,30 +1011,36 @@ describe('bot client registration', () => {
     try {
       client.apply(ctx)
 
+      const switcher = registrations.find(({ config }) => config.name === 'sidebar.session.action')
+      expect(switcher.config).toMatchObject({ name: 'sidebar.session.action', id: 'pengbao-mode-switcher', order: 100, locale: LOCALE_NS })
+      expect(typeof switcher.component).toBe('function')
+      const switcherInjected = switcher.config.inject()
+      expect(typeof switcherInjected.service.enterBot).toBe('function')
+      expect(typeof switcherInjected.service.getMode).toBe('function')
+      expect(typeof switcherInjected.translate).toBe('function')
+
+      const content = registrations.find(({ config }) => config.name === 'desktop.mode.content')
+      expect(content.config).toMatchObject({ name: 'desktop.mode.content', locale: LOCALE_NS })
+      expect(typeof content.component).toBe('function')
+
       const nav = registrations.filter(({ config }) => config.name === 'sidebar.panellist')
-      expect(nav.map(({ config }) => config.id)).toEqual(['bots', 'bot-market', 'bot-phone'])
-      expect(nav[0].config).toMatchObject({ name: 'sidebar.panellist', id: 'bots', order: -20, locale: LOCALE_NS })
-      expect(nav[1].config).toMatchObject({ name: 'sidebar.panellist', id: 'bot-market', order: -19, locale: LOCALE_NS })
-      expect(nav[2].config).toMatchObject({ name: 'sidebar.panellist', id: 'bot-phone', order: -18, locale: LOCALE_NS })
-      expect(nav[0].config.label()).toBe('Bot')
-      expect(nav[1].config.label()).toBe('Bot 市场')
-      expect(nav[2].config.label()).toBe('手机')
-      expect(typeof nav[0].component).toBe('function')
-      expect(typeof nav[1].component).toBe('function')
-      expect(typeof nav[2].component).toBe('function')
+      expect(nav).toEqual([])
+      expect(registrations.filter(({ config }) => config.name === 'sidebar.workspaces.collection')).toEqual([])
+      expect(registrations.filter(({ config }) => config.name === 'sidebar.workspaces.session.menu.item')).toEqual([])
 
       const main = registrations.filter(({ config }) => config.name === 'main')
-      expect(main.map(({ config }) => config.key)).toEqual(['bots', 'bot-market', 'bot-phone'])
-      const home = main.find(({ config }) => config.key === 'bots')
-      expect(home.config.locale).toBe(LOCALE_NS)
-      expect(typeof home.config.inject).toBe('function')
-      const injected = home.config.inject()
+      expect(main.map(({ config }) => config.key)).toEqual(['bot-market'])
+      const market = main.find(({ config }) => config.key === 'bot-market')
+      expect(market.config.locale).toBe(LOCALE_NS)
+      expect(typeof market.config.inject).toBe('function')
+      const injected = market.config.inject()
       expect(typeof injected.store.getSnapshot).toBe('function')
       expect(injected.api).toBeTruthy()
       expect(typeof injected.runtime.linkSession).toBe('function')
       expect(injected.sessions).toBe(sessions)
       expect(injected.ui).toBe(uiWorkspace)
       expect(typeof injected.t).toBe('function')
+      expect(typeof injected.shell.openMarket).toBe('function')
 
       const forbidden = [
         'sidebar',
@@ -1048,14 +1054,14 @@ describe('bot client registration', () => {
         expect(forbidden).not.toContain(config.name)
       }
       for (const name of injections) {
-        expect(['sidebar.panellist', 'main', 'sidebar.workspaces.collection', 'sidebar.workspaces.session.menu.item']).toContain(name)
+        expect(['sidebar.session.action', 'desktop.mode.content', 'main']).toContain(name)
       }
 
+      // The old automatic bot-panel selection is gone.
       expect(layout.selectPanel).not.toHaveBeenCalled()
       await Promise.resolve()
       await Promise.resolve()
-      expect(layout.selectPanel).toHaveBeenCalledTimes(1)
-      expect(layout.selectPanel).toHaveBeenCalledWith('bots')
+      expect(layout.selectPanel).not.toHaveBeenCalled()
     } finally {
       for (const cleanup of [...effects].reverse()) {
         if (typeof cleanup === 'function') cleanup()
@@ -1063,11 +1069,10 @@ describe('bot client registration', () => {
     }
   })
 
-  it('menu_action_selects_bots_panel_and_opens_the_dialog_when_the_shell_mounts', async () => {
+  it('does_not_register_the_removed_session_menu_or_bots_home_panel', async () => {
     const { client } = loadClient()
     const registrations = []
     const effects = []
-    const layout = { selectPanel: vi.fn() }
     const slots = {
       inject: vi.fn((_name, callback) => (typeof callback === 'function' ? callback() : () => {})),
       register: vi.fn((config, component) => {
@@ -1081,16 +1086,12 @@ describe('bot client registration', () => {
       getSnapshot: () => ({ active: 'zh' }),
       subscribe: () => () => {}
     }
-    const sessions = {
-      refresh: vi.fn(),
-      list: { getSnapshot: () => ({ ids: ['u-1'], byId: { 'u-1': { id: 'u-1', title: '会话一' } } }), subscribe: () => () => {} }
-    }
     const ctx = {
       slots,
       locale,
-      sessions,
+      sessions: { refresh: vi.fn(), list: { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} } },
       uiWorkspace: { openSession: vi.fn(), startSession: vi.fn() },
-      layout,
+      layout: { selectPanel: vi.fn() },
       effect: vi.fn(setup => {
         const cleanup = setup()
         effects.push(cleanup)
@@ -1099,59 +1100,11 @@ describe('bot client registration', () => {
     }
     try {
       client.apply(ctx)
-      await flush()
-      layout.selectPanel.mockClear()
-      const menuItem = registrations.find(({ config }) => config.id === 'bot-create-from-session')?.component
-      const main = registrations.find(({ config }) => config.name === 'main' && config.key === 'bots')
-      expect(typeof menuItem).toBe('function')
-      expect(main).toBeTruthy()
-      const menuOpenState = () => [true, () => {}]
-
-      await act(async () => {
-        root.render(React.createElement(menuItem, {
-          sessionId: 'u-1',
-          displayTitle: '会话一',
-          isUnassigned: true,
-          useMenuOpenState: menuOpenState,
-          t: zhT,
-          locale: fakeLocale('zh')
-        }))
-      })
-      await click(container.querySelector('[data-bot-menu-item="create-from-session"]'))
-      expect(layout.selectPanel).toHaveBeenCalledWith('bots')
-
-      // The Bot shell was not mounted yet; mounting it later consumes the pending action.
-      await act(async () => { root.render(null) })
-      const injected = main.config.inject()
-      await act(async () => {
-        root.render(React.createElement(main.component, { ...injected, t: zhT }))
-      })
-      await flush()
-      const dialog = container.querySelector('[data-bot-dialog="create-from-session"]')
-      expect(dialog).toBeTruthy()
-      expect(dialog.textContent).toContain('会话一')
-
-      // An invalid session id clears pending instead of selecting the panel or opening a dialog.
-      layout.selectPanel.mockClear()
-      await act(async () => { root.render(null) })
-      await act(async () => {
-        root.render(React.createElement(menuItem, {
-          sessionId: '   ',
-          displayTitle: '无会话',
-          isUnassigned: true,
-          useMenuOpenState: menuOpenState,
-          t: zhT,
-          locale: fakeLocale('zh')
-        }))
-      })
-      await click(container.querySelector('[data-bot-menu-item="create-from-session"]'))
-      expect(layout.selectPanel).not.toHaveBeenCalled()
-      await act(async () => { root.render(null) })
-      await act(async () => {
-        root.render(React.createElement(main.component, { ...injected, t: zhT }))
-      })
-      await flush()
-      expect(container.querySelector('[data-bot-dialog="create-from-session"]')).toBeNull()
+      expect(registrations.find(({ config }) => config.id === 'bot-create-from-session')).toBeUndefined()
+      expect(registrations.find(({ config }) => config.name === 'sidebar.workspaces.session.menu.item')).toBeUndefined()
+      expect(registrations.find(({ config }) => config.name === 'main' && config.key === 'bots')).toBeUndefined()
+      expect(registrations.find(({ config }) => config.name === 'main' && config.key === 'bot-phone')).toBeUndefined()
+      expect(registrations.find(({ config }) => config.name === 'main' && config.key === 'bot-market')).toBeTruthy()
     } finally {
       for (const cleanup of [...effects].reverse()) {
         if (typeof cleanup === 'function') cleanup()

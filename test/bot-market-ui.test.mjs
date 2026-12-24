@@ -1054,7 +1054,7 @@ describe('bot market registration', () => {
       client.apply(ctx)
 
       const main = registrations.filter(({ config }) => config.name === 'main')
-      expect(main.map(({ config }) => config.key)).toEqual(['bots', 'bot-market', 'bot-phone'])
+      expect(main.map(({ config }) => config.key)).toEqual(['bot-market'])
       const market = main.find(({ config }) => config.key === 'bot-market')
       expect(market.config.locale).toBe(LOCALE_NS)
       expect(typeof market.component).toBe('function')
@@ -1066,6 +1066,10 @@ describe('bot market registration', () => {
       expect(injected.sessions).toBe(sessions)
       expect(injected.ui).toBe(uiWorkspace)
       expect(typeof injected.t).toBe('function')
+      expect(typeof injected.shell.openMarket).toBe('function')
+      expect(registrations.find(({ config }) => config.name === 'sidebar.session.action')?.config.id).toBe('pengbao-mode-switcher')
+      expect(registrations.find(({ config }) => config.name === 'desktop.mode.content')).toBeTruthy()
+      expect(registrations.filter(({ config }) => config.name === 'sidebar.panellist')).toEqual([])
 
       const forbidden = [
         'sidebar',
@@ -1079,8 +1083,9 @@ describe('bot market registration', () => {
         expect(forbidden).not.toContain(config.name)
       }
       for (const name of injections) {
-        expect(['sidebar.panellist', 'main', 'sidebar.workspaces.collection', 'sidebar.workspaces.session.menu.item']).toContain(name)
+        expect(['sidebar.session.action', 'desktop.mode.content', 'main']).toContain(name)
       }
+      expect(layout.selectPanel).not.toHaveBeenCalled()
     } finally {
       for (const cleanup of [...effects].reverse()) {
         if (typeof cleanup === 'function') cleanup()

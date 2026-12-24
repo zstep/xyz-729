@@ -391,6 +391,10 @@ Start by asking for the first piece of information still missing.`,
         this.pending = 0
         this.disposed = false
         this.listeners = new Set()
+        // Shell plugins compose their own hide rules into the single DSH
+        // session filter slot that this service owns (phase4 spike F1).
+        this.externalSessionFilters = new Set()
+        this.externalSessionFilter = null
         this.marketCollections = new Map()
         this.catalog = new Map()
         this.providers = new Map()
@@ -1734,11 +1738,49 @@ Start by asking for the first piece of information still missing.`,
           state.pinned = order
         })
       }
-      sessionVisible(sessionId) {
+      baseSessionVisible(sessionId) {
         if (!workbenchPreference.getSnapshot()) return true
         const state = this.state || EMPTY()
         const owner = state.sessionBindings?.[sessionId]
         return state.active ? owner === state.active : !owner
+      }
+      sessionVisible(sessionId) {
+        if (!this.baseSessionVisible(sessionId)) return false
+        const filters = [
+          ...(this.externalSessionFilter === null ? [] : [this.externalSessionFilter]),
+          ...this.externalSessionFilters
+        ]
+        for (const filter of filters) {
+          try {
+            if (typeof filter === 'function' && filter(sessionId) === false) return false
+          } catch {
+            // A failing external filter must not hide sessions by accident.
+          }
+        }
+        return true
+      }
+      addSessionFilter(filter) {
+        if (typeof filter !== 'function') throw new TypeError('A workbench session filter function is required.')
+        this.externalSessionFilters.add(filter)
+        this.publish()
+        return () => {
+          if (this.externalSessionFilters.delete(filter)) this.publish()
+        }
+      }
+      setExternalSessionFilter(filter) {
+        const next = typeof filter === 'function' ? filter : null
+        if (this.externalSessionFilter === next) return () => {}
+        this.externalSessionFilter = next
+        this.publish()
+        return () => {
+          if (this.externalSessionFilter === next) {
+            this.externalSessionFilter = null
+            this.publish()
+          }
+        }
+      }
+      refreshSessionVisibility() {
+        this.publish()
       }
       setNote(id, value) { return this.commit((state) => { state.notes[id] = value }) }
       editNote(id, value) {
@@ -1982,6 +2024,8 @@ Start by asking for the first piece of information still missing.`,
         for (const timer of this.noteTimers.values()) clearTimeout(timer)
         for (const id of this.draftNotes.keys()) this.run(this.saveNote(id))
         this.registrationFailures.clear()
+        this.externalSessionFilters.clear()
+        this.externalSessionFilter = null
         this.disposed = true; ++this.navigation; this.listeners.clear()
       }
     }

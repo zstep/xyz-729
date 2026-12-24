@@ -661,34 +661,38 @@ describe('bot sidebar registration', () => {
     try {
       client.apply(ctx)
 
-      const collection = registrations.filter(({ config }) => config.name === 'sidebar.workspaces.collection')
-      expect(collection).toHaveLength(1)
-      expect(collection[0].config).toMatchObject({
-        name: 'sidebar.workspaces.collection',
-        id: 'desktop-bots-collection',
+      // The custom sidebar collection and session menu were removed in favour
+      // of the native sidebar plus the shell mode switcher.
+      expect(registrations.filter(({ config }) => config.name === 'sidebar.workspaces.collection')).toEqual([])
+      expect(registrations.filter(({ config }) => config.name === 'sidebar.workspaces.session.menu.item')).toEqual([])
+      const switcher = registrations.find(({ config }) => config.name === 'sidebar.session.action')
+      expect(switcher.config).toMatchObject({
+        name: 'sidebar.session.action',
+        id: 'pengbao-mode-switcher',
+        order: 100,
         locale: LOCALE_NS
       })
-      expect(typeof collection[0].component).toBe('function')
-      expect(typeof collection[0].config.inject).toBe('function')
-      const injected = collection[0].config.inject()
-      expect(typeof injected.store.getSnapshot).toBe('function')
-      expect(injected.sessions).toBe(sessions)
-      expect(injected.ui).toBe(uiWorkspace)
-
-      const menu = registrations.filter(({ config }) => config.name === 'sidebar.workspaces.session.menu.item')
-      expect(menu.map(({ config }) => ({ id: config.id, order: config.order }))).toEqual([
-        { id: 'bot-create-from-session', order: 700 },
-        { id: 'bot-link-session', order: 710 }
-      ])
-      for (const entry of menu) {
-        expect(typeof entry.component).toBe('function')
-        expect(entry.config.locale).toBe(LOCALE_NS)
-      }
+      expect(typeof switcher.component).toBe('function')
+      expect(typeof switcher.config.inject).toBe('function')
+      const injected = switcher.config.inject()
+      expect(typeof injected.service.getMode).toBe('function')
+      expect(typeof injected.service.openMarket).toBe('function')
+      expect(typeof injected.translate).toBe('function')
+      expect(registrations.find(({ config }) => config.name === 'desktop.mode.content')).toBeTruthy()
+      const market = registrations.find(({ config }) => config.name === 'main' && config.key === 'bot-market')
+      expect(market).toBeTruthy()
+      const marketInjected = market.config.inject()
+      expect(typeof marketInjected.store.getSnapshot).toBe('function')
+      expect(marketInjected.sessions).toBe(sessions)
+      expect(marketInjected.ui).toBe(uiWorkspace)
 
       expect(injections).toEqual(expect.arrayContaining([
-        'sidebar.workspaces.collection',
-        'sidebar.workspaces.session.menu.item'
+        'sidebar.session.action',
+        'desktop.mode.content',
+        'main'
       ]))
+      expect(injections).not.toContain('sidebar.workspaces.collection')
+      expect(injections).not.toContain('sidebar.workspaces.session.menu.item')
 
       const forbidden = [
         'sidebar',

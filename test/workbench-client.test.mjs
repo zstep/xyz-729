@@ -4947,4 +4947,55 @@ describe('workbench local loading resilience', () => {
       service.dispose()
     }
   })
+
+  it('composes external session filters with the base workbench visibility and refreshes subscribers', async () => {
+    const { service, ctx } = await fixture(boundState())
+    const notify = vi.fn()
+    const offDsh = service.subscribe(notify)
+    expect(service.sessionVisible('old')).toBe(true)
+    const disposeExternal = service.setExternalSessionFilter(id => id !== 'bot-1')
+    expect(notify).toHaveBeenCalled()
+    expect(service.sessionVisible('bot-1')).toBe(false)
+    expect(service.sessionVisible('old')).toBe(true)
+    disposeExternal()
+    expect(service.sessionVisible('bot-1')).toBe(true)
+
+    const disposeBot = service.setExternalSessionFilter(id => id !== 'bot-1')
+    await service.open('writer')
+    // Base filter still hides other workbench sessions; external filter still hides Bot sessions.
+    expect(service.sessionVisible('old')).toBe(false)
+    expect(service.sessionVisible('bot-1')).toBe(false)
+    expect(service.sessionVisible('writer-1')).toBe(true)
+
+    const offExtra = service.addSessionFilter(id => id !== 'writer-2')
+    expect(service.sessionVisible('writer-2')).toBe(false)
+    expect(service.sessionVisible('writer-1')).toBe(true)
+
+    offExtra()
+    expect(service.sessionVisible('writer-2')).toBe(true)
+    disposeBot()
+
+    // Filtering does not block explicit session navigation.
+    ctx.uiWorkspace.openSession('bot-1', 'explicit-session')
+    expect(ctx.uiWorkspace.openSession).toHaveBeenCalledWith('bot-1', 'explicit-session')
+
+    offDsh()
+    service.dispose()
+  })
+
+  it('refreshes through refreshSessionVisibility and ignores a failing external filter', async () => {
+    const { service } = await fixture(boundState())
+    const notify = vi.fn()
+    const off = service.subscribe(notify)
+    const dispose = service.addSessionFilter(() => {
+      throw new Error('filter failed')
+    })
+    expect(service.sessionVisible('old')).toBe(true)
+    notify.mockClear()
+    service.refreshSessionVisibility()
+    expect(notify).toHaveBeenCalled()
+    dispose()
+    off()
+    service.dispose()
+  })
 })

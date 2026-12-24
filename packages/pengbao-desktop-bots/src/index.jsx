@@ -4,21 +4,18 @@ import { createDesktopBotsApi } from './bot-desktop-api.js'
 import { createBotRuntime } from './bot-runtime.js'
 import { dictionaries, LOCALE_NS, resolveMessage } from './locales.js'
 import { createBotsStore } from './store.js'
-import { createBotGroupNav } from './bot-group-nav.js'
 import { createBotNotifier } from './bot-notifications.js'
 import { createNoticeController } from './notice-model.js'
 import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
-import { BotGlyph, BotsShell } from './bot-home.jsx'
+import { BOT_SHELL_CSS, BOT_SHELL_STYLE_ID } from './shell-styles.js'
 import { BotCreateWizard } from './bot-create.jsx'
 import { BotMarketPage } from './bot-market.jsx'
 import { BotPublishDialog, BotPublishTargetPicker } from './bot-publish.jsx'
-import { PhoneGlyph, PhoneRemotePanel } from './phone-panel.jsx'
-import { openBotConversation } from './bot-model.js'
-import {
-  BotWorkspacesCollection,
-  createBotMenuActionStore,
-  createBotSessionMenuItems
-} from './bot-sidebar.jsx'
+import { createBotModeService } from './bot-mode.js'
+import { createImagegenBridge } from './imagegen-bridge.js'
+import { attachBotSessionFilter, createBotSessionScope } from './bot-session-scope.js'
+import { ModeSwitcher } from './mode-switcher.jsx'
+import { ModeContent } from './bot-mode-content.jsx'
 
 export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout']
 
@@ -29,12 +26,11 @@ let botsRuntime = null
 let botsApi = null
 let botsStore = null
 let botsNotifier = null
-let botsMenuAction = null
-let botsGroupNav = null
+let botsShell = null
 
-function mountStyles() {
+function mountStyle(id, css) {
   if (typeof document === 'undefined') return () => {}
-  const existing = document.getElementById(BOTS_STYLE_ID)
+  const existing = document.getElementById(id)
   if (existing !== null && existing !== undefined) {
     return () => {
       try {
@@ -45,8 +41,8 @@ function mountStyles() {
     }
   }
   const style = document.createElement('style')
-  style.id = BOTS_STYLE_ID
-  style.textContent = BOTS_CSS
+  style.id = id
+  style.textContent = css
   document.head.appendChild(style)
   return () => {
     try {
@@ -57,14 +53,67 @@ function mountStyles() {
   }
 }
 
+function sessionIdOfEntry(entry) {
+  if (entry === null || typeof entry !== 'object') return ''
+  if (typeof entry.sessionId === 'string' && entry.sessionId.trim() !== '') return entry.sessionId.trim()
+  if (Array.isArray(entry.parts)) {
+    for (const part of entry.parts) {
+      if (typeof part === 'string' && part.trim() !== '') return part.trim()
+      if (part !== null && typeof part === 'object' && typeof part.sessionId === 'string' && part.sessionId.trim() !== '') {
+        return part.sessionId.trim()
+      }
+    }
+  }
+  return ''
+}
+
+function botsStateOf(snapshot) {
+  const value = snapshot?.bots?.value
+  return value !== null && typeof value === 'object' ? value : {}
+}
+
+function sessionForBotId(snapshot, botId) {
+  const state = botsStateOf(snapshot)
+  const bots = Array.isArray(state.bots) ? state.bots : []
+  const match = bots.find(candidate => candidate && candidate.id === botId)
+  return sessionIdOfEntry(match)
+}
+
+function sessionForRoomId(snapshot, roomId) {
+  const state = botsStateOf(snapshot)
+  const rooms = Array.isArray(state.rooms) ? state.rooms : []
+  const match = rooms.find(candidate => candidate && candidate.id === roomId)
+  if (match) {
+    const fromEntry = sessionIdOfEntry(match)
+    if (fromEntry !== '') return fromEntry
+  }
+  return typeof roomId === 'string' && roomId.trim() !== '' ? roomId.trim() : ''
+}
+
+async function openSessionCompat({ sessions, ui, sessionId }) {
+  if (typeof sessions?.refresh === 'function') {
+    try {
+      await sessions.refresh()
+    } catch {
+      // Continue with the cached session list.
+    }
+  }
+  if (ui && typeof ui.openSession === 'function') {
+    return ui.openSession(sessionId, 'explicit-session')
+  }
+  return undefined
+}
+
 export function apply(ctx) {
   hostLocale = ctx.locale
   layoutService = ctx.layout ?? null
   workspaceUi = ctx.uiWorkspace ?? null
   const t = ctx.locale.bind(LOCALE_NS)
+  const translate = (key, params) => translateFor(ctx.locale, t, key, params)
 
   ctx.effect(() => ctx.locale.register(LOCALE_NS, dictionaries))
-  ctx.effect(() => mountStyles())
+  ctx.effect(() => mountStyle(BOTS_STYLE_ID, BOTS_CSS))
+  ctx.effect(() => mountStyle(BOT_SHELL_STYLE_ID, BOT_SHELL_CSS))
 
   const runtime = createBotRuntime()
   const api = createDesktopBotsApi()
@@ -75,6 +124,42 @@ export function apply(ctx) {
   } catch {
     prefsStorage = undefined
   }
+
+  const documentRef = typeof document === 'undefined' ? undefined : document
+  const imagegen = createImagegenBridge({ documentRef })
+  const sessionScope = createBotSessionScope()
+  const modeService = createBotModeService(ctx, {
+    documentRef,
+    imagegen,
+    sessionScope,
+    layout: layoutService,
+    uiWorkspace: workspaceUi,
+    sessions: ctx.sessions,
+    slots: ctx.slots,
+    shortcuts: typeof ctx.get === 'function' ? ctx.get('shortcuts') : ctx.shortcuts
+  })
+  botsShell = modeService
+
+  ctx.effect(() => {
+    const reflect = ctx.reflect
+    try {
+      if (reflect && typeof reflect.provide === 'function') return reflect.provide('pengbaoBotShell', modeService)
+      if (typeof ctx.provide === 'function') return ctx.provide('pengbaoBotShell', modeService)
+    } catch {
+      // The service is optional when another plugin already provided it.
+    }
+    return undefined
+  }, 'pengbao-bot: shell service')
+
+  ctx.effect(() => () => {
+    try {
+      modeService.dispose()
+    } catch {
+      // Disposal is best-effort.
+    }
+    if (botsShell === modeService) botsShell = null
+  }, 'pengbao-bot: mode service')
+
   const notifier = createBotNotifier({
     windowRef: typeof window === 'undefined' ? undefined : window,
     docRef: typeof document === 'undefined' ? undefined : document,
@@ -82,39 +167,23 @@ export function apply(ctx) {
     feedNotices: true,
     locale: () => localeTagOf(ctx.locale),
     onOpen: ({ botId, sessionId }) => {
-      let bot = null
       try {
-        const snapshot = store?.getSnapshot?.()
-        const list = Array.isArray(snapshot?.bots?.value?.bots) ? snapshot.bots.value.bots : []
-        const match = list.find(candidate => candidate && candidate.id === botId)
-        if (match) bot = { ...match }
-      } catch {
-        // Fall back to the ids carried by the notification.
-      }
-      if (bot === null) bot = { id: botId }
-      if ((typeof bot.sessionId !== 'string' || bot.sessionId === '') && typeof sessionId === 'string' && sessionId !== '') {
-        bot.sessionId = sessionId
-      }
-      if (typeof bot.sessionId !== 'string' || bot.sessionId === '') return
-      try {
-        const opening = openBotConversation({ bot, ui: workspaceUi, sessions: ctx.sessions })
-        if (opening && typeof opening.catch === 'function') opening.catch(() => {})
+        let target = typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : ''
+        if (target === '') {
+          try {
+            target = sessionForBotId(store?.getSnapshot?.(), botId)
+          } catch {
+            target = ''
+          }
+        }
+        if (target !== '') modeService.openBotSession(target)
+        else modeService.enterBot()
       } catch {
         // Opening the conversation from a notification is best-effort.
       }
     }
   })
   const store = createBotsStore({ runtime, feed, api, sessions: ctx.sessions, now: Date.now, notifier })
-  const menuActionStore = createBotMenuActionStore()
-  const groupNav = createBotGroupNav()
-  const openRoom = roomId => {
-    groupNav.open(roomId)
-    try {
-      if (layoutService && typeof layoutService.selectPanel === 'function') layoutService.selectPanel('bots')
-    } catch {
-      // The bots panel is already selected or unavailable.
-    }
-  }
   const desktopNotify = ({ title, body, tag, onClick } = {}) => {
     let ctor = null
     try {
@@ -168,35 +237,19 @@ export function apply(ctx) {
     getState: () => botsStore?.getSnapshot()?.bots?.value ?? {},
     onOpenTarget: target => {
       if (target === null || typeof target !== 'object') return
-      if (target.kind === 'room' && typeof target.roomId === 'string' && target.roomId !== '') {
-        try {
-          groupNav.open(target.roomId)
-        } catch {
-          // Navigation is best-effort from a notification click.
-        }
-        try {
-          if (layoutService && typeof layoutService.selectPanel === 'function') layoutService.selectPanel('bots')
-        } catch {
-          // The bots panel is already selected or unavailable.
-        }
-        return
-      }
-      if (target.kind !== 'bot' || typeof target.botId !== 'string' || target.botId === '') return
-      let bot = null
       try {
-        const snapshot = botsStore?.getSnapshot?.()
-        const list = Array.isArray(snapshot?.bots?.value?.bots) ? snapshot.bots.value.bots : []
-        const match = list.find(candidate => candidate && candidate.id === target.botId)
-        if (match) bot = match
+        if (target.kind === 'room' && typeof target.roomId === 'string' && target.roomId !== '') {
+          const sessionId = sessionForRoomId(botsStore?.getSnapshot?.(), target.roomId)
+          if (sessionId !== '') modeService.openBotSession(sessionId)
+          else modeService.enterBot()
+          return
+        }
+        if (target.kind !== 'bot' || typeof target.botId !== 'string' || target.botId === '') return
+        const sessionId = sessionForBotId(botsStore?.getSnapshot?.(), target.botId)
+        if (sessionId !== '') modeService.openBotSession(sessionId)
+        else modeService.enterBot()
       } catch {
-        bot = null
-      }
-      if (bot === null) return
-      try {
-        const opening = openBotConversation({ bot, ui: workspaceUi, sessions: ctx.sessions })
-        if (opening && typeof opening.catch === 'function') opening.catch(() => {})
-      } catch {
-        // Opening the conversation from a notification is best-effort.
+        // Opening a target from a notification must never throw.
       }
     }
   })
@@ -204,8 +257,6 @@ export function apply(ctx) {
   botsApi = api
   botsStore = store
   botsNotifier = notifier
-  botsMenuAction = menuActionStore
-  botsGroupNav = groupNav
 
   ctx.effect(() => {
     const offNoticeFeed = store.onFeedEvent((event, data) => {
@@ -214,165 +265,138 @@ export function apply(ctx) {
       } catch {
         // Notice handling must never break the store.
       }
+      if (event === 'revision' || event === 'hello') {
+        try {
+          sessionScope.refreshFromState(runtime)
+        } catch {
+          // The state fallback is always silent.
+        }
+      }
     })
     return () => {
       if (typeof offNoticeFeed === 'function') offNoticeFeed()
     }
-  })
+  }, 'pengbao-bot: notice feed')
 
   ctx.effect(() => {
     store.start()
+    try {
+      sessionScope.refreshFromState(runtime)
+    } catch {
+      // The state fallback is always silent.
+    }
     return () => {
       store.stop()
       notifier.dispose()
+      sessionScope.dispose()
       if (botsStore === store) botsStore = null
       if (botsNotifier === notifier) botsNotifier = null
-      if (botsGroupNav === groupNav) botsGroupNav = null
+    }
+  }, 'pengbao-bot: store lifecycle')
+
+  // Compose the Bot session filter. The workbenches service owns the single
+  // DSH registerSessionFilter slot; when it is absent we fall back to
+  // uiWorkspace.registerSessionFilter inside a try/catch.
+  ctx.effect(() => {
+    let attached = null
+    let fiber = null
+    const attachWorkbenches = service => {
+      if (attached !== null) return
+      attached = attachBotSessionFilter(sessionScope, { workbenches: service })
+    }
+    let direct
+    try {
+      direct = (typeof ctx.get === 'function' ? ctx.get('desktopWorkbenches') : undefined) ?? ctx.desktopWorkbenches
+    } catch {
+      direct = undefined
+    }
+    if (direct !== undefined && direct !== null) {
+      attachWorkbenches(direct)
+    } else if (typeof ctx.inject === 'function') {
+      try {
+        fiber = ctx.inject(['desktopWorkbenches'], scoped => {
+          let service
+          try {
+            service = scoped?.desktopWorkbenches ?? (typeof scoped?.get === 'function' ? scoped.get('desktopWorkbenches') : undefined)
+          } catch {
+            service = undefined
+          }
+          if (service !== undefined && service !== null) attachWorkbenches(service)
+          else attached = attachBotSessionFilter(sessionScope, { uiWorkspace: workspaceUi })
+          return () => {
+            if (attached !== null) {
+              attached.dispose()
+              attached = null
+            }
+          }
+        })
+      } catch {
+        attached = attachBotSessionFilter(sessionScope, { uiWorkspace: workspaceUi })
+      }
+    } else {
+      attached = attachBotSessionFilter(sessionScope, { uiWorkspace: workspaceUi })
+    }
+    return () => {
+      if (attached !== null) {
+        attached.dispose()
+        attached = null
+      }
+      try {
+        if (fiber && typeof fiber.dispose === 'function') {
+          const result = fiber.dispose()
+          if (result && typeof result.catch === 'function') result.catch(() => {})
+        }
+      } catch {
+        // The injected fiber may already be disposed.
+      }
+    }
+  }, 'pengbao-bot: session scope')
+
+  const sessionsService = ctx.sessions
+
+  ctx.slots.inject('sidebar.session.action', () => {
+    const off = ctx.slots.register({
+      name: 'sidebar.session.action',
+      id: 'pengbao-mode-switcher',
+      order: 100,
+      locale: LOCALE_NS,
+      inject: () => ({ service: modeService, bridge: imagegen, translate, locale: ctx.locale })
+    }, ModeSwitcher)
+    return () => {
+      if (typeof off === 'function') off()
     }
   })
 
-  const sessionsService = ctx.sessions
-  let navReady = false
-  let mainReady = false
-  let phoneReady = false
-  let homeSelected = false
-  const selectHomePanel = () => {
-    if (homeSelected || !navReady || !mainReady) return
-    homeSelected = true
-    queueMicrotask(() => {
-      try {
-        if (layoutService && typeof layoutService.selectPanel === 'function') layoutService.selectPanel('bots')
-      } catch {
-        // The layout may not accept the selection yet.
-      }
-    })
-  }
-
-  ctx.slots.inject('sidebar.panellist', () => {
-    const offBots = ctx.slots.register({
-      name: 'sidebar.panellist',
-      id: 'bots',
-      order: -20,
-      label: () => t('nav.bots'),
+  ctx.slots.inject('desktop.mode.content', () => {
+    const off = ctx.slots.register({
+      name: 'desktop.mode.content',
       locale: LOCALE_NS
-    }, BotGlyph)
-    const offMarket = ctx.slots.register({
-      name: 'sidebar.panellist',
-      id: 'bot-market',
-      order: -19,
-      label: () => t('nav.market'),
-      locale: LOCALE_NS
-    }, BotMarketGlyph)
-    const offPhone = ctx.slots.register({
-      name: 'sidebar.panellist',
-      id: 'bot-phone',
-      order: -18,
-      label: () => t('nav.phone'),
-      locale: LOCALE_NS
-    }, PhoneGlyph)
-    navReady = true
-    selectHomePanel()
+    }, ModeContent)
     return () => {
-      navReady = false
-      if (typeof offBots === 'function') offBots()
-      if (typeof offMarket === 'function') offMarket()
-      if (typeof offPhone === 'function') offPhone()
+      if (typeof off === 'function') off()
     }
   })
 
   ctx.slots.inject('main', () => {
-    const offHome = ctx.slots.register({
-      name: 'main',
-      key: 'bots',
-      locale: LOCALE_NS,
-      inject: () => ({ store, api, runtime, sessions: sessionsService, ui: workspaceUi, t, groupNav })
-    }, BotHomePanel)
     const offMarket = ctx.slots.register({
       name: 'main',
       key: 'bot-market',
       locale: LOCALE_NS,
-      inject: () => ({ store, api, runtime, sessions: sessionsService, ui: workspaceUi, t, locale: ctx.locale })
+      inject: () => ({
+        store,
+        api,
+        runtime,
+        sessions: sessionsService,
+        ui: workspaceUi,
+        t,
+        locale: ctx.locale,
+        shell: modeService
+      })
     }, BotMarketPanel)
-    const offPhone = ctx.slots.register({
-      name: 'main',
-      key: 'bot-phone',
-      locale: LOCALE_NS,
-      inject: () => ({ store, runtime, api, t })
-    }, PhoneRemotePanel)
-    phoneReady = true
-    mainReady = true
-    selectHomePanel()
     return () => {
-      phoneReady = false
-      mainReady = false
-      if (typeof offHome === 'function') offHome()
       if (typeof offMarket === 'function') offMarket()
-      if (typeof offPhone === 'function') offPhone()
     }
   })
-
-  ctx.slots.inject('sidebar.workspaces.collection', () => {
-    const offCollection = ctx.slots.register({
-      name: 'sidebar.workspaces.collection',
-      id: 'desktop-bots-collection',
-      locale: LOCALE_NS,
-      inject: () => ({ store, sessions: sessionsService, ui: workspaceUi, t, locale: ctx.locale, onOpenRoom: openRoom })
-    }, BotWorkspacesCollection)
-    return () => {
-      if (typeof offCollection === 'function') offCollection()
-    }
-  })
-
-  ctx.slots.inject('sidebar.workspaces.session.menu.item', () => {
-    const items = createBotSessionMenuItems({
-      store,
-      onAction: (action, detail) => {
-        const sessionId = detail && typeof detail === 'object' && typeof detail.sessionId === 'string'
-          ? detail.sessionId.trim()
-          : ''
-        if (sessionId === '') {
-          menuActionStore.clear()
-          return
-        }
-        try {
-          if (layoutService && typeof layoutService.selectPanel === 'function') {
-            layoutService.selectPanel('bots')
-          }
-        } catch {
-          // The bots panel is already selected or unavailable.
-        }
-        menuActionStore.dispatch(action, detail)
-      }
-    })
-    const disposers = items.map(item => ctx.slots.register({
-      name: 'sidebar.workspaces.session.menu.item',
-      id: item.id,
-      order: item.order,
-      locale: LOCALE_NS,
-      inject: () => ({ locale: ctx.locale })
-    }, item.component))
-    return () => {
-      for (const dispose of disposers) {
-        if (typeof dispose === 'function') dispose()
-      }
-    }
-  })
-}
-
-export function BotHomePanel(ownerProps) {
-  return (
-    <BotsShell
-      {...ownerProps}
-      locale={currentHostLocale()}
-      layout={currentLayout()}
-      menuActionStore={currentBotsMenuAction()}
-      groupNav={ownerProps.groupNav ?? currentBotsGroupNav()}
-    />
-  )
-}
-
-export function BotMarketGlyph(ownerProps) {
-  return <BotGlyph {...ownerProps} variant="market" />
 }
 
 function localeTagOf(locale) {
@@ -443,10 +467,10 @@ function sessionIdForBot(store, bot) {
 
 /**
  * Market panel shell: renders the market page and hosts the shared create
- * wizard so creating from the market uses the same flow as the home panel.
- * Task 15 plugs the publish dialog into `handleOpenPublish`.
+ * wizard. In Bot mode it is opened through `shell.openMarket()` which selects
+ * the `bot-market` main panel.
  */
-export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, layout }) {
+export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, layout, shell }) {
   const subscribeStore = React.useCallback(listener => {
     if (store && typeof store.subscribe === 'function') {
       const unsubscribe = store.subscribe(listener)
@@ -498,11 +522,11 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
     const sessionId = sessionIdForBot(store, bot)
     if (sessionId !== '') {
       try {
-        await openBotConversation({
-          bot: { ...(bot && typeof bot === 'object' ? bot : {}), sessionId },
-          ui,
-          sessions
-        })
+        if (shell && typeof shell.openBotSession === 'function') {
+          shell.openBotSession(sessionId)
+          return
+        }
+        await openSessionCompat({ sessions, ui, sessionId })
         return
       } catch {
         // Fall through to the visible notice.
@@ -510,11 +534,12 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
     }
     setNotice(translateFor(locale, t, 'create.botNotFound'))
     try {
-      layout?.selectPanel?.('bots')
+      if (shell && typeof shell.enterBot === 'function') shell.enterBot()
+      else layout?.selectPanel?.('bots')
     } catch {
       // The home panel is already available in the panel list.
     }
-  }, [locale, t, store, ui, sessions, layout])
+  }, [locale, t, store, ui, sessions, layout, shell])
 
   const handleOpenPublish = React.useCallback((bot, existing) => {
     const candidate = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : null
@@ -575,11 +600,12 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
 
   const handleBackHome = React.useCallback(() => {
     try {
-      layout?.selectPanel?.('bots')
+      if (shell && typeof shell.enterBot === 'function') shell.enterBot()
+      else layout?.selectPanel?.('bots')
     } catch {
       // The home panel is not selectable in this host.
     }
-  }, [layout])
+  }, [layout, shell])
 
   const activeNotice = notice
 
@@ -647,6 +673,7 @@ export function BotMarketPanel(ownerProps) {
       {...ownerProps}
       locale={currentHostLocale()}
       layout={currentLayout()}
+      shell={ownerProps.shell ?? currentBotShell()}
     />
   )
 }
@@ -661,7 +688,7 @@ export function BotMarketPlaceholder({ t }) {
   )
 }
 
-// Placeholder shell kept for the panels Task 10/11/14 register through public slots.
+// Placeholder shell kept for legacy imports; the old home panel is no longer registered.
 export function BotsRoot({ children }) {
   return (
     <div className="dshBotsPage" data-dsh-bots="root">
@@ -698,10 +725,6 @@ export function currentWorkspaceUi() {
   return workspaceUi
 }
 
-export function currentBotsMenuAction() {
-  return botsMenuAction
-}
-
-export function currentBotsGroupNav() {
-  return botsGroupNav
+export function currentBotShell() {
+  return botsShell
 }

@@ -1,0 +1,675 @@
+// Shell mode service for the unified 会话 / 生图 / Bot switcher.
+// Pure JS (no React) so it can be injected as `pengbaoBotShell` and tested
+// with a fake document/layout.
+
+import {
+  closeImagegenView,
+  createImagegenBridge,
+  isImagegenActive,
+  openImagegenView
+} from './imagegen-bridge.js'
+import { createBotSessionScope, normalizeBotSessionIds } from './bot-session-scope.js'
+
+export const SHELL_MODES = Object.freeze(['session', 'imagegen', 'bot'])
+export const MODE_STORAGE_KEY = 'pengbao:shell:mode'
+export const LEGACY_MODE_STORAGE_KEY = 'pengbao:desktop-mode'
+export const BOT_ACTIVE_ATTR = 'data-dsh-bot-active'
+export const MODE_ATTR = 'data-dsh-mode'
+
+const ACTIVE_ATTR = 'data-dsh-imagegen-active'
+
+function nonEmptyString(value) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+function resolveDocument(options, ctx) {
+  if (options.documentRef !== undefined) return options.documentRef
+  if (options.document !== undefined) return options.document
+  if (ctx?.document !== undefined) return ctx.document
+  try {
+    return typeof document === 'undefined' ? undefined : document
+  } catch {
+    return undefined
+  }
+}
+
+function resolveWindow(options, ctx, doc) {
+  if (options.windowRef !== undefined) return options.windowRef
+  if (options.window !== undefined) return options.window
+  if (ctx?.window !== undefined) return ctx.window
+  try {
+    return typeof window === 'undefined' ? doc?.defaultView : window
+  } catch {
+    return doc?.defaultView
+  }
+}
+
+function resolveStorage(options, win) {
+  if (options.storage !== undefined) return options.storage
+  if (options.settings && options.settings.storage !== undefined) return options.settings.storage
+  try {
+    if (win?.localStorage) return win.localStorage
+  } catch {
+    // Fall through to the global storage.
+  }
+  try {
+    return typeof localStorage === 'undefined' ? undefined : localStorage
+  } catch {
+    return undefined
+  }
+}
+
+function readStoredMode(storage) {
+  if (!storage || typeof storage.getItem !== 'function') return 'session'
+  for (const key of [MODE_STORAGE_KEY, LEGACY_MODE_STORAGE_KEY]) {
+    try {
+      const raw = storage.getItem(key)
+      if (SHELL_MODES.includes(raw)) return raw
+    } catch {
+      // Ignore unreadable storage and keep the default.
+    }
+  }
+  return 'session'
+}
+
+function writeStoredMode(storage, mode) {
+  if (!storage || typeof storage.setItem !== 'function') return
+  try {
+    storage.setItem(MODE_STORAGE_KEY, mode)
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+function applyDocumentMode(doc, mode) {
+  const html = doc?.documentElement
+  if (!html) return
+  const active = mode === 'bot'
+  try {
+    if (typeof html.toggleAttribute === 'function') {
+      html.toggleAttribute(BOT_ACTIVE_ATTR, active)
+    } else if (active && typeof html.setAttribute === 'function') {
+      html.setAttribute(BOT_ACTIVE_ATTR, '')
+    } else if (!active && typeof html.removeAttribute === 'function') {
+      html.removeAttribute(BOT_ACTIVE_ATTR)
+    }
+    if (typeof html.setAttribute === 'function') html.setAttribute(MODE_ATTR, mode)
+  } catch {
+    // DOM attribute sync must never break the service.
+  }
+}
+
+function clearDocumentMode(doc) {
+  const html = doc?.documentElement
+  if (!html) return
+  try {
+    if (typeof html.removeAttribute === 'function') {
+      html.removeAttribute(BOT_ACTIVE_ATTR)
+      html.removeAttribute(MODE_ATTR)
+    }
+  } catch {
+    // Already detached.
+  }
+}
+
+function dispatchPanelActivate(doc, detail) {
+  if (!doc || typeof doc.dispatchEvent !== 'function') return
+  let event
+  try {
+    const Ctor = doc.defaultView?.CustomEvent ?? globalThis.CustomEvent
+    event = typeof Ctor === 'function'
+      ? new Ctor('dsh-panel-activate', { detail })
+      : { type: 'dsh-panel-activate', detail }
+  } catch {
+    event = { type: 'dsh-panel-activate', detail }
+  }
+  try {
+    doc.dispatchEvent(event)
+  } catch {
+    // Events are advisory for sibling panel plugins.
+  }
+}
+
+function querySelector(doc, selector) {
+  if (!doc || typeof doc.querySelector !== 'function') return null
+  try {
+    return doc.querySelector(selector)
+  } catch {
+    return null
+  }
+}
+
+function clickSectionInSettings(doc, slots, sectionId) {
+  const dialog = querySelector(doc, '[data-shortcut-modal="settings"]')
+    ?? querySelector(doc, 'div[role="dialog"][aria-modal="true"]')
+  if (!dialog || typeof dialog.querySelectorAll !== 'function') return false
+  let label = ''
+  try {
+    const entries = typeof slots?.entries === 'function' ? slots.entries('settings.section') : []
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      if (entry?.options?.id !== sectionId) continue
+      const raw = entry.options.label
+      const resolved = typeof raw === 'function' ? raw() : raw
+      if (typeof resolved === 'string') label = resolved
+      break
+    }
+  } catch {
+    label = ''
+  }
+  const buttons = [...dialog.querySelectorAll('button')]
+  const match = buttons.find(button => {
+    const text = (button.textContent ?? '').trim()
+    if (label !== '' && text === label) return true
+    const marked = button.getAttribute?.('data-section-id') ?? button.getAttribute?.('aria-current')
+    return marked === sectionId
+  })
+  if (match && typeof match.click === 'function') {
+    try {
+      match.click()
+      return true
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+/**
+ * Open DSH settings, optionally selecting a section by id. Prefers the
+ * registered `settings.open` shortcut command (same path as the Cmd+, menu
+ * item) and falls back to clicking the sidebar settings trigger.
+ */
+export function openDshSettings({ documentRef, shortcuts = null, slots = null, sectionId, schedule } = {}) {
+  const doc = documentRef ?? resolveDocument({}, null)
+  let opened = false
+  try {
+    const registry = shortcuts?.registry
+    if (registry && typeof registry.invoke === 'function') {
+      const catalog = shortcuts?.catalog?.getSnapshot?.()
+      const registered = !Array.isArray(catalog) || catalog.some(row => row?.id === 'settings.open')
+      if (registered) {
+        registry.invoke('settings.open', { modal: null })
+        opened = true
+      }
+    }
+  } catch {
+    opened = false
+  }
+  if (!opened) {
+    const trigger = querySelector(doc, '[data-dsh-sidebar-settings] button[aria-haspopup="dialog"]')
+      ?? querySelector(doc, '[data-dsh-sidebar-settings] button')
+      ?? querySelector(doc, 'button[aria-haspopup="dialog"][aria-label]')
+    if (trigger && typeof trigger.click === 'function') {
+      try {
+        trigger.click()
+        opened = true
+      } catch {
+        opened = false
+      }
+    }
+  }
+  const section = nonEmptyString(sectionId)
+  if (section !== undefined) {
+    const run = () => clickSectionInSettings(doc, slots, section)
+    if (typeof schedule === 'function') {
+      schedule(run)
+    } else if (typeof setTimeout === 'function') {
+      setTimeout(() => {
+        try {
+          run()
+        } catch {
+          // Section selection is best-effort.
+        }
+      }, 0)
+    }
+  }
+  return opened
+}
+
+/**
+ * Create the shell mode service exposed to the UI plugin as `pengbaoBotShell`.
+ */
+export function createBotModeService(ctx = {}, options = {}) {
+  const settings = options?.settings && typeof options.settings === 'object' ? options.settings : {}
+  const opt = { ...settings, ...(options && typeof options === 'object' ? options : {}) }
+  const doc = resolveDocument(opt, ctx)
+  const win = resolveWindow(opt, ctx, doc)
+  const storage = resolveStorage(opt, win)
+  const layout = opt.layout ?? ctx?.layout ?? null
+  const uiWorkspace = opt.uiWorkspace ?? ctx?.uiWorkspace ?? null
+  const sessions = opt.sessions ?? ctx?.sessions ?? null
+  const slots = opt.slots ?? ctx?.slots ?? null
+  const shortcuts = opt.shortcuts ?? (typeof ctx?.get === 'function' ? ctx.get('shortcuts') : ctx?.shortcuts) ?? null
+  const scope = opt.sessionScope ?? createBotSessionScope()
+  const ownsScope = opt.sessionScope === undefined
+  const imagegen = opt.imagegen ?? createImagegenBridge({ documentRef: doc, windowRef: win })
+  const MutationObserverCtor = opt.MutationObserver
+    ?? doc?.defaultView?.MutationObserver
+    ?? globalThis.MutationObserver
+  const timers = new Set()
+  const modeListeners = new Set()
+  const capabilityListeners = new Set()
+  let uiHandlers = null
+  let pendingDetails = null
+  let capabilitiesOpen = false
+  let observer = null
+  let imagegenCloseToken = 0
+  let restoreTimer = null
+  let disposed = false
+
+  const scheduleTimer = (fn, delay) => {
+    if (typeof setTimeout !== 'function') return null
+    let handle = null
+    handle = setTimeout(() => {
+      timers.delete(handle)
+      if (!disposed) {
+        try {
+          fn()
+        } catch {
+          // Background retries must stay silent.
+        }
+      }
+    }, delay)
+    timers.add(handle)
+    return handle
+  }
+
+  const setMode = next => {
+    if (!SHELL_MODES.includes(next)) return false
+    const changed = mode !== next
+    mode = next
+    writeStoredMode(storage, mode)
+    applyDocumentMode(doc, mode)
+    if (changed) {
+      for (const listener of [...modeListeners]) {
+        try {
+          listener()
+        } catch {
+          // Mode subscribers are isolated.
+        }
+      }
+    }
+    return changed
+  }
+
+  let mode = readStoredMode(storage)
+  if (mode === 'imagegen' && !imagegen.isActive()) {
+    // Re-open a persisted imagegen view once its tabs exist; if the plugin is
+    // not mounted at all, fall back to the session mode after the probe window.
+    if (imagegen.isAvailable()) {
+      try {
+        imagegen.open()
+      } catch {
+        // Ignore restore failures; the fallback timer handles absence.
+      }
+    } else {
+      restoreTimer = scheduleTimer(() => {
+        restoreTimer = null
+        if (mode !== 'imagegen' || imagegen.isActive()) return
+        if (imagegen.isAvailable()) {
+          try {
+            imagegen.open()
+          } catch {
+            // The imagegen plugin may still be mounting.
+          }
+          return
+        }
+        setMode('session')
+      }, 2000)
+    }
+  }
+  applyDocumentMode(doc, mode)
+
+  const selectPanel = panelId => {
+    try {
+      if (layout && typeof layout.selectPanel === 'function') {
+        layout.selectPanel(panelId)
+        return true
+      }
+    } catch {
+      // A missing panel key must not break mode switching.
+    }
+    return false
+  }
+
+  const currentSessionId = () => {
+    try {
+      const snapshot = sessions?.list?.getSnapshot?.()
+      const byId = snapshot?.byId
+      if (byId && typeof byId === 'object') {
+        for (const id of Object.keys(byId)) {
+          if ((byId[id]?.retainedBy?.mainView ?? 0) > 0) return id
+        }
+      }
+    } catch {
+      // Treat an unreadable session list as "no current session".
+    }
+    return undefined
+  }
+
+  const openSession = (sessionId, { skipIfCurrent = false } = {}) => {
+    const id = nonEmptyString(sessionId)
+    if (id === undefined) return false
+    if (skipIfCurrent && currentSessionId() === id) return true
+    try {
+      if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
+        const result = uiWorkspace.openSession(id, 'explicit-session')
+        if (result && typeof result.catch === 'function') result.catch(() => {})
+        return true
+      }
+    } catch {
+      // Opening a session is best-effort; the mode switch still works.
+    }
+    return false
+  }
+
+  const closeImagegenFor = targetMode => {
+    let active = false
+    try {
+      active = imagegen.isActive?.() === true
+    } catch {
+      active = isImagegenActive(doc)
+    }
+    if (!active) return true
+    try {
+      imagegen.close?.()
+    } catch {
+      closeImagegenView(doc)
+    }
+    const token = ++imagegenCloseToken
+    const startedAt = Date.now()
+    const retry = () => {
+      if (disposed || token !== imagegenCloseToken || mode !== targetMode) return
+      let stillActive = false
+      try {
+        stillActive = imagegen.isActive?.() === true
+      } catch {
+        stillActive = isImagegenActive(doc)
+      }
+      if (!stillActive) return
+      if (Date.now() - startedAt > 300) return
+      try {
+        imagegen.close?.()
+      } catch {
+        closeImagegenView(doc)
+      }
+      scheduleTimer(retry, 40)
+    }
+    scheduleTimer(retry, 40)
+    return true
+  }
+
+  const requestDetails = (id, tab) => {
+    const detailId = nonEmptyString(id)
+    if (detailId === undefined) return false
+    const targetTab = tab === undefined ? null : tab
+    if (uiHandlers && typeof uiHandlers.showDetails === 'function') {
+      try {
+        uiHandlers.showDetails(detailId, targetTab)
+        return true
+      } catch {
+        return false
+      }
+    }
+    pendingDetails = { id: detailId, tab: targetTab }
+    return false
+  }
+
+  const enterBot = opts => {
+    const input = opts !== null && typeof opts === 'object' ? opts : {}
+    closeImagegenFor('bot')
+    selectPanel(null)
+    setMode('bot')
+    dispatchPanelActivate(doc, 'pengbao-bot')
+    const sessionId = nonEmptyString(input.sessionId)
+    if (sessionId !== undefined) openSession(sessionId, { skipIfCurrent: true })
+    const details = nonEmptyString(input.details)
+    if (details !== undefined) requestDetails(details, input.tab)
+  }
+
+  const enterSession = () => {
+    closeImagegenFor('session')
+    selectPanel(null)
+    setMode('session')
+  }
+
+  const enterImagegen = () => {
+    let active = false
+    let available = false
+    try {
+      active = imagegen.isActive?.() === true
+      available = active || imagegen.isAvailable?.() === true
+    } catch {
+      active = isImagegenActive(doc)
+      available = active
+    }
+    if (!active && !available) return false
+    selectPanel(null)
+    let opened = active
+    if (!opened) {
+      try {
+        opened = imagegen.open?.() === true
+      } catch {
+        opened = openImagegenView(doc)
+      }
+    }
+    if (!opened) return false
+    setMode('imagegen')
+    return true
+  }
+
+  const openBotSession = (target, opts) => {
+    const id = nonEmptyString(target)
+    if (id === undefined) return false
+    const input = opts !== null && typeof opts === 'object' ? opts : {}
+    enterBot({ sessionId: id })
+    if (input.details === true) {
+      requestDetails(nonEmptyString(input.detailsId) ?? id, input.tab ?? null)
+    }
+    return true
+  }
+
+  const openMarket = () => {
+    closeImagegenFor('bot')
+    setMode('bot')
+    return selectPanel('bot-market')
+  }
+
+  const openCapabilities = open => {
+    const next = open !== false
+    const changed = capabilitiesOpen !== next
+    capabilitiesOpen = next
+    if (changed) {
+      for (const listener of [...capabilityListeners]) {
+        try {
+          listener()
+        } catch {
+          // Capability subscribers are isolated.
+        }
+      }
+    }
+    return capabilitiesOpen
+  }
+
+  const registerUi = handlers => {
+    const source = handlers !== null && typeof handlers === 'object' ? handlers : {}
+    const normalized = {
+      showDetails: typeof source.showDetails === 'function' ? source.showDetails : undefined,
+      closeDetails: typeof source.closeDetails === 'function' ? source.closeDetails : undefined
+    }
+    uiHandlers = normalized
+    if (pendingDetails !== null && normalized.showDetails) {
+      const pending = pendingDetails
+      pendingDetails = null
+      try {
+        normalized.showDetails(pending.id, pending.tab)
+      } catch {
+        // Pending detail requests are best-effort.
+      }
+    }
+    return () => {
+      if (uiHandlers === normalized) uiHandlers = null
+    }
+  }
+
+  const openSettings = sectionId => openDshSettings({ documentRef: doc, shortcuts, slots, sectionId })
+
+  // Keep the highlighted mode in sync when imagegen is opened/closed from its
+  // own UI (or another panel activation event arrives).
+  const onImagegenAttributeChange = () => {
+    const active = isImagegenActive(doc)
+    if (active && mode !== 'imagegen') setMode('imagegen')
+    else if (!active && mode === 'imagegen') setMode('session')
+  }
+  const onPanelActivate = event => {
+    const detail = event?.detail
+    if (detail === 'imagegen') {
+      if (mode !== 'imagegen') setMode('imagegen')
+      return
+    }
+    if (detail === 'pengbao-bot') {
+      if (mode !== 'bot') setMode('bot')
+      return
+    }
+    if (mode === 'imagegen') setMode('session')
+  }
+
+  const html = doc?.documentElement
+  if (typeof MutationObserverCtor === 'function' && html && typeof html.hasAttribute === 'function') {
+    try {
+      observer = new MutationObserverCtor(() => onImagegenAttributeChange())
+      if (typeof observer.observe === 'function') {
+        observer.observe(html, { attributes: true, attributeFilter: [ACTIVE_ATTR] })
+      }
+    } catch {
+      observer = null
+    }
+  }
+  if (typeof doc?.addEventListener === 'function') {
+    try {
+      doc.addEventListener('dsh-panel-activate', onPanelActivate)
+    } catch {
+      // Listener registration is best-effort.
+    }
+  }
+  if (typeof imagegen.start === 'function') {
+    try {
+      imagegen.start()
+    } catch {
+      // Probing is best-effort.
+    }
+  }
+
+  const service = {
+    // Serialized surface from phase4 plan §2.1.3.
+    getMode: () => mode,
+    subscribe(listener) {
+      if (typeof listener !== 'function') return () => {}
+      modeListeners.add(listener)
+      return () => {
+        modeListeners.delete(listener)
+      }
+    },
+    enterBot,
+    registerUi,
+    enterSession,
+    enterImagegen,
+    openBotSession,
+    openMarket,
+    openCapabilities,
+    getCapabilitiesOpen: () => capabilitiesOpen,
+    subscribeCapabilities(listener) {
+      if (typeof listener !== 'function') return () => {}
+      capabilityListeners.add(listener)
+      return () => {
+        capabilityListeners.delete(listener)
+      }
+    },
+    setBotSessionIds(ids) {
+      return scope.setIds(normalizeBotSessionIds(ids), { source: 'ui' })
+    },
+    getBotSessionIds: () => scope.getIds(),
+    openSettings,
+    // Minimal, backwards-compatible helpers for the UI seats.
+    getPanel: () => {
+      try {
+        return layout?.panelInfo?.getSnapshot?.()?.activePanelId ?? null
+      } catch {
+        return null
+      }
+    },
+    getActivePanelId() {
+      return service.getPanel()
+    },
+    showDetails: (id, tab) => requestDetails(id, tab),
+    closeDetails() {
+      if (uiHandlers && typeof uiHandlers.closeDetails === 'function') {
+        try {
+          uiHandlers.closeDetails()
+          return true
+        } catch {
+          return false
+        }
+      }
+      return false
+    },
+    isBotMode: () => mode === 'bot',
+    dispose() {
+      if (disposed) return
+      disposed = true
+      imagegenCloseToken += 1
+      for (const handle of timers) {
+        try {
+          clearTimeout(handle)
+        } catch {
+          // Ignore stale timer handles.
+        }
+      }
+      timers.clear()
+      if (restoreTimer !== null) {
+        try {
+          clearTimeout(restoreTimer)
+        } catch {
+          // Already cleared.
+        }
+        restoreTimer = null
+      }
+      if (observer !== null) {
+        try {
+          observer.disconnect()
+        } catch {
+          // Already disconnected.
+        }
+        observer = null
+      }
+      if (typeof doc?.removeEventListener === 'function') {
+        try {
+          doc.removeEventListener('dsh-panel-activate', onPanelActivate)
+        } catch {
+          // Already removed.
+        }
+      }
+      if (typeof imagegen.destroy === 'function') {
+        try {
+          imagegen.destroy()
+        } catch {
+          // Already destroyed.
+        }
+      }
+      clearDocumentMode(doc)
+      modeListeners.clear()
+      capabilityListeners.clear()
+      uiHandlers = null
+      pendingDetails = null
+      if (ownsScope) scope.dispose()
+    },
+    // Exposed for tests and the shell wiring.
+    scope,
+    imagegen
+  }
+  return service
+}
+
+export const createModeService = createBotModeService

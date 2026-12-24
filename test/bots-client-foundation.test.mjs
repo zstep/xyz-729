@@ -5,6 +5,7 @@ import vm from 'node:vm'
 import * as csstree from 'css-tree'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { BOTS_CSS, BOTS_STYLE_ID } from '../packages/pengbao-desktop-bots/src/styles.js'
+import { BOT_SHELL_CSS, BOT_SHELL_STYLE_ID } from '../packages/pengbao-desktop-bots/src/shell-styles.js'
 import { LOCALE_NS, dictionaries, errorMessage, resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 import { BotRpcError } from '../packages/pengbao-desktop-bots/src/bot-runtime.js'
 import { BotsApiError, createDesktopBotsApi } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
@@ -466,13 +467,18 @@ describe('built client plugin', () => {
 
     expect(locale.register).toHaveBeenCalledOnce()
     expect(locale.register).toHaveBeenCalledWith(LOCALE_NS, expect.objectContaining({ zh: expect.any(Object), en: expect.any(Object) }))
-    expect(document.created).toHaveLength(1)
-    const style = document.created[0]
-    expect(style.id).toBe(BOTS_STYLE_ID)
-    expect(style.tagName).toBe('STYLE')
-    expect(style.textContent).toBe(BOTS_CSS)
-    expect(document.head.appendChild).toHaveBeenCalledWith(style)
-    expect(document.node).toBe(style)
+    expect(document.created).toHaveLength(2)
+    const legacyStyle = document.created[0]
+    expect(legacyStyle.id).toBe(BOTS_STYLE_ID)
+    expect(legacyStyle.tagName).toBe('STYLE')
+    expect(legacyStyle.textContent).toBe(BOTS_CSS)
+    const shellStyle = document.created[1]
+    expect(shellStyle.id).toBe(BOT_SHELL_STYLE_ID)
+    expect(shellStyle.tagName).toBe('STYLE')
+    expect(shellStyle.textContent).toBe(BOT_SHELL_CSS)
+    expect(document.head.appendChild).toHaveBeenCalledWith(legacyStyle)
+    expect(document.head.appendChild).toHaveBeenCalledWith(shellStyle)
+    expect(document.node).toBe(shellStyle)
     expect(effects.length).toBeGreaterThanOrEqual(3)
 
     const registered = slots.register.mock.calls.map(([config]) => config)
@@ -482,26 +488,30 @@ describe('built client plugin', () => {
       'sidebar.brand.name',
       'sidebar.settings',
       'sidebar.primaryNavigation',
-      'sidebar.workspaces'
+      'sidebar.workspaces',
+      'sidebar.panellist',
+      'sidebar.workspaces.collection',
+      'sidebar.workspaces.session.menu.item'
     ]
     for (const config of registered) {
       expect(forbidden).not.toContain(config.name)
     }
     expect(registered).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: 'sidebar.panellist', id: 'bots', order: -20, locale: LOCALE_NS }),
-      expect.objectContaining({ name: 'sidebar.panellist', id: 'bot-market', order: -19, locale: LOCALE_NS }),
-      expect.objectContaining({ name: 'sidebar.panellist', id: 'bot-phone', order: -18, locale: LOCALE_NS }),
-      expect.objectContaining({ name: 'main', key: 'bots', locale: LOCALE_NS }),
-      expect.objectContaining({ name: 'main', key: 'bot-phone', locale: LOCALE_NS })
+      expect.objectContaining({ name: 'sidebar.session.action', id: 'pengbao-mode-switcher', order: 100, locale: LOCALE_NS }),
+      expect.objectContaining({ name: 'desktop.mode.content', locale: LOCALE_NS }),
+      expect.objectContaining({ name: 'main', key: 'bot-market', locale: LOCALE_NS })
     ]))
-    const homeConfig = registered.find(config => config.name === 'main' && config.key === 'bots')
-    expect(typeof homeConfig.inject).toBe('function')
-    expect(typeof homeConfig.inject().store.getSnapshot).toBe('function')
-    expect(slots.inject).toHaveBeenCalledWith('sidebar.panellist', expect.any(Function))
+    expect(registered.filter(config => config.name === 'main').map(config => config.key)).toEqual(['bot-market'])
+    const marketConfig = registered.find(config => config.name === 'main' && config.key === 'bot-market')
+    expect(typeof marketConfig.inject).toBe('function')
+    expect(typeof marketConfig.inject().store.getSnapshot).toBe('function')
+    expect(slots.inject).toHaveBeenCalledWith('sidebar.session.action', expect.any(Function))
+    expect(slots.inject).toHaveBeenCalledWith('desktop.mode.content', expect.any(Function))
     expect(slots.inject).toHaveBeenCalledWith('main', expect.any(Function))
 
     cleanup()
-    expect(style.remove).toHaveBeenCalledOnce()
+    expect(legacyStyle.remove).toHaveBeenCalledOnce()
+    expect(shellStyle.remove).toHaveBeenCalledOnce()
     expect(document.node).toBeNull()
     expect(localeDispose).toHaveBeenCalledOnce()
   })
@@ -513,10 +523,13 @@ describe('built client plugin', () => {
     const { ctx, cleanup } = createContext(document)
     client.apply(ctx)
 
-    expect(document.createElement).not.toHaveBeenCalled()
-    expect(document.head.appendChild).not.toHaveBeenCalled()
+    // The legacy style is reused; only the new shell style is created.
+    expect(document.created).toHaveLength(1)
+    expect(document.created[0].id).toBe(BOT_SHELL_STYLE_ID)
+    expect(document.head.appendChild).toHaveBeenCalledWith(document.created[0])
     cleanup()
     expect(existing.remove).toHaveBeenCalledOnce()
+    expect(document.created[0].remove).toHaveBeenCalledOnce()
   })
 })
 

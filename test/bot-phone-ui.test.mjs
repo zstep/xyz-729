@@ -493,28 +493,14 @@ describe('phone panel registration', () => {
     }
     try {
       client.apply(ctx)
+      // The phone nav entry and bot-phone main panel are no longer registered;
+      // only the shell switcher, content wrapper and market panel remain.
       const nav = registrations.filter(({ config }) => config.name === 'sidebar.panellist')
-      const phoneNav = nav.find(({ config }) => config.id === 'bot-phone')
-      expect(phoneNav).toBeTruthy()
-      expect(phoneNav.config).toMatchObject({
-        name: 'sidebar.panellist',
-        id: 'bot-phone',
-        order: -18,
-        locale: LOCALE_NS
-      })
-      expect(phoneNav.config.label()).toBe('手机')
-      expect(typeof phoneNav.component).toBe('function')
-
+      expect(nav).toEqual([])
       const main = registrations.filter(({ config }) => config.name === 'main')
-      const phoneMain = main.find(({ config }) => config.key === 'bot-phone')
-      expect(phoneMain).toBeTruthy()
-      expect(phoneMain.config.locale).toBe(LOCALE_NS)
-      expect(typeof phoneMain.config.inject).toBe('function')
-      const injected = phoneMain.config.inject()
-      expect(typeof injected.store.getSnapshot).toBe('function')
-      expect(injected.api).toBeTruthy()
-      expect(typeof injected.runtime.phoneSet).toBe('function')
-      expect(typeof injected.t).toBe('function')
+      expect(main.map(({ config }) => config.key)).toEqual(['bot-market'])
+      expect(registrations.find(({ config }) => config.id === 'pengbao-mode-switcher')).toBeTruthy()
+      expect(registrations.find(({ config }) => config.name === 'desktop.mode.content')).toBeTruthy()
 
       const forbidden = [
         'sidebar',
@@ -530,8 +516,7 @@ describe('phone panel registration', () => {
       expect(layout.selectPanel).not.toHaveBeenCalled()
       await Promise.resolve()
       await Promise.resolve()
-      expect(layout.selectPanel).toHaveBeenCalledTimes(1)
-      expect(layout.selectPanel).toHaveBeenCalledWith('bots')
+      expect(layout.selectPanel).not.toHaveBeenCalled()
     } finally {
       for (const cleanup of [...effects].reverse()) {
         if (typeof cleanup === 'function') cleanup()

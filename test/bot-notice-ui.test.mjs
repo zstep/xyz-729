@@ -233,7 +233,14 @@ function createSandbox() {
         status: 200,
         json: async () => ({
           ok: true,
-          value: { revision: 1, mainBotId: null, mainBotIds: [], bots: [], rooms: [], work: { bots: {}, approvals: [] } }
+          value: {
+            revision: 1,
+            mainBotId: 'b1',
+            mainBotIds: ['b1'],
+            bots: [{ id: 'b1', sessionId: 's-b1', parts: [] }],
+            rooms: [],
+            work: { bots: {}, approvals: [] }
+          }
         })
       }
     }
@@ -299,7 +306,7 @@ function createSandbox() {
 }
 
 describe('client apply notice wiring', () => {
-  it('subscribes to store feed events and cleans up without throwing', () => {
+  it('subscribes to store feed events and cleans up without throwing', async () => {
     const sandbox = createSandbox()
     expect(sandbox.definition).toBeDefined()
     const required = []
@@ -311,10 +318,10 @@ describe('client apply notice wiring', () => {
     expect(client.inject).toEqual(['slots', 'locale', 'sessions', 'uiWorkspace', 'layout'])
     client.apply(sandbox.ctx)
 
-    const homeConfig = sandbox.registered.find(config => config.name === 'main' && config.key === 'bots')
-    expect(homeConfig).toBeTruthy()
-    const { store } = homeConfig.inject()
+    const store = client.currentBotsStore()
+    expect(store).toBeTruthy()
     expect(typeof store.onFeedEvent).toBe('function')
+    await store.refreshBots()
 
     store.handleFeedEvent('notice', { seq: 7, kind: 'approval', botId: 'b1', text: '需要你批准 bash' })
     expect(sandbox.instances).toHaveLength(1)
@@ -326,6 +333,10 @@ describe('client apply notice wiring', () => {
     expect(typeof sandbox.instances[0].onclick).toBe('function')
     expect(() => sandbox.instances[0].onclick()).not.toThrow()
     expect(sandbox.instances[0].closed).toBe(true)
+    // Clicking a Bot notification switches to Bot mode and opens the bot session.
+    expect(client.currentBotShell().getMode()).toBe('bot')
+    expect(sandbox.ctx.layout.selectPanel).toHaveBeenCalledWith(null)
+    expect(sandbox.ctx.uiWorkspace.openSession).toHaveBeenCalledWith('s-b1', 'explicit-session')
 
     // A restarted host announces a new boot on hello; seq 7 must notify again.
     store.handleFeedEvent('hello', { boot: 'B2' })
