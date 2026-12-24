@@ -6,7 +6,12 @@ const publicVersion = version.replace(/\+pengbao\.([1-9]\d*)$/, '.$1')
 module.exports = {
   ...build,
   buildVersion: publicVersion,
-  extraMetadata: { ...build.extraMetadata, shortVersion: publicVersion, shortVersionWindows: publicVersion },
+  extraMetadata: {
+    ...build.extraMetadata,
+    shortVersion: publicVersion,
+    shortVersionWindows: publicVersion,
+    dshDesktopChannel: 'download'
+  },
   publish: null,
   afterSign: null,
   mac: { ...build.mac, bundleShortVersion: publicVersion, identity: null, notarize: false },

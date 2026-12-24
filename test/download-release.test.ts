@@ -15,7 +15,7 @@ describe('public unsigned download release', () => {
     expect(config.appId).toBe('net.ecombus.pengbao.desktop')
     expect(config.productName).toBe('Pengbao AI')
     expect(config.artifactName).toBe(pkg.build.artifactName)
-    expect(config.extraMetadata?.dshDesktopChannel).not.toBe('development')
+    expect(config.extraMetadata?.dshDesktopChannel).toBe('download')
     expect(config.afterSign).toBeNull()
     expect(config.mac.identity).toBeNull()
     expect(config.mac.notarize).toBe(false)

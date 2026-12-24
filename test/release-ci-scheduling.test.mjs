@@ -57,7 +57,7 @@ describe('release CI scheduling', () => {
     const finalIndex = macSteps.findIndex(item => item.name === 'Record final signed macOS runtime bytes')
     expect(finalIndex).toBeGreaterThan(macSteps.findIndex(item => item.name?.startsWith('Verify signed and notarized')))
     const final = macSteps[finalIndex]
-    expect(final.run).toContain('DSH Desktop.app/Contents/Resources')
+    expect(final.run).toContain('Pengbao AI.app/Contents/Resources')
     expect(final.run).toContain('sidecar="dist/pengbao-desktop-mac-')
     expect(final.run).toContain('final-runtime-manifest.cjs create')
     expect(final.run).toContain('final-runtime-manifest.cjs verify')

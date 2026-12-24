@@ -3,11 +3,11 @@ export const UPDATE_STARTUP_DELAY_MS = 15_000
 export const UPDATE_STARTUP_JITTER_MS = 15_000
 export const AUTO_INSTALL_ON_APP_QUIT = false
 
-// Windows installs use the Pengbao-owned generic feed published with each
-// download build. macOS stays on the website download page until signed and
-// notarized builds are available.
+// Packaged Windows installs and signed/notarized macOS release installs use the
+// Pengbao-owned generic feed. Unsigned macOS download builds and development
+// builds are filtered by update-manager and stay on the website download page.
 export function supportsAutoUpdates(isPackaged: boolean, platform: NodeJS.Platform): boolean {
-  return isPackaged && platform === 'win32'
+  return isPackaged && (platform === 'win32' || platform === 'darwin')
 }
 
 export function shouldCheckAfterResume(lastCheckedAt: number, now = Date.now()): boolean {

@@ -132,6 +132,24 @@ it('keeps a skipped revision silent until the user checks manually', async () =>
   expect(manager.getUpdateStatus()).toMatchObject({ phase: 'available', availableVersion: '0.15.1.10', manual: true })
 })
 
+it('keeps packaged Windows download builds on the auto-update feed', async () => {
+  writeFileSync(join(remote.root, 'package.json'), JSON.stringify({
+    version: '0.15.1+pengbao.9',
+    dshDesktopChannel: 'download',
+    dshDesktopUpdates: { updatesBaseUrl: FEED_URL, feedUrl: FEED_URL, strategy: 'feed' }
+  }))
+  manager.startUpdateManager({ prepareToInstall: async () => {} })
+  expect(remote.updater.on).toHaveBeenCalled()
+  remote.updater.checkForUpdates.mockImplementation(async () => {
+    remote.handlers.get('update-available')?.({ version: '0.15.1-pengbao.10' })
+    return { updateInfo: { version: '0.15.1-pengbao.10' } }
+  })
+  await manager.checkForUpdates(true)
+  expect(remote.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: FEED_URL })
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'available', availableVersion: '0.15.1.10' })
+  expect(manager.getUpdateStatus().downloadPage).toBeUndefined()
+})
+
 it('does not let a packaged development build install the production feed', async () => {
   writeFileSync(join(remote.root, 'package.json'), JSON.stringify({
     version: '0.15.1+pengbao.9',

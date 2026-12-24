@@ -430,6 +430,45 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('verify-release-assets.mjs release-assets')
   })
 
+  it('names signed release artifacts for the release verifier and updater feeds', () => {
+    const releaseConfig = createRequire(import.meta.url)('../electron-builder.release.cjs') as {
+      artifactName: string
+      nsis: { artifactName: string }
+      extraMetadata: { dshDesktopUpdates?: { feedUrl?: string; strategy?: string } }
+    }
+    const downloadConfig = createRequire(import.meta.url)('../electron-builder.download.cjs') as {
+      artifactName: string
+      nsis: { artifactName: string }
+    }
+    expect(releaseConfig.artifactName).toBe('pengbao-desktop-${os}-${arch}.${ext}')
+    expect(releaseConfig.nsis.artifactName).toBe('pengbao-desktop-windows-${arch}-setup.${ext}')
+    expect(releaseConfig.extraMetadata.dshDesktopUpdates).toEqual({
+      updatesBaseUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
+      feedUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
+      strategy: 'feed'
+    })
+    expect(downloadConfig.artifactName).toBe('pengbao-ai-${os}-${arch}.${ext}')
+    expect(downloadConfig.nsis.artifactName).toBe('pengbao-ai-windows-${arch}-setup.${ext}')
+  })
+
+  it('publishes the signed macOS update feed to OSS while keeping unsigned downloads feed-free', async () => {
+    const workflow = parse(await readFile(
+      path.join(projectRoot, '.github', 'workflows', 'release.yml'),
+      'utf8'
+    )) as {
+      jobs: Record<string, { steps: Array<{ name?: string; run?: string }> }>
+    }
+    const publishMirror = workflow.jobs.publish?.steps.find(step =>
+      step.name?.startsWith('Mirror download-page'))
+    expect(publishMirror?.run).toContain('mirror-to-oss.py')
+    expect(publishMirror?.run).toContain('--artifact-prefix pengbao-desktop')
+    expect(publishMirror?.run).toContain('--mac-update-feed')
+    const downloadMirror = workflow.jobs['publish-downloads']?.steps.find(step =>
+      step.name?.startsWith('Upload and verify'))
+    expect(downloadMirror?.run).toContain('mirror-to-oss.py')
+    expect(downloadMirror?.run).not.toContain('--mac-update-feed')
+  })
+
   it('keeps builder jobs from attempting implicit tag publishing', async () => {
     const packageJson = JSON.parse(
       await readFile(path.join(projectRoot, 'package.json'), 'utf8')
@@ -626,6 +665,9 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('sign-windows-unpacked.mjs')
     expect(workflow).toContain('win-unpacked.tar.gz')
     expect(workflow).toContain('--prepackaged')
+    expect(workflow).toMatch(
+      /electron-builder-windows\.mjs --win --x64 --publish never[\s\S]*?--prepackaged[\s\S]*?--config electron-builder\.release\.cjs/
+    )
     expect(workflow).toContain('set -euo pipefail')
     expect(workflow).not.toContain('Falling back to original installer')
     expect(workflow).not.toContain('Restoring original Windows installer')

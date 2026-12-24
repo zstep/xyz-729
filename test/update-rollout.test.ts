@@ -7,6 +7,11 @@ const mocks = vi.hoisted(() => ({
   updater: { setFeedURL: vi.fn(), checkForUpdates: vi.fn(), downloadUpdate: vi.fn(), quitAndInstall: vi.fn(), on: vi.fn(), autoDownload: false, allowDowngrade: false, allowPrerelease: false }
 }))
 vi.mock('../src/main/update/package-update-config', () => ({ readPackageUpdateConfig: mocks.config }))
+vi.mock('../src/main/update/development-channel', () => ({
+  isDevelopmentChannel: () => false,
+  isDownloadChannel: () => false,
+  hasDesktopUpdateConfig: () => true
+}))
 vi.mock('../src/main/update/version-catalog', async importOriginal => ({ ...await importOriginal<object>(), fetchAvailableReleases: mocks.catalog }))
 vi.mock('../src/main/update/skipped-version', async importOriginal => ({ ...await importOriginal<object>(), readSkippedVersion: mocks.skipped }))
 vi.mock('../src/main/desktop-service', () => ({ checkDesktopUpdate: mocks.policy }))

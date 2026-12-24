@@ -39,7 +39,7 @@ import {
 } from './version-catalog'
 import { UpdateHttpExecutor } from './http-executor'
 import { parseUpdaterVersion, setUpdateCurrentVersion, setUpdateHttpExecutor } from './upstream-api'
-import { isDevelopmentChannel } from './development-channel'
+import { hasDesktopUpdateConfig, isDevelopmentChannel, isDownloadChannel } from './development-channel'
 import { displayFeedVersion, isPengbaoPublicVersion, updaterVersionForApp } from './pengbao-feed-version'
 
 const { autoUpdater } = electronUpdater
@@ -322,7 +322,13 @@ export async function checkForUpdates(manual = false, source: UpdateStatus['sour
     } catch (error) {
       // A synchronous metadata failure must release the lock after its promise is assigned.
       await Promise.resolve()
-      transition({ type: 'error', message: errorMessage(error) })
+      // Before the first signed macOS release publishes a feed, an automatic
+      // check has nothing to find; a manual check still surfaces the error.
+      if (isMissingMacFeedError(error) && !manualCheck && !manualCheckRequested) {
+        transition({ type: 'not-available' })
+      } else {
+        transition({ type: 'error', message: errorMessage(error) })
+      }
     } finally {
       checkingFeed = false
       checkPromise = undefined
@@ -459,7 +465,8 @@ async function installDownloadedUpdateOwned(owner?: symbol): Promise<boolean> {
     }
     // Silent NSIS update with `--updated /S --force-run`: install in place and relaunch, no installer pages.
     // The environment marker also keeps the installer silent if a launch or elevation path drops its arguments.
-    process.env.PENGBAO_DESKTOP_SILENT_UPDATE = '1'
+    // macOS updates go through Squirrel.Mac and relaunch after the signature check.
+    if (process.platform === 'win32') process.env.PENGBAO_DESKTOP_SILENT_UPDATE = '1'
     autoUpdater.quitAndInstall(true, true)
     return true
   } catch (error) {
@@ -548,6 +555,7 @@ function configureUpdater(): void {
     transition({ type: 'downloaded', version })
   })
   autoUpdater.on('error', (error) => {
+    if (isMissingMacFeedError(error) && !manualCheck && !manualCheckRequested) return
     transition({ type: 'error', message: errorMessage(error) })
   })
 }
@@ -575,7 +583,21 @@ function supportsWebsiteUpdates(): boolean {
 }
 
 function supportsUpdates(): boolean {
-  return supportsAutoUpdates(app.isPackaged, process.platform) && !isDevelopmentChannel(app.getAppPath())
+  if (!supportsAutoUpdates(app.isPackaged, process.platform)) return false
+  const appPath = app.getAppPath()
+  if (isDevelopmentChannel(appPath)) return false
+  if (process.platform === 'darwin' && (isDownloadChannel(appPath) || !hasDesktopUpdateConfig(appPath))) return false
+  return true
+}
+
+function updateErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined
+  const code = (error as { code?: unknown }).code
+  return typeof code === 'string' && code !== '' ? code : undefined
+}
+
+function isMissingMacFeedError(error: unknown): boolean {
+  return process.platform === 'darwin' && updateErrorCode(error) === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND'
 }
 
 function errorMessage(error: unknown): string {

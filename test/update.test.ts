@@ -25,12 +25,12 @@ describe('desktop update policy', () => {
     expect(AUTO_INSTALL_ON_APP_QUIT).toBe(false)
   })
 
-  it('enables auto-updates only for packaged Windows builds', () => {
+  it('enables auto-updates for packaged Windows and macOS builds', () => {
     expect(supportsAutoUpdates(true, 'win32')).toBe(true)
     expect(supportsAutoUpdates(false, 'win32')).toBe(false)
-    expect(supportsAutoUpdates(true, 'darwin')).toBe(false)
-    expect(supportsAutoUpdates(true, 'linux')).toBe(false)
+    expect(supportsAutoUpdates(true, 'darwin')).toBe(true)
     expect(supportsAutoUpdates(false, 'darwin')).toBe(false)
+    expect(supportsAutoUpdates(true, 'linux')).toBe(false)
   })
 
   it('checks after resume only when the interval has elapsed', () => {

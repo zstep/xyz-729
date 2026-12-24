@@ -14,7 +14,7 @@
 - updatesBaseUrl 是 HTTPS 目录根地址，结尾缺少 / 时自动补齐。子路径保留，不允许凭据、query 或 fragment。
 - strategy 可选，默认 policy。policy 保留既有服务端决策、分批投放和手动检查语义；可选 policyUrl 指定完整 HTTPS 检查端点，省略则使用既有上游检查端点。自建 policy 服务需显式指定 policyUrl。
 - feed 直接调用 electron-updater 的 generic provider 检查 latest/，由 electron-updater 读取、解析并选择平台对应的 latest 元数据。feed 不调用 policy 服务，不发送 installationId，也不实现独立元数据解析器。feed 不接受 policyUrl。若更新文件直接位于 updatesBaseUrl 目录（例如鹏宝 OSS 下载接口），可用 feedUrl 指定该目录，替换 `<updatesBaseUrl>latest/`。
-- 鹏宝安装包通过 build.extraMetadata.dshDesktopUpdates 保留该配置（与顶层 package.json 合并进安装包）。Windows 使用 feed 自动下载并安装更新；macOS 在签名、公证和自有更新源就绪前仍只检查下载目录并打开下载页面。
+- 鹏宝安装包通过 build.extraMetadata.dshDesktopUpdates 保留该配置（与顶层 package.json 合并进安装包）。Windows 与签名、公证后的 macOS 正式包使用 feed 自动检查、下载并安装更新；macOS 需要发布源同时提供 `latest-mac.yml` 与对应架构的签名 ZIP（`pengbao/desktop/latest-mac.yml`），系统 Squirrel 会校验代码签名。未签名的 macOS 公开下载包（`dshDesktopChannel=download`）与开发包继续只检查下载目录并打开下载页面。
 - 鹏宝第四段版本在 feed 中编码为 `X.Y.Z-pengbao.N`，因为 electron-updater 使用的 SemVer 比较会忽略 `+pengbao.N` 构建元数据；主进程展示 `X.Y.Z.N`，并在管理边界完成转换。
 
 仅完全缺少 dshDesktopUpdates 时使用默认配置。显式配置缺少 updatesBaseUrl、URL 或策略非法、安装包元数据不可读时，更新检查失败并展示既有错误状态，不回退上游。
