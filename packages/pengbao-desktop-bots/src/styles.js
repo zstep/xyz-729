@@ -1708,6 +1708,51 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   gap: 8px;
   flex-wrap: wrap;
 }
+.dshBotsModalWide {
+  width: min(620px, calc(100vw - 48px));
+}
+.dshBotsMemberList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.dshBotsMemberRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+.dshBotsMemberRowDisabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.dshBotsMemberName {
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsMemberMeta {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsDeleteBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, transparent);
+}
 @media (hover: hover) {
   .dshBotsSidebarNeedsYouBtn:hover {
     background: color-mix(in srgb, var(--dsw-static-amber-600) 16%, transparent);

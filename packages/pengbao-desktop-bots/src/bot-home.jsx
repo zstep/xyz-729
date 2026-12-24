@@ -12,6 +12,7 @@ import { BotSettingsDialog } from './bot-settings.jsx'
 import { CollabPanel } from './bot-collab.jsx'
 import { botCollabStatus, mainBotOf } from './collab-model.js'
 import { GroupChatPage } from './group-chat.jsx'
+import { CreateRoomDialog, RoomSettingsDialog } from './group-admin.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -929,6 +930,7 @@ export function BotHomePage({
   const snapshot = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const t = useTranslator(locale, tProp)
   const [needsYouOpen, setNeedsYouOpen] = React.useState(false)
+  const [createRoomOpen, setCreateRoomOpen] = React.useState(false)
   const [guideError, setGuideError] = React.useState('')
   const state = snapshot.bots?.value ?? null
   const bots = Array.isArray(state?.bots)
@@ -1042,6 +1044,28 @@ export function BotHomePage({
     }
   }, [ordered, ui, sessions])
   const rooms = Array.isArray(state?.rooms) ? state.rooms : []
+  const openCreateRoom = React.useCallback(() => {
+    if (bots.length < 2) return
+    setCreateRoomOpen(true)
+  }, [bots.length])
+  const closeCreateRoom = React.useCallback(() => setCreateRoomOpen(false), [])
+  const handleCreateRoom = React.useCallback(async draft => {
+    if (!runtime || typeof runtime.createRoom !== 'function') throw new Error(t('error.failed'))
+    const created = await runtime.createRoom(draft)
+    try {
+      if (store && typeof store.refreshBots === 'function') await store.refreshBots()
+    } catch {
+      // The room already exists; refreshing the list is best-effort.
+    }
+    setCreateRoomOpen(false)
+    const roomId = typeof created?.id === 'string'
+      ? created.id
+      : typeof created?.roomId === 'string'
+        ? created.roomId
+        : ''
+    if (roomId !== '' && typeof onOpenRoom === 'function') onOpenRoom(roomId)
+    return created
+  }, [runtime, store, onOpenRoom, t])
 
   let myBotsBody
   if (ordered.length > 0) {
@@ -1121,7 +1145,7 @@ export function BotHomePage({
             className="dshBotsBtn"
             data-action="new-group"
             disabled={bots.length < 2}
-            onClick={() => onNewGroup?.()}
+            onClick={openCreateRoom}
           >
             {t('home.newGroup')}
           </button>
@@ -1250,6 +1274,15 @@ export function BotHomePage({
           locale={locale}
         />
       ) : null}
+      {createRoomOpen ? (
+        <CreateRoomDialog
+          bots={bots}
+          mainBotId={mainBotId}
+          t={t}
+          onClose={closeCreateRoom}
+          onCreate={handleCreateRoom}
+        />
+      ) : null}
     </div>
   )
 }
@@ -1365,6 +1398,51 @@ export function BotsShell(props = {}) {
   const [publishState, setPublishState] = React.useState({ open: false, bot: null, existing: null })
   const [publishNotice, setPublishNotice] = React.useState('')
   const [settingsState, setSettingsState] = React.useState({ open: false, bot: null })
+  const [roomSettingsState, setRoomSettingsState] = React.useState(null)
+
+  const openRoomSettings = React.useCallback(room => {
+    const candidate = room && typeof room === 'object' && typeof room.id === 'string' && room.id !== ''
+      ? room
+      : activeRoom
+    if (!candidate || typeof candidate.id !== 'string' || candidate.id === '') return
+    setRoomSettingsState(candidate)
+  }, [activeRoom])
+
+  const closeRoomSettings = React.useCallback(() => {
+    setRoomSettingsState(null)
+  }, [])
+
+  const handleRoomSettingsSave = React.useCallback(async patch => {
+    if (!runtime || typeof runtime.updateRoom !== 'function') throw new Error(tr('error.failed'))
+    await runtime.updateRoom(patch)
+    try {
+      if (store && typeof store.refreshBots === 'function') await store.refreshBots()
+    } catch {
+      // The update succeeded; refreshing the list is best-effort.
+    }
+    setRoomSettingsState(null)
+  }, [runtime, store, tr])
+
+  const handleRoomSettingsDelete = React.useCallback(async roomId => {
+    if (!runtime || typeof runtime.deleteRoom !== 'function') throw new Error(tr('error.failed'))
+    await runtime.deleteRoom(roomId)
+    try {
+      if (store && typeof store.refreshBots === 'function') await store.refreshBots()
+    } catch {
+      // The group was deleted; refreshing the list is best-effort.
+    }
+    setRoomSettingsState(null)
+    closeRoom()
+  }, [runtime, store, tr, closeRoom])
+
+  const settingsRoom = React.useMemo(() => {
+    if (roomSettingsState === null) return null
+    const rawRooms = storeSnapshot?.bots?.value?.rooms
+    const list = Array.isArray(rawRooms) ? rawRooms : []
+    return list.find(candidate =>
+      candidate && typeof candidate === 'object' && candidate.id === roomSettingsState.id
+    ) ?? roomSettingsState
+  }, [roomSettingsState, storeSnapshot])
 
   const openCreate = React.useCallback((mode, entry) => {
     const nextMode = mode === 'market' ? 'market' : 'blank'
@@ -1577,7 +1655,7 @@ export function BotsShell(props = {}) {
           t={tr}
           now={now}
           onBack={closeRoom}
-          onOpenSettings={onOpenRoomSettings}
+          onOpenSettings={openRoomSettings}
           onOpenRoomBoard={onOpenRoomBoard}
         />
       ) : (
@@ -1675,6 +1753,16 @@ export function BotsShell(props = {}) {
           t={t}
           onClose={closeHistoryDialog}
           onDone={handleLinkDone}
+        />
+      ) : null}
+      {settingsRoom !== null ? (
+        <RoomSettingsDialog
+          room={settingsRoom}
+          bots={shellBots}
+          t={tr}
+          onClose={closeRoomSettings}
+          onSave={handleRoomSettingsSave}
+          onDelete={handleRoomSettingsDelete}
         />
       ) : null}
     </React.Fragment>
