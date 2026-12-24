@@ -119,6 +119,7 @@ describe('GitHub release contract', () => {
         verifyPackagedBotUi: (resourcesDir: string, lock: Record<string, unknown>) => unknown
       }
       const writeRuntimeManifest = vi.fn()
+      const runtimeRequirements = vi.fn(() => ({}))
       const verifyBotRuntime = vi.fn((resources: string, projectLock: Record<string, unknown>) => (
         realVerify.verifyPackagedBotRuntime(resources, projectLock)
       ))
@@ -127,7 +128,7 @@ describe('GitHub release contract', () => {
       ))
       const stubs: Record<string, unknown> = {
         './runtime-manifest.cjs': { writeRuntimeManifest },
-        './runtime-requirements.cjs': { runtimeRequirements: vi.fn(() => ({})) },
+        './runtime-requirements.cjs': { runtimeRequirements },
         './app-update-config.cjs': { writeAppUpdateConfig: vi.fn() },
         'builder-util': { Arch: { x64: 'x64' } },
         '../verify/verify-packaged-ppt-runtime.cjs': vi.fn(async () => {}),
@@ -154,14 +155,21 @@ describe('GitHub release contract', () => {
         process,
         console
       })
+      await writeFile(path.join(projectDir, 'package.json'), JSON.stringify({ name: 'pengbao-desktop', version: '0.16.0+pengbao.13' }))
       const context = {
         appOutDir,
         electronPlatformName: 'linux',
         arch: 'x64',
-        packager: { projectDir, appInfo: { productFilename: 'PengbaoAI' } }
+        packager: {
+          projectDir,
+          config: { extraMetadata: {} as Record<string, string> },
+          // electron-builder normalizes `+pengbao.13` away for appInfo.version.
+          appInfo: { productFilename: 'PengbaoAI', version: '0.16.0' }
+        }
       }
 
       await module.exports(context)
+      expect(runtimeRequirements).toHaveBeenLastCalledWith(projectDir, 'linux', 'x64', '0.16.0+pengbao.13')
       expect(writeRuntimeManifest).toHaveBeenCalledWith(
         resourcesDir,
         {},
@@ -191,6 +199,12 @@ describe('GitHub release contract', () => {
       }))
       await expect(module.exports(context)).rejects.toThrow(/sha256/u)
       expect(verifyBotUi).toHaveBeenCalledTimes(3)
+
+      // Release configs override the packaged public version through extraMetadata.
+      await writeFile(path.join(projectDir, 'pengbao-bot-ui.lock.json'), JSON.stringify(uiLock))
+      context.packager.config.extraMetadata.version = '0.16.0.13'
+      await module.exports(context)
+      expect(runtimeRequirements).toHaveBeenLastCalledWith(projectDir, 'linux', 'x64', '0.16.0.13')
     } finally {
       await rm(root, { recursive: true, force: true })
     }
