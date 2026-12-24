@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, protocol, session } from 'electron'
@@ -8,6 +8,10 @@ import { DesktopBootSession } from '../../src/main/shell/backend/boot-session'
 import { dispatchAppDocument } from '../../src/main/shell/window/web-document'
 import { assertDesktopSender, DESKTOP_IPC, SCHEME } from '../../src/main/shell/window/ipc'
 import { writeDesktopProductPatch } from '../../src/main/shell/product-patch'
+import { prepareHostPluginSourcesPatch } from '../../src/main/profile/host-plugin-sources'
+import { prepareDesktopProfileForHost } from '../../src/main/shell/profile-startup'
+import { resolveBundledBotRuntime } from '../../src/main/profile/bot-runtime-bundle'
+import { defaultBotRuntimeSettings, preparePengbaoBotRuntimeOverlay } from '../../src/main/enterprise/bot-runtime-overlay'
 import { ensureSafeModeProfile, SAFE_MODE_PROFILE } from '../../src/main/recovery/safe-mode-profile'
 import { SAFE_MODE_RENDERER_FLAG } from '../../src/main/shell/mobile-pairing'
 import { savedDesktopLocaleValue } from '../../src/main/shell/desktop-locale-preference'
@@ -28,6 +32,8 @@ for (const name of ['userData', 'logs', 'crashDumps'] as const) {
   app.setPath(name, path)
 }
 const home = join(temporary, 'harness')
+const documents = join(temporary, 'documents')
+const workspace = join(temporary, 'workspace')
 process.env.DSH_HOME = home
 app.on('window-all-closed', () => undefined)
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }])
@@ -139,16 +145,29 @@ async function mount(mode: string, safe: boolean): Promise<void> {
 async function start(safe: boolean): Promise<void> {
   safeMode = safe
   const generation = boot.suspend()
+  await mkdir(documents, { recursive: true })
+  await mkdir(workspace, { recursive: true })
+  await prepareDesktopProfileForHost({
+    dshHome: home,
+    runtimeDir: root,
+    safeMode: safe,
+    note: line => { console.error('[prepare] ' + line) },
+    botRuntime: resolveBundledBotRuntime(root)
+  })
   const profile = safe ? await ensureSafeModeProfile(home, 'desktop') : join(home, 'profiles', 'desktop')
-  if (!safe) {
-    await mkdir(profile, { recursive: true })
-    await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'dsh-profile-desktop', private: true, dependencies: {}, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } }))
-    await writeFile(join(profile, 'cordis.yml'), '[]\n')
-    await writeFile(join(profile, 'cordis.patch.yml'), '[]\n')
-  }
+  const basePatch = await writeDesktopProductPatch(home, safe ? 'safe' : 'desktop')
+  const fixturePatch = join(home, 'private-auth-fixture.patch.yml')
+  await writeFile(fixturePatch, `${(await readFile(basePatch, 'utf8')).trimEnd()}\n- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n`, 'utf8')
+  const hostPatch = await prepareHostPluginSourcesPatch(home, fixturePatch, join(root, 'package.json'))
+  const additionalPatchFiles: string[] = []
+  if (!safe) additionalPatchFiles.push(await preparePengbaoBotRuntimeOverlay(home, defaultBotRuntimeSettings()))
   const current = new DesktopHostProcess({ node: process.execPath, entry: join(root ?? '', 'out/main/host.js'), runtimeDir: root ?? '', projectDir: profile,
     dshHome: home, profile: safe ? SAFE_MODE_PROFILE : 'desktop', primaryRuntime: join(temporary ?? '', 'unused-runtime'),
-    environment: { DSH_DESKTOP_PATCH_FILE: await writeDesktopProductPatch(home, safe ? 'safe' : 'desktop') },
+    environment: {
+      DSH_DESKTOP_PATCH_FILE: hostPatch,
+      PENGBAO_WORKSPACE_ROOT: workspace,
+      ...(additionalPatchFiles.length === 0 ? {} : { DSH_DESKTOP_ADDITIONAL_PATCH_FILES: JSON.stringify(additionalPatchFiles) })
+    },
     onOutput: (_source, chunk) => {
       hostOutput.push(redactHostOutput(chunk))
       if (hostOutput.length > 200) hostOutput.shift()

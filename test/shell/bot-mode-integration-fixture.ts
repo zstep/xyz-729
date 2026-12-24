@@ -48,6 +48,7 @@ for (const name of ['userData', 'logs', 'crashDumps'] as const) {
 }
 const home = join(temporary, 'harness')
 const workspace = join(temporary, 'workspace')
+const documents = join(temporary, 'documents')
 process.env.DSH_HOME = home
 app.on('window-all-closed', () => undefined)
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }])
@@ -90,6 +91,7 @@ let runtimeOverlayPath = ''
 let packageVersion = ''
 async function prepareProfile(): Promise<void> {
   await mkdir(workspace, { recursive: true })
+  await mkdir(documents, { recursive: true })
   packageVersion = (JSON.parse(await readFile(join(root ?? '', 'package.json'), 'utf8')) as { version: string }).version
   const profile = join(home, 'profiles', 'desktop')
   profileDir = profile
@@ -105,7 +107,10 @@ async function prepareProfile(): Promise<void> {
   const patchText = await readFile(basePatch, 'utf8')
   // The prod patch keeps imagegen available but unmounted by default; the
   // owner's desktop has it mounted, which is what shows the 生图 tab.
-  await writeFile(fixturePatch, `${patchText.trimEnd()}\n- insert:\n    - id: imagegen\n      name: pengbao-desktop-imagegen\n`, 'utf8')
+  // Pin first-use workspace creation to an isolated Documents folder so the
+  // Host never depends on a Windows Documents lookup (PowerShell) during UI
+  // startup and the session composer stays available after mode switches.
+  await writeFile(fixturePatch, `${patchText.trimEnd()}\n- insert:\n    - id: imagegen\n      name: pengbao-desktop-imagegen\n- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n`, 'utf8')
   hostPatchPath = await prepareHostPluginSourcesPatch(home, fixturePatch, join(root ?? '', 'package.json'))
   runtimeOverlayPath = await preparePengbaoBotRuntimeOverlay(home, defaultBotRuntimeSettings())
 }
@@ -257,7 +262,7 @@ async function mount(): Promise<Record<string, unknown>> {
     }
     try {
       await waitFor('module loader live', () => window.__ModuleLoader__?.mode === 'live', 60000)
-      await waitFor('stock composer', () => document.querySelector('[data-composer-card] [data-composer-input][role="textbox"][aria-multiline="true"]'), 45000)
+      await waitFor('stock composer', () => visibleComposerCount() === 1, 45000)
       await waitFor('mode switcher tabs', () => {
         const tabs = [...document.querySelectorAll('[data-pb-mode-tab]')].map(element => element.getAttribute('data-pb-mode-tab'))
         return tabs.includes('session') && tabs.includes('imagegen') && tabs.includes('bot') ? tabs : null
@@ -281,7 +286,7 @@ async function mount(): Promise<Record<string, unknown>> {
       mark('imagegen-exclusion', { hiddenByCss, botActiveAfterImage, imageViewVisible })
       check(hiddenByCss, 'native imagegen tabs hidden by shell CSS')
       check(botActiveAfterImage === false, 'switching to imagegen clears bot mode')
-      await waitFor('composer after imagegen', () => visibleComposerCount() === 1, 10000)
+      await waitFor('composer after imagegen', () => visibleComposerCount() === 1, 30000)
 
       // ---- Bot mode ----
       document.querySelector('[data-pb-mode-tab="bot"]').click()
