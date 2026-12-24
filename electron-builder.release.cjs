@@ -9,6 +9,9 @@ module.exports = {
   // Signed release assets keep the workflow/verifier `pengbao-desktop` names;
   // public unsigned download packages keep the `pengbao-ai` names.
   artifactName: 'pengbao-desktop-${os}-${arch}.${ext}',
+  // Generic publish config is required for electron-builder to emit
+  // latest.yml / latest-mac.yml; --publish never prevents any upload here.
+  publish: [{ provider: 'generic', url: 'https://pengbao.ecombus.net/api/desktop/downloads/' }],
   extraMetadata: {
     ...build.extraMetadata,
     version: publicVersion,

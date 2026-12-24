@@ -495,6 +495,7 @@ describe('GitHub release contract', () => {
     const releaseConfig = createRequire(import.meta.url)('../electron-builder.release.cjs') as {
       artifactName: string
       nsis: { artifactName: string }
+      publish: Array<{ provider: string; url: string }>
       extraMetadata: { dshDesktopUpdates?: { feedUrl?: string; strategy?: string } }
     }
     const downloadConfig = createRequire(import.meta.url)('../electron-builder.download.cjs') as {
@@ -503,6 +504,7 @@ describe('GitHub release contract', () => {
     }
     expect(releaseConfig.artifactName).toBe('pengbao-desktop-${os}-${arch}.${ext}')
     expect(releaseConfig.nsis.artifactName).toBe('pengbao-desktop-windows-${arch}-setup.${ext}')
+    expect(releaseConfig.publish).toEqual([{ provider: 'generic', url: 'https://pengbao.ecombus.net/api/desktop/downloads/' }])
     expect(releaseConfig.extraMetadata.dshDesktopUpdates).toEqual({
       updatesBaseUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
       feedUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
