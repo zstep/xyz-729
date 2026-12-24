@@ -113,6 +113,11 @@ async function stripUnusedPythonPayload(dependencies, pythonLib, sitePackages) {
   }
 }
 
+/** Copy installation-owned business skills into the assembled Office runtime. */
+export async function stageOfficeBusinessSkills(projectRoot, runtime) {
+  await cp(join(projectRoot, 'packages/pengbao-desktop-office/business-skills'), join(runtime, 'business-skills'), { recursive: true })
+}
+
 /** Always assemble this build's payload. Keep only verified downloads as cache. */
 export async function prepareOfficeRuntime({ target = officeTarget(), output = join(project, '.build/office-runtime'), cache = join(project, '.build/office-downloads') } = {}) {
   const artifact = lock.targets[target]
@@ -146,7 +151,7 @@ export async function prepareOfficeRuntime({ target = officeTarget(), output = j
     await writeFile(join(runtime, 'runtime.json'), `${JSON.stringify(manifest, null, 2)}\n`)
     // Official Office skills stay in @deepseek-ai/dsh-skill-office. Word template
     // routing is injected by the composer, and PPT routing lives in PPT mode.
-    await cp(join(project, 'packages/pengbao-desktop-office/business-skills'), join(staging, 'business-skills'), { recursive: true })
+    await stageOfficeBusinessSkills(project, staging)
     await rename(staging, output)
     console.log(`Office runtime prepared: ${manifest.platform}/${manifest.arch}, Python ${manifest.python}`)
   } finally {
