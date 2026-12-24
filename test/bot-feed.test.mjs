@@ -92,10 +92,13 @@ describe('createBotFeed', () => {
     expect(feed.status()).toBe('streaming')
     expect(statuses).toContain('streaming')
 
+    // hello is forwarded immediately (not coalesced) so subscribers can reset
+    // notice dedupe on a boot change; revision/live still coalesce.
+    expect(events).toEqual([['hello', { boot: 'x' }]])
     await vi.advanceTimersByTimeAsync(299)
-    expect(events).toEqual([])
+    expect(events).toEqual([['hello', { boot: 'x' }]])
     await vi.advanceTimersByTimeAsync(1)
-    expect(events).toEqual([['live', { tool: 'bash' }]])
+    expect(events).toEqual([['hello', { boot: 'x' }], ['live', { tool: 'bash' }]])
     feed.stop()
   })
 
@@ -155,15 +158,15 @@ describe('createBotFeed', () => {
     }
     stream.push(`event: message\ndata: ${JSON.stringify(schedule)}\n\n`)
     await flush()
-    expect(events).toEqual([['message', schedule]])
+    expect(events).toEqual([['hello', {}], ['message', schedule]])
 
     stream.push('event: live\ndata: {}\n\n')
     await flush()
-    expect(events.map(([event]) => event)).toEqual(['message'])
+    expect(events.map(([event]) => event)).toEqual(['hello', 'message'])
     await vi.advanceTimersByTimeAsync(150)
     stream.push('event: live\ndata: {}\n\n')
     await vi.advanceTimersByTimeAsync(300)
-    expect(events.map(([event]) => event)).toEqual(['message', 'live'])
+    expect(events.map(([event]) => event)).toEqual(['hello', 'message', 'live'])
     feed.stop()
   })
 
@@ -276,7 +279,8 @@ describe('createBotFeed', () => {
     stream.push('event: revision\ndata: {"revision":9}\n\n')
     await flush()
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(events).toEqual([])
+    // The hello delivered before stop() is the only event; nothing after stop.
+    expect(events).toEqual([['hello', {}]])
     expect(refresh).not.toHaveBeenCalled()
     expect(statuses).toHaveLength(statusCount)
   })
