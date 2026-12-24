@@ -237,6 +237,24 @@ describe('notificationEventsOf', () => {
     expect(notice.completed[0]).toMatchObject({ key: 'schedule:b1', kind: 'schedule' })
   })
 
+  it('uses the schedule view payload and keeps completions of other bots as completed', () => {
+    const prev = { bots, work: { bots: { b1: { tool: 'bash' }, b2: { tool: 'read' } }, approvals: [] } }
+    const next = { bots, work: { bots: {}, approvals: [] } }
+    const result = notificationEventsOf(prev, next, {
+      bots,
+      schedules: { available: true, tasks: [{ id: 'sch1', target: 'b1', state: 'scheduled' }] }
+    })
+    expect(result.completed.map(event => event.key)).toEqual(['schedule:b1', 'completed:b2'])
+    expect(result.completed.find(event => event.botId === 'b1')).toMatchObject({
+      kind: 'schedule',
+      titleKey: 'notify.scheduleTitle'
+    })
+    expect(result.completed.find(event => event.botId === 'b2')).toMatchObject({
+      kind: 'completed',
+      titleKey: 'notify.completedTitle'
+    })
+  })
+
   it('accepts store snapshots as well as state values', () => {
     const empty = { bots, work: { bots: {}, approvals: [] } }
     const withApproval = { bots, work: { bots: {}, approvals: [{ id: 'a1', botId: 'b1', tool: 'shell' }] } }

@@ -120,6 +120,7 @@ async function renderSection({
   bot = botFixture,
   runtime,
   manifest = [],
+  now,
   onChanged = vi.fn()
 } = {}) {
   await act(async () => {
@@ -128,6 +129,7 @@ async function renderSection({
       runtime,
       manifestTasks: manifest,
       t: zhT,
+      ...(now === undefined ? {} : { now }),
       onChanged
     }))
   })
@@ -353,7 +355,10 @@ describe('BotTasksSection', () => {
         }
       ]
     }
-    const { onChanged } = await renderSection({ runtime })
+    const { onChanged } = await renderSection({
+      runtime,
+      now: () => new Date('2026-12-24T00:00:00.000Z')
+    })
     await waitFor(() => container.querySelector('[data-schedule-id="s1"]'))
 
     expect(container.querySelector('[data-schedule-id="s-other"]')).toBeNull()
@@ -362,8 +367,10 @@ describe('BotTasksSection', () => {
     expect(row.textContent).toContain(resolveMessage('zh', 'settings.taskStateScheduled'))
     const nextAt = row.querySelector('[data-schedule-next-at]')
     expect(nextAt).toBeTruthy()
-    expect(nextAt.textContent).toContain(resolveMessage('zh', 'settings.nextRunAt', { time: '' }).trim())
-    expect(nextAt.textContent).toContain('2026')
+    const nextWake = row.querySelector('[data-schedule-next]')
+    expect(nextWake).toBeTruthy()
+    expect(nextWake.textContent).toContain(resolveMessage('zh', 'settings.nextRunAt', { time: '' }).trim())
+    expect(nextWake.textContent).toContain('2026')
 
     await click(row.querySelector('[data-schedule-pause]'))
     expect(runtime.schedulePause).toHaveBeenCalledWith({ id: 's1', sessionId: 'sess-b1', active: false })
@@ -379,6 +386,72 @@ describe('BotTasksSection', () => {
     await click(container.querySelector('[data-schedule-delete-confirm]'))
     expect(runtime.scheduleDelete).toHaveBeenCalledWith({ id: 's1', sessionId: 'sess-b1' })
     expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('shows the next wake time in local time and marks due or paused schedules', async () => {
+    const { runtime, state } = runtimeFixture()
+    const futureAt = '2026-12-25T01:00:00.000Z'
+    const dueAt = '2026-12-24T00:00:00.000Z'
+    const pausedAt = '2026-12-24T00:00:00.000Z'
+    state.schedulesView = {
+      available: true,
+      canPause: true,
+      tasks: [
+        {
+          id: 's-future',
+          title: '晨报',
+          botId: 'b1',
+          sessionId: 'sess-b1',
+          state: 'scheduled',
+          scheduledAt: futureAt
+        },
+        {
+          id: 's-due',
+          title: '到期的任务',
+          botId: 'b1',
+          sessionId: 'sess-b1',
+          state: 'overdue',
+          scheduledAt: dueAt
+        },
+        {
+          id: 's-paused',
+          title: '暂停的任务',
+          botId: 'b1',
+          sessionId: 'sess-b1',
+          state: 'paused',
+          scheduledAt: pausedAt
+        }
+      ]
+    }
+    await renderSection({ runtime, now: () => Date.parse('2026-12-24T01:00:00.000Z') })
+    await waitFor(() => container.querySelector('[data-schedule-id="s-future"]'))
+
+    const expectedFuture = new Intl.DateTimeFormat('zh', {
+      dateStyle: 'short',
+      timeStyle: 'short'
+    }).format(new Date(futureAt))
+    const future = container.querySelector('[data-schedule-id="s-future"]')
+    const futureNext = future.querySelector('[data-schedule-next]')
+    expect(futureNext).toBeTruthy()
+    expect(futureNext.getAttribute('data-schedule-next')).toBe('scheduled')
+    expect(futureNext.textContent).toBe(resolveMessage('zh', 'settings.nextRunAt', { time: expectedFuture }))
+    expect(futureNext.textContent).toContain('下次唤醒：')
+    expect(futureNext.textContent).toContain(expectedFuture)
+
+    const due = container.querySelector('[data-schedule-id="s-due"]')
+    const dueNext = due.querySelector('[data-schedule-next]')
+    expect(dueNext).toBeTruthy()
+    expect(dueNext.getAttribute('data-schedule-next')).toBe('due')
+    expect(dueNext.textContent).toBe(resolveMessage('zh', 'settings.nextWakeDue'))
+    expect(dueNext.textContent).not.toContain(expectedFuture)
+
+    const paused = container.querySelector('[data-schedule-id="s-paused"]')
+    expect(paused.textContent).toContain(resolveMessage('zh', 'settings.taskStatePaused'))
+    expect(paused.querySelector('[data-schedule-resume]')).toBeTruthy()
+    const pausedNext = paused.querySelector('[data-schedule-next]')
+    expect(pausedNext).toBeTruthy()
+    expect(pausedNext.getAttribute('data-schedule-next')).toBe('paused')
+    expect(pausedNext.textContent).not.toBe(resolveMessage('zh', 'settings.nextWakeDue'))
   })
 
   it('creates daily and every schedules from the form and rejects invalid triggers', async () => {

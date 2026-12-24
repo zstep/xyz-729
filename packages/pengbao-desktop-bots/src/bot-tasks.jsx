@@ -134,13 +134,10 @@ function formatLocalTime(value, localeTag) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value.trim()
   try {
-    return date.toLocaleString(localeTag || undefined, {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
+    return new Intl.DateTimeFormat(localeTag || undefined, {
+      dateStyle: 'short',
+      timeStyle: 'short'
+    }).format(date)
   } catch {
     try {
       return date.toLocaleString()
@@ -148,6 +145,37 @@ function formatLocalTime(value, localeTag) {
       return value.trim()
     }
   }
+}
+
+function nowTimestampOf(now) {
+  try {
+    const value = typeof now === 'function' ? now() : now
+    if (value !== null && typeof value === 'object' && typeof value.getTime === 'function') {
+      const timestamp = value.getTime()
+      if (Number.isFinite(timestamp)) return timestamp
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+    if (typeof value === 'string' && value.trim() !== '') {
+      const timestamp = new Date(value).getTime()
+      if (Number.isFinite(timestamp)) return timestamp
+    }
+  } catch {
+    // Fall through to the current clock.
+  }
+  return Date.now()
+}
+
+function scheduleNextOf(task, nowMs) {
+  const raw = typeof task?.scheduledAt === 'string' ? task.scheduledAt.trim() : ''
+  if (raw === '') return null
+  const state = firstString(task?.state) || 'scheduled'
+  if (state === 'finished') return null
+  if (state === 'paused') return { raw, mode: 'paused', due: false }
+  const timestamp = new Date(raw).getTime()
+  if (!Number.isFinite(timestamp)) return { raw, mode: 'scheduled', due: false }
+  return timestamp <= nowMs
+    ? { raw, mode: 'due', due: true }
+    : { raw, mode: 'scheduled', due: false }
 }
 
 function normalizeTemplateView(result) {
@@ -254,10 +282,12 @@ export function BotTasksSection({
   manifestTasks = [],
   t: tProp,
   locale,
+  now,
   onChanged
 }) {
   const tr = useTranslator(tProp, locale)
   const localeTag = localeTagOf(locale) || probeLocaleFromT(tProp)
+  const nowMs = nowTimestampOf(now)
   const botId = isObject(bot) ? firstString(bot.id) : ''
   const botSessionId = isObject(bot) ? firstString(bot.sessionId) : ''
   const busyRef = React.useRef('')
@@ -682,7 +712,8 @@ export function BotTasksSection({
     const id = firstString(task.id) || `#${index + 1}`
     const title = firstString(task.title, task.name, id)
     const state = firstString(task.state) || 'scheduled'
-    const scheduledAt = formatLocalTime(task.scheduledAt, localeTag)
+    const next = scheduleNextOf(task, nowMs)
+    const scheduledAt = next === null ? '' : formatLocalTime(next.raw, localeTag)
     const canPause = schedulesState.value?.canPause !== false
     const paused = state === 'paused'
     const finished = state === 'finished'
@@ -699,9 +730,15 @@ export function BotTasksSection({
           <span className="dshBotsBadge">
             {stateLabel(tr, SCHEDULE_STATE_KEYS, state, 'settings.taskStateScheduled')}
           </span>
-          {scheduledAt !== '' ? (
-            <span className="dshBotsCardMeta" data-schedule-next-at>
-              {tr('settings.nextRunAt', { time: scheduledAt })}
+          {next !== null ? (
+            <span
+              className="dshBotsCardMeta"
+              data-schedule-next={next.mode}
+              data-schedule-next-at={next.raw}
+            >
+              {next.due
+                ? tr('settings.nextWakeDue')
+                : tr('settings.nextRunAt', { time: scheduledAt })}
             </span>
           ) : null}
         </div>
