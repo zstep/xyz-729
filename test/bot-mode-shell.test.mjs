@@ -295,6 +295,42 @@ describe('bot mode service', () => {
     expect(listener).toHaveBeenCalledTimes(2)
   })
 
+  it('retries opening a Bot session when the client session list arrives late', async () => {
+    const listeners = new Set()
+    let snapshot = { ids: [], byId: {} }
+    const sessions = {
+      refresh: vi.fn(async () => {
+        await Promise.resolve()
+        snapshot = { ids: ['late-session'], byId: { 'late-session': { retainedBy: {} } } }
+        for (const listener of [...listeners]) listener()
+      }),
+      list: {
+        getSnapshot: () => snapshot,
+        subscribe: listener => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        }
+      }
+    }
+    const uiWorkspace = {
+      openSession: vi.fn((id) => {
+        // DSH throws while the client session list does not contain the id yet.
+        if (!snapshot.byId[id]) throw new Error(`sessions.retain: unknown session ${id}`)
+      })
+    }
+    const { service } = makeService({ sessions, uiWorkspace })
+    expect(service.openBotSession('late-session')).toBe(true)
+    expect(uiWorkspace.openSession).toHaveBeenCalledTimes(1)
+    expect(service.getMode()).toBe('bot')
+    await new Promise(resolve => setTimeout(resolve, 250))
+    expect(sessions.refresh).toHaveBeenCalled()
+    expect(uiWorkspace.openSession.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(uiWorkspace.openSession).toHaveBeenLastCalledWith('late-session', 'explicit-session')
+    const settled = uiWorkspace.openSession.mock.calls.length
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(uiWorkspace.openSession).toHaveBeenCalledTimes(settled)
+  })
+
   it('opens the market panel and bot sessions without selecting a fake bot panel', () => {
     const layout = { selectPanel: vi.fn() }
     const uiWorkspace = { openSession: vi.fn() }

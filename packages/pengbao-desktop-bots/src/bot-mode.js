@@ -347,19 +347,76 @@ export function createBotModeService(ctx = {}, options = {}) {
     return undefined
   }
 
+  // DSH loads the client session list asynchronously after startup. A Bot row
+  // click can land before it arrives; `uiWorkspace.openSession` then throws
+  // "sessions.retain: unknown session". Keep the target and open it once the
+  // list lands (or a short poll observes it) instead of dropping the click.
+  let pendingOpen = null
+  const clearPendingOpen = () => {
+    if (pendingOpen === null) return
+    const current = pendingOpen
+    pendingOpen = null
+    if (current.timer !== null) {
+      try {
+        clearTimeout(current.timer)
+      } catch {
+        // Already cleared.
+      }
+      timers.delete(current.timer)
+    }
+  }
+  const openSessionNow = id => {
+    if (!uiWorkspace || typeof uiWorkspace.openSession !== 'function') return false
+    try {
+      const result = uiWorkspace.openSession(id, 'explicit-session')
+      if (result && typeof result.catch === 'function') result.catch(() => {})
+      return true
+    } catch {
+      // Unknown session or a transient host error; the caller may retry.
+      return false
+    }
+  }
+  const scheduleOpenRetry = id => {
+    clearPendingOpen()
+    if (disposed || mode !== 'bot') return
+    const startedAt = Date.now()
+    const state = { id, timer: null }
+    pendingOpen = state
+    try {
+      const refreshed = sessions?.refresh?.()
+      if (refreshed && typeof refreshed.catch === 'function') refreshed.catch(() => {})
+    } catch {
+      // DSH also refreshes the list after a reconnect; polling covers it.
+    }
+    // Poll outside the session-list notification: opening a session from a
+    // list subscriber re-enters DSH's replaceMain while it is publishing.
+    const poll = () => {
+      if (pendingOpen !== state) return
+      if (disposed || mode !== 'bot' || Date.now() - startedAt > 15_000) {
+        clearPendingOpen()
+        return
+      }
+      if (openSessionNow(id)) {
+        clearPendingOpen()
+        return
+      }
+      state.timer = scheduleTimer(poll, 120)
+    }
+    state.timer = scheduleTimer(poll, 120)
+  }
   const openSession = (sessionId, { skipIfCurrent = false } = {}) => {
     const id = nonEmptyString(sessionId)
     if (id === undefined) return false
-    if (skipIfCurrent && currentSessionId() === id) return true
-    try {
-      if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
-        const result = uiWorkspace.openSession(id, 'explicit-session')
-        if (result && typeof result.catch === 'function') result.catch(() => {})
-        return true
-      }
-    } catch {
-      // Opening a session is best-effort; the mode switch still works.
+    if (skipIfCurrent && currentSessionId() === id) {
+      clearPendingOpen()
+      return true
     }
+    if (pendingOpen !== null && pendingOpen.id !== id) clearPendingOpen()
+    if (openSessionNow(id)) {
+      clearPendingOpen()
+      return true
+    }
+    if (pendingOpen === null || pendingOpen.id !== id) scheduleOpenRetry(id)
     return false
   }
 
@@ -428,6 +485,7 @@ export function createBotModeService(ctx = {}, options = {}) {
   }
 
   const enterSession = () => {
+    clearPendingOpen()
     closeImagegenFor('session')
     selectPanel(null)
     setMode('session')
@@ -617,6 +675,7 @@ export function createBotModeService(ctx = {}, options = {}) {
     dispose() {
       if (disposed) return
       disposed = true
+      clearPendingOpen()
       imagegenCloseToken += 1
       for (const handle of timers) {
         try {
