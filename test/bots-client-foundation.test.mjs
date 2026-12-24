@@ -417,6 +417,16 @@ describe('client source static audit', () => {
     expect(entry.source).not.toMatch(/localStorage|sessionStorage/u)
     expect(entry.source).not.toMatch(/\bconsole\s*\./u)
   })
+
+  it('includes bot-tasks.jsx in the static audit and keeps task UI free of storage or logging', () => {
+    const entry = sources.find(item => item.name === 'bot-tasks.jsx')
+    expect(entry).toBeTruthy()
+    expect(entry.source).not.toMatch(/localStorage|sessionStorage/u)
+    expect(entry.source).not.toMatch(/\bconsole\s*\./u)
+    expect(entry.source).toContain('data-schedules-runtime-note')
+    expect(BOTS_CSS).toContain('.dshBotsTaskRow')
+    expect(BOTS_CSS).toContain('.dshBotsJobOutput')
+  })
 })
 
 describe('built client plugin', () => {

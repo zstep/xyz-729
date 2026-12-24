@@ -194,6 +194,52 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     },
     secretCancel(requestId) {
       return call('secret-cancel', { requestId })
+    },
+    schedules() {
+      return call('schedules', {})
+    },
+    scheduleEnable() {
+      return call('schedule-enable', {})
+    },
+    scheduleCreate(payload) {
+      return call('schedule-create', payload ?? {})
+    },
+    schedulePause(input = {}) {
+      const options = input !== null && typeof input === 'object' ? input : {}
+      return call('schedule-pause', {
+        id: options.id,
+        sessionId: options.sessionId,
+        active: options.active === true
+      })
+    },
+    scheduleDelete(input = {}) {
+      const options = input !== null && typeof input === 'object' ? input : {}
+      return call('schedule-delete', { id: options.id, sessionId: options.sessionId })
+    },
+    templateTasks(botId) {
+      return call('bot-template-tasks', { botId })
+    },
+    templateTaskEnable(botId, key) {
+      return call('bot-template-task-enable', { botId, key })
+    },
+    templateTaskDisable(botId, key) {
+      return call('bot-template-task-disable', { botId, key })
+    },
+    templateTaskDelete(botId, key) {
+      return call('bot-template-task-delete', { botId, key })
+    },
+    jobList(sessionId) {
+      return call('job-list', { sessionId })
+    },
+    jobRead(sessionId, jobId, from) {
+      return call('job-read', {
+        sessionId,
+        jobId,
+        ...(from === undefined ? {} : { from })
+      })
+    },
+    jobKill(sessionId, jobId) {
+      return call('job-kill', { sessionId, jobId })
     }
   }
 }

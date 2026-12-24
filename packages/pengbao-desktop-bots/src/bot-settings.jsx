@@ -3,6 +3,7 @@ import { errorMessage, resolveMessage } from './locales.js'
 import { MAX_AVATAR_BYTES, MAX_AVATAR_IMAGE, semverLt } from './bot-create.jsx'
 import { BotSkillsSection } from './bot-skills.jsx'
 import { BotConnectorsSection } from './bot-connectors.jsx'
+import { BotTasksSection } from './bot-tasks.jsx'
 
 const AVATAR_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp'])
 const NAME_MAX = 40
@@ -229,21 +230,6 @@ function avatarDataUrlOf(value) {
     }
   }
   return ''
-}
-
-function triggerText(trigger) {
-  if (typeof trigger === 'string') return trigger.trim()
-  if (!isObject(trigger)) return ''
-  return Object.entries(trigger).map(([key, value]) => {
-    if (typeof value === 'string' || typeof value === 'number') return `${key}: ${value}`
-    if (isObject(value)) {
-      const parts = Object.entries(value).map(([innerKey, innerValue]) => (
-        Array.isArray(innerValue) ? `${innerKey}=${innerValue.join(',')}` : `${innerKey}=${innerValue}`
-      ))
-      return `${key}: ${parts.join(' ')}`
-    }
-    return key
-  }).join(' ')
 }
 
 function modelEntriesOf(value) {
@@ -1407,28 +1393,15 @@ export function BotSettingsDialog({
               <p className="dshBotsError" role="alert">{errorMessage(tr, templateState.error)}</p>
             ) : templateUnavailable ? (
               <p className="dshBotsHint" data-settings-template-unavailable>{tr('settings.templateUnavailable')}</p>
-            ) : tasks.length > 0 ? (
-              <ul className="dshBotsList">
-                {tasks.map((task, index) => {
-                  const title = firstString(task.title, task.name, task.key) || `#${index + 1}`
-                  const trigger = triggerText(task.trigger)
-                  return (
-                    <li
-                      key={`${firstString(task.key) || title}-${index}`}
-                      className="dshBotsListItem"
-                      data-settings-task={firstString(task.key) || title}
-                    >
-                      <span>{title}</span>
-                      {trigger !== '' ? <span className="dshBotsCardMeta">{trigger}</span> : null}
-                      <span className="dshBotsBadge" data-settings-task-default-off>
-                        {tr('settings.tasksDefaultOff')}
-                      </span>
-                    </li>
-                  )
-                })}
-              </ul>
             ) : (
-              <p className="dshBotsHint">{tr('settings.tasksEmpty')}</p>
+              <BotTasksSection
+                bot={bot}
+                runtime={runtime}
+                manifestTasks={tasks}
+                t={tr}
+                locale={locale}
+                onChanged={refreshAfterChange}
+              />
             )}
           </section>
 

@@ -254,6 +254,55 @@ describe('createBotRuntime', () => {
     expect(httpFailure.calls).toHaveLength(1)
   })
 
+  it('sends the exact schedule, template task and background job endpoint payloads', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: { available: true, tasks: [] } }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await runtime.schedules()
+    await runtime.scheduleEnable()
+    await runtime.scheduleCreate({
+      target: 'b1',
+      title: '周报',
+      prompt: '汇总本周',
+      when: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' }
+    })
+    await runtime.schedulePause({ id: 's1', sessionId: 'sess-b1', active: false })
+    await runtime.schedulePause({ id: 's1', sessionId: 'sess-b1', active: true })
+    await runtime.scheduleDelete({ id: 's1', sessionId: 'sess-b1' })
+    await runtime.templateTasks('b1')
+    await runtime.templateTaskEnable('b1', 'daily-digest')
+    await runtime.templateTaskDisable('b1', 'daily-digest')
+    await runtime.templateTaskDelete('b1', 'daily-digest')
+    await runtime.jobList('sess-b1')
+    await runtime.jobRead('sess-b1', 'j1')
+    await runtime.jobRead('sess-b1', 'j1', 12)
+    await runtime.jobKill('sess-b1', 'j1')
+
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'schedules', payload: {} },
+      { endpoint: 'schedule-enable', payload: {} },
+      {
+        endpoint: 'schedule-create',
+        payload: {
+          target: 'b1',
+          title: '周报',
+          prompt: '汇总本周',
+          when: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' }
+        }
+      },
+      { endpoint: 'schedule-pause', payload: { id: 's1', sessionId: 'sess-b1', active: false } },
+      { endpoint: 'schedule-pause', payload: { id: 's1', sessionId: 'sess-b1', active: true } },
+      { endpoint: 'schedule-delete', payload: { id: 's1', sessionId: 'sess-b1' } },
+      { endpoint: 'bot-template-tasks', payload: { botId: 'b1' } },
+      { endpoint: 'bot-template-task-enable', payload: { botId: 'b1', key: 'daily-digest' } },
+      { endpoint: 'bot-template-task-disable', payload: { botId: 'b1', key: 'daily-digest' } },
+      { endpoint: 'bot-template-task-delete', payload: { botId: 'b1', key: 'daily-digest' } },
+      { endpoint: 'job-list', payload: { sessionId: 'sess-b1' } },
+      { endpoint: 'job-read', payload: { sessionId: 'sess-b1', jobId: 'j1' } },
+      { endpoint: 'job-read', payload: { sessionId: 'sess-b1', jobId: 'j1', from: 12 } },
+      { endpoint: 'job-kill', payload: { sessionId: 'sess-b1', jobId: 'j1' } }
+    ])
+  })
+
   it('sends the remaining runtime endpoint payloads', async () => {
     const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: null }))
     const runtime = createBotRuntime({ fetchImpl })
