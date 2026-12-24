@@ -34,7 +34,7 @@ function expectNoStore(response) {
 }
 
 describe('desktop bots route registration', () => {
-  it('dispatches wrapped function handlers for sessions, onboarding and bindings', async () => {
+  it('dispatches wrapped function handlers for bindings and drops legacy session routes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'bots-host-routes-'))
     roots.push(root)
     const routes = new Map()
@@ -54,38 +54,14 @@ describe('desktop bots route registration', () => {
     applyBotsHost(ctx, { root, botRoot: join(root, 'bot') })
     for (const route of routes.values()) expect(route.requestBody).toBe('buffered')
 
-    const sessionsRoute = routes.get('/api/desktop-bots/sessions')
-    expect([...sessionsRoute.methods].sort()).toEqual(['DELETE', 'GET', 'POST'])
-    const empty = await sessionsRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/sessions'))
-    expectNoStore(empty)
-    expect(empty.status).toBe(200)
-    expect(await empty.json()).toEqual({ sessions: {} })
-
-    const assigned = await sessionsRoute.fetch(jsonRequest('sessions', 'POST', {
-      sessionId: 'session-route',
-      botId: 'bot-route',
-      source: 'guide'
-    }))
-    expectNoStore(assigned)
-    expect(assigned.status).toBe(200)
-    expect((await assigned.json()).sessions['session-route']).toMatchObject({ botId: 'bot-route', source: 'guide' })
-
-    const listed = await sessionsRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/sessions'))
-    expect((await listed.json()).sessions['session-route']).toMatchObject({ botId: 'bot-route' })
-
-    const removed = await sessionsRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/sessions?sessionId=session-route', {
-      method: 'DELETE'
-    }))
-    expect(removed.status).toBe(200)
-    expect(await removed.json()).toEqual({ sessions: {} })
-
-    const onboardingRoute = routes.get('/api/desktop-bots/onboarding')
-    const initialOnboarding = await onboardingRoute.fetch(new Request('http://127.0.0.1/api/desktop-bots/onboarding'))
-    expect(initialOnboarding.status).toBe(200)
-    expect(await initialOnboarding.json()).toEqual({ guideSeen: false })
-    const setOnboarding = await onboardingRoute.fetch(jsonRequest('onboarding', 'POST', { guideSeen: true }))
-    expect(setOnboarding.status).toBe(200)
-    expect(await setOnboarding.json()).toEqual({ guideSeen: true })
+    for (const removedRoute of [
+      '/api/desktop-bots/sessions',
+      '/api/desktop-bots/sessions/prune',
+      '/api/desktop-bots/onboarding',
+      '/api/desktop-bots/qr'
+    ]) {
+      expect(routes.has(removedRoute), removedRoute).toBe(false)
+    }
 
     const bindingsRoute = routes.get('/api/desktop-bots/bindings')
     const binding = {
@@ -138,59 +114,9 @@ describe('desktop bots host handlers', () => {
     }
   })
 
-  it('sessions roundtrip through get, assign, prune and remove', async () => {
-    const { root, host } = await setup()
-    const empty = await host.handlers.sessions(jsonRequest('sessions', 'GET'))
-    expectNoStore(empty)
-    expect(await empty.json()).toEqual({ sessions: {} })
-
-    const assigned = await host.handlers.assignSession(jsonRequest('sessions', 'POST', {
-      sessionId: 's1',
-      botId: 'b1',
-      source: 'bot-link'
-    }))
-    expectNoStore(assigned)
-    expect(assigned.status).toBe(200)
-    expect((await assigned.json()).sessions.s1).toMatchObject({ botId: 'b1', source: 'bot-link' })
-
-    const second = await host.handlers.assignSession(jsonRequest('sessions', 'POST', {
-      sessionId: 's2',
-      botId: 'b2',
-      source: 'guide'
-    }))
-    expect(second.status).toBe(200)
-
-    const listed = await host.handlers.sessions(jsonRequest('sessions', 'GET'))
-    expect(Object.keys((await listed.json()).sessions).sort()).toEqual(['s1', 's2'])
-
-    const pruned = await host.handlers.pruneSessions(jsonRequest('sessions/prune', 'POST', { keep: ['s2'] }))
-    expectNoStore(pruned)
-    expect(Object.keys((await pruned.json()).sessions)).toEqual(['s2'])
-
-    const removed = await host.handlers.removeSessions(jsonRequest('sessions?sessionId=s2', 'DELETE'))
-    expectNoStore(removed)
-    expect(await removed.json()).toEqual({ sessions: {} })
-
-    await host.handlers.assignSession(jsonRequest('sessions', 'POST', { sessionId: 's3', botId: 'b3', source: 'import' }))
-    const byBot = await host.handlers.removeSessions(jsonRequest('sessions?botId=b3', 'DELETE'))
-    expect(await byBot.json()).toEqual({ sessions: {} })
-    expect(root).toBeTruthy()
-  })
-
   it('rejects invalid payloads with 400 and no-store', async () => {
     const { host } = await setup()
     const cases = [
-      host.handlers.assignSession(new Request('http://127.0.0.1/api/desktop-bots/sessions', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{'
-      })),
-      host.handlers.assignSession(jsonRequest('sessions', 'POST', { sessionId: '../bad', botId: 'b1', source: 'guide' })),
-      host.handlers.assignSession(jsonRequest('sessions', 'POST', { sessionId: 's1', botId: 'b1', source: 'nope' })),
-      host.handlers.assignSession(jsonRequest('sessions', 'POST', [])),
-      host.handlers.removeSessions(jsonRequest('sessions', 'DELETE')),
-      host.handlers.pruneSessions(jsonRequest('sessions/prune', 'POST', { keep: 's1' })),
-      host.handlers.setOnboarding(jsonRequest('onboarding', 'POST', { guideSeen: 'yes' })),
       host.handlers.bindBot(jsonRequest('bindings', 'POST', {
         botId: 'b1',
         binding: { entryId: 'e1', packageId: 'demo-bot', version: '1.0.0', sha256: 'a'.repeat(63), scope: 'team', teamId: 't', generationId: 'g' }
@@ -203,20 +129,9 @@ describe('desktop bots host handlers', () => {
       const body = await response.json()
       expect(typeof body.error).toBe('string')
     }
-  })
-
-  it('onboarding roundtrips', async () => {
-    const { host } = await setup()
-    const initial = await host.handlers.onboarding(jsonRequest('onboarding', 'GET'))
-    expectNoStore(initial)
-    expect(await initial.json()).toEqual({ guideSeen: false })
-
-    const updated = await host.handlers.setOnboarding(jsonRequest('onboarding', 'POST', { guideSeen: true }))
-    expectNoStore(updated)
-    expect(await updated.json()).toEqual({ guideSeen: true })
-
-    const fetched = await host.handlers.onboarding(jsonRequest('onboarding', 'GET'))
-    expect(await fetched.json()).toEqual({ guideSeen: true })
+    for (const legacy of ['sessions', 'assignSession', 'removeSessions', 'pruneSessions', 'onboarding', 'setOnboarding', 'qr']) {
+      expect(host.handlers[legacy], legacy).toBeUndefined()
+    }
   })
 
   it('bindings roundtrip and unbind', async () => {

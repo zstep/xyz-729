@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BotPackageError, parseBotManifest } from './bot-package.mjs'
-import { DesktopBotsError } from './session-index.mjs'
+import { DesktopBotsError } from './bot-bindings.mjs'
 
 const ENTRY_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
 const GENERATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,255}$/u

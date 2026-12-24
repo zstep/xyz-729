@@ -2,7 +2,6 @@ import Schema from '@deepseek-ai/schemastery'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import QRCode from 'qrcode'
 import semver from 'semver'
 import { BotPackageError, readBotPackage } from './bot-package.mjs'
 import { CatalogError, createBotCatalogReader } from './catalog.mjs'
@@ -16,7 +15,7 @@ import {
 } from './constants.mjs'
 import { BotMarketError, createBotMarketClient } from './market-client.mjs'
 import { buildPublishBody, sanitizeTemplatePackage } from './publish-pack.mjs'
-import { DesktopBotsError, createDesktopBotsStore } from './session-index.mjs'
+import { DesktopBotsError, createDesktopBotsStore } from './bot-bindings.mjs'
 import { createTemplateStore } from './template-store.mjs'
 
 export const name = 'pengbao-desktop-bots'
@@ -30,9 +29,6 @@ export const Config = Schema.object({
 })
 
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
-const PAIRING_URI_PREFIX = 'dsbot://pair?'
-const MAX_QR_TEXT_LENGTH = 4096
-const QR_RENDER_OPTIONS = { type: 'svg', margin: 1, width: 320, errorCorrectionLevel: 'M' }
 const ICON_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const DEFAULT_OAUTH_CLIENT_ID = 'https://pengbao.ecombus.net/oauth/client.json'
 const RUNTIME_SETTINGS_FILE = 'settings.json'
@@ -166,25 +162,6 @@ function normalizeReason(reason) {
   return trimmed === '' ? undefined : trimmed
 }
 
-/** Validate a phone pairing URI rendered into a local QR code. */
-export async function readQrRequest(request) {
-  let payload
-  try {
-    payload = requireObject(await readPayload(request), 'Invalid pairing URI')
-  } catch {
-    throw new DesktopBotsError('Invalid pairing URI', 400, 'bot/invalid')
-  }
-  const text = payload.text
-  if (typeof text !== 'string'
-    || text.length < 1
-    || text.length > MAX_QR_TEXT_LENGTH
-    || /[\r\n]/u.test(text)
-    || !text.startsWith(PAIRING_URI_PREFIX)) {
-    throw new DesktopBotsError('Invalid pairing URI', 400, 'bot/invalid')
-  }
-  return text
-}
-
 function requireBotEntryId(id) {
   if (typeof id !== 'string' || !BOT_ID_PATTERN.test(id)) {
     throw new DesktopBotsError('A Bot entry id is required.', 400)
@@ -215,9 +192,6 @@ export function createBotsHost(config, deps = {}) {
     }
     return templateStore
   }
-  const renderQr = typeof deps.qrToString === 'function'
-    ? deps.qrToString
-    : (text, options) => QRCode.toString(text, options)
   const marketClient = deps.marketClient ?? createBotMarketClient({
     marketBaseUrl: config.marketBaseUrl,
     marketToken: config.marketToken,
@@ -390,61 +364,6 @@ export function createBotsHost(config, deps = {}) {
         })
       } catch (error) {
         return failure(error, 'Could not read the Bot icon.')
-      }
-    },
-    async sessions() {
-      try {
-        return respond({ sessions: await store.readSessions() })
-      } catch (error) {
-        return failure(error, 'Could not read Bot sessions.')
-      }
-    },
-    async assignSession(request) {
-      try {
-        const payload = requireObject(await readPayload(request), 'Session assignment is invalid.')
-        return respond({ sessions: await store.assignSession(payload) })
-      } catch (error) {
-        return failure(error, 'Could not assign the Bot session.')
-      }
-    },
-    async removeSessions(request) {
-      try {
-        const params = new URL(request.url).searchParams
-        const sessionId = params.get('sessionId') ?? undefined
-        const botId = params.get('botId') ?? undefined
-        if (sessionId === undefined && botId === undefined) {
-          throw new DesktopBotsError('sessionId or botId is required.', 400)
-        }
-        return respond({ sessions: await store.removeSessions({ sessionId, botId }) })
-      } catch (error) {
-        return failure(error, 'Could not remove Bot sessions.')
-      }
-    },
-    async pruneSessions(request) {
-      try {
-        const raw = await readPayload(request)
-        const keep = Array.isArray(raw) ? raw : raw?.keep ?? raw?.keepIds
-        return respond({ sessions: await store.pruneSessions(keep) })
-      } catch (error) {
-        return failure(error, 'Could not prune Bot sessions.')
-      }
-    },
-    async onboarding() {
-      try {
-        return respond(await store.readOnboarding())
-      } catch (error) {
-        return failure(error, 'Could not read Bot onboarding state.')
-      }
-    },
-    async setOnboarding(request) {
-      try {
-        const payload = requireObject(await readPayload(request), 'Onboarding state is invalid.')
-        if (typeof payload.guideSeen !== 'boolean') {
-          throw new DesktopBotsError('guideSeen must be a boolean.', 400)
-        }
-        return respond(await store.markGuideSeen(payload.guideSeen))
-      } catch (error) {
-        return failure(error, 'Could not update Bot onboarding state.')
       }
     },
     async bindings() {
@@ -649,15 +568,6 @@ export function createBotsHost(config, deps = {}) {
         return failure(error, 'Could not read the Bot runtime config.')
       }
     },
-    async qr(request) {
-      try {
-        const text = await readQrRequest(request)
-        const svg = await renderQr(text, { ...QR_RENDER_OPTIONS })
-        return respond({ svg })
-      } catch (error) {
-        return failure(error, 'Could not render the pairing QR code.')
-      }
-    },
     async setRuntimeConfig(request) {
       try {
         const raw = request.body === null ? {} : await readPayload(request)
@@ -725,15 +635,6 @@ export function apply(ctx, config) {
   register('/api/desktop-bots/manage', ['GET'], 'manage')
   register('/api/desktop-bots/versions', ['GET'], 'versions')
   register('/api/desktop-bots/icon', ['GET'], 'icon')
-  register('/api/desktop-bots/sessions', ['GET', 'POST', 'DELETE'], request => {
-    if (request.method === 'GET') return host.handlers.sessions(request)
-    if (request.method === 'POST') return host.handlers.assignSession(request)
-    return host.handlers.removeSessions(request)
-  })
-  register('/api/desktop-bots/sessions/prune', ['POST'], 'pruneSessions')
-  register('/api/desktop-bots/onboarding', ['GET', 'POST'], request => (
-    request.method === 'GET' ? host.handlers.onboarding(request) : host.handlers.setOnboarding(request)
-  ))
   register('/api/desktop-bots/bindings', ['GET', 'POST'], request => (
     request.method === 'GET' ? host.handlers.bindings(request) : host.handlers.bindBot(request)
   ))
@@ -749,5 +650,4 @@ export function apply(ctx, config) {
   register('/api/desktop-bots/runtime-config', ['GET', 'POST'], request => (
     request.method === 'GET' ? host.handlers.runtimeConfig(request) : host.handlers.setRuntimeConfig(request)
   ))
-  register('/api/desktop-bots/qr', ['POST'], 'qr')
 }

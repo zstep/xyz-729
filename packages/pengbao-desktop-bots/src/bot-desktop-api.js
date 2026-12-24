@@ -126,24 +126,6 @@ export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
     plugins() {
       return request('/plugins')
     },
-    sessions() {
-      return request('/sessions')
-    },
-    assignSession({ sessionId, botId, source } = {}) {
-      return request('/sessions', { method: 'POST', body: { sessionId, botId, source } })
-    },
-    removeSessions({ sessionId, botId } = {}) {
-      return request('/sessions', { method: 'DELETE', query: { sessionId, botId } })
-    },
-    pruneSessions(keep) {
-      return request('/sessions/prune', { method: 'POST', body: { keep } })
-    },
-    onboarding() {
-      return request('/onboarding')
-    },
-    setGuideSeen(seen) {
-      return request('/onboarding', { method: 'POST', body: { guideSeen: Boolean(seen) } })
-    },
     bindings() {
       return request('/bindings')
     },
@@ -158,9 +140,6 @@ export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
     },
     setRuntimeConfig({ browser } = {}) {
       return request('/runtime-config', { method: 'POST', body: { browser } })
-    },
-    qr(text) {
-      return request('/qr', { method: 'POST', body: { text } })
     }
   }
 }

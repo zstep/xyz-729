@@ -10,7 +10,7 @@ globalThis.document = bootstrapDom.window.document
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createRoot } = await import('react-dom/client')
 
-import { BotBrowserSection } from '../packages/pengbao-desktop-bots/src/bot-browser.jsx'
+import { BotRuntimeConfigSection } from '../packages/pengbao-desktop-bots/src/bot-runtime-config.jsx'
 import { BotsApiError } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
 import { resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 
@@ -137,7 +137,7 @@ async function renderSection({
   const finalRuntime = runtime ?? runtimeFixture(domainStatus, runtimeOverrides)
   const finalApi = api ?? apiFixture(runtimeConfig, apiOverrides)
   await act(async () => {
-    root.render(React.createElement(BotBrowserSection, {
+    root.render(React.createElement(BotRuntimeConfigSection, {
       bot,
       runtime: finalRuntime,
       api: finalApi,
@@ -186,10 +186,14 @@ async function waitForStatus(status) {
   return container.querySelector(`[data-browser-status="${status}"]`)
 }
 
-describe('bot browser settings section', () => {
+describe('bot runtime config settings section', () => {
   it('shows ready status, source, engine and isolation/approval/headed notes', async () => {
     const { runtime, api } = await renderSection({ domainStatus: readyStatus })
     const card = await waitForStatus('ready')
+
+    const section = container.querySelector('[data-runtime-config-section]')
+    expect(section).toBeTruthy()
+    expect(section.querySelector('h2').textContent).toBe(resolveMessage('zh', 'runtime.sectionTitle'))
 
     expect(runtime.browserStatus).toHaveBeenCalledOnce()
     expect(api.runtimeConfig).toHaveBeenCalledOnce()

@@ -64,56 +64,71 @@ async function mount(mode: string, safe: boolean): Promise<void> {
     if (event.level === 'error' && !event.message.includes('Electron Security Warning')) errors.push(event.message)
   })
   await window.loadURL('dsh-app://app/')
-  const result: { cookie: string; serializedBoot: string; loaderMode: string; homeMounted: boolean; composerCount: number; mobile: string } = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
-    const expectHome = ${safe ? 'false' : 'true'}
+  const result: { cookie: string; serializedBoot: string; loaderMode: string; legacyHomeMounted: boolean; modeTabs: string[]; botActive: boolean; botSide: boolean; composerCount: number; mobile: string } = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+    const expectShell = ${safe ? 'false' : 'true'}
     const deadline = Date.now() + 35000
     const timer = setInterval(async () => {
-      const home = document.querySelector('[data-dsh-bots="home"]')
-      const homeRect = home ? home.getBoundingClientRect() : null
-      const homeReady = Boolean(
-        home
-        && home.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-        && homeRect && homeRect.width > 100 && homeRect.height > 100
-        && home.querySelector('[data-dsh-bots-section="my-bots"]')
-        && home.querySelector('[data-action="talk-to-main"]')
-      )
+      const modeTabs = [...document.querySelectorAll('[data-pb-mode-tab]')].map(element => element.getAttribute('data-pb-mode-tab'))
+      const legacyHome = document.querySelector('[data-dsh-bots="home"]')
       const inputs = [...document.querySelectorAll('[data-composer-card] [data-composer-input][role="textbox"][aria-multiline="true"]')].filter(element => {
         const rect = element.getBoundingClientRect()
         return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && rect.width > 100 && rect.height > 20 && rect.top >= 0 && rect.bottom <= innerHeight
       })
-      const ready = expectHome ? homeReady : inputs.length === 1
+      const shellReady = !legacyHome && modeTabs.includes('session') && modeTabs.includes('bot') && inputs.length === 1
+      const ready = expectShell ? shellReady : !legacyHome && modeTabs.length === 0 && inputs.length === 1
       if (window.__ModuleLoader__?.mode !== 'queue' && ready) {
         clearInterval(timer)
+        let botActive = false
+        let botSide = false
+        if (expectShell) {
+          const botTab = document.querySelector('[data-pb-mode-tab="bot"]')
+          if (botTab) botTab.click()
+          const botDeadline = Date.now() + 15000
+          while (Date.now() < botDeadline) {
+            botActive = document.documentElement.hasAttribute('data-dsh-bot-active')
+            botSide = Boolean(document.querySelector('[data-pb-bot-side] .bt-side-embedded') ?? document.querySelector('[data-pb-bot-side]'))
+            if (botActive && botSide) break
+            await new Promise(done => setTimeout(done, 100))
+          }
+        }
         resolve({
           cookie: document.cookie,
           serializedBoot: JSON.stringify(await dshDesktopBoot.ready()),
           loaderMode: window.__ModuleLoader__?.mode,
-          homeMounted: Boolean(home),
+          legacyHomeMounted: Boolean(legacyHome),
+          modeTabs,
+          botActive,
+          botSide,
           composerCount: inputs.length,
           mobile: typeof dshDesktop.openMobilePairing
         })
       } else if (Date.now() > deadline) {
         clearInterval(timer)
-        reject(new Error((expectHome ? 'Bot home' : 'Safe Mode composer') + '/bootstrap did not mount: ' + document.body.innerText.slice(0, 1000)))
+        reject(new Error((expectShell ? 'Bot shell' : 'Safe Mode composer') + '/bootstrap did not mount: ' + document.body.innerText.slice(0, 1000)))
       }
     }, 100)
   })`)
   assert.equal(result.loaderMode, 'live')
   assert.equal(result.cookie.length === 0, true, 'Renderer cookie jar must stay empty')
   assert.equal(result.mobile, safe ? 'undefined' : 'function')
+  assert.equal(result.legacyHomeMounted, false, 'The retired self-built Bot home is never mounted')
+  assert.equal(result.composerCount, 1)
   if (safe) {
-    assert.equal(result.homeMounted, false, 'Safe Mode keeps the stock composer without the Bot shell')
-    assert.equal(result.composerCount, 1)
+    assert.deepEqual(result.modeTabs, [], 'Safe Mode keeps the stock composer without the Bot shell switcher')
+    assert.equal(result.botActive, false)
+    assert.equal(result.botSide, false)
   } else {
-    assert.equal(result.homeMounted, true, 'Normal startup mounts the Bot home')
-    assert.equal(result.composerCount, 0)
+    assert.ok(result.modeTabs.includes('session'), 'Normal startup mounts the mode switcher tabs')
+    assert.ok(result.modeTabs.includes('bot'), 'Normal startup exposes the Bot mode tab')
+    assert.equal(result.botActive, true, 'Clicking the Bot tab activates Bot mode')
+    assert.equal(result.botSide, true, 'Bot mode mounts the vendored DS-Bot sidebar seat')
   }
   const cookie = boot.ready?.cookie
   assert.ok(cookie)
   assert.equal(result.serializedBoot.includes(cookie.slice(cookie.indexOf('=') + 1)), false)
   assert.equal((await session.defaultSession.cookies.get({})).some(item => item.name.startsWith('dsh-')), false)
   assert.deepEqual(errors, [])
-  console.log('PASS ' + mode + ' bootstrap-active ' + (safe ? 'safe-composer-visible' : 'bot-home-visible') + ' cookie-main-only')
+  console.log('PASS ' + mode + ' bootstrap-active ' + (safe ? 'safe-composer-visible' : 'bot-shell-visible') + ' cookie-main-only')
 }
 async function start(safe: boolean): Promise<void> {
   safeMode = safe

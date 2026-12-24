@@ -84,12 +84,12 @@ function parseBootGraph(html: string): { entries?: Array<{ id?: string }> } {
   return record(JSON.parse(match[1])) as { entries?: Array<{ id?: string }> }
 }
 
-/** Read one account's sessions sidecar the same way the bots store does. */
-async function readSidecarSessions(home: string): Promise<Record<string, unknown>> {
+/** Read one account's bindings sidecar the same way the bots store does. */
+async function readSidecarBindings(home: string): Promise<Record<string, unknown>> {
   try {
-    const document = record(JSON.parse(await readFile(join(home, 'desktop-bots', 'sessions.json'), 'utf8')))
-    if (document.version !== 1) throw new Error('Unexpected sessions sidecar schema')
-    return record(document.sessions)
+    const document = record(JSON.parse(await readFile(join(home, 'desktop-bots', 'bot-sources.json'), 'utf8')))
+    if (document.version !== 1) throw new Error('Unexpected bindings sidecar schema')
+    return record(document.bindings)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
     throw error
@@ -432,11 +432,11 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       })
       expect(anonymousBot.status).toBe(401)
       await anonymousBot.body?.cancel()
-      const anonymousSessions = await fetch(hostA.origin + '/api/desktop-bots/sessions', {
+      const anonymousBindings = await fetch(hostA.origin + '/api/desktop-bots/bindings', {
         signal: AbortSignal.timeout(60_000)
       })
-      expect(anonymousSessions.status).toBe(401)
-      await anonymousSessions.body?.cancel()
+      expect(anonymousBindings.status).toBe(401)
+      await anonymousBindings.body?.cancel()
 
       // 3b. Phase 2 surfaces over the real Host, driven through the desktop runtime client.
       const mainBotIdText = String(mainBotId)
@@ -592,36 +592,45 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       expect(liveA.startsWith(await realpath(accountA.home))).toBe(true)
       expect(liveB.startsWith(await realpath(accountB.home))).toBe(true)
 
-      const sessionsA = join(accountA.home, 'desktop-bots', 'sessions.json')
-      const sessionsB = join(accountB.home, 'desktop-bots', 'sessions.json')
-      expect(existsSync(sessionsA)).toBe(false)
-      expect(existsSync(sessionsB)).toBe(false)
-      expect(await readSidecarSessions(accountA.home)).toEqual({})
-      expect(await readSidecarSessions(accountB.home)).toEqual({})
+      const bindingsA = join(accountA.home, 'desktop-bots', 'bot-sources.json')
+      const bindingsB = join(accountB.home, 'desktop-bots', 'bot-sources.json')
+      expect(existsSync(bindingsA)).toBe(false)
+      expect(existsSync(bindingsB)).toBe(false)
+      expect(await readSidecarBindings(accountA.home)).toEqual({})
+      expect(await readSidecarBindings(accountB.home)).toEqual({})
 
-      await mkdir(dirname(sessionsA), { recursive: true })
-      await writeFile(sessionsA, JSON.stringify({
+      await mkdir(dirname(bindingsA), { recursive: true })
+      await writeFile(bindingsA, JSON.stringify({
         version: 1,
-        sessions: {
-          'session-a': { botId: 'bot-a', source: 'bot-link', assignedAt: new Date().toISOString() }
+        bindings: {
+          'bot-a': {
+            entryId: 'pengbao/demo-bot-12345678',
+            packageId: 'demo-bot',
+            version: '1.2.3',
+            sha256: 'a'.repeat(64),
+            scope: 'enterprise',
+            teamId: '',
+            generationId: '1.2.3-aaaaaaaaaaaa',
+            updatedAt: Date.now()
+          }
         }
       }))
-      expect(existsSync(sessionsA)).toBe(true)
-      expect(existsSync(sessionsB)).toBe(false)
-      expect(await readSidecarSessions(accountA.home)).toMatchObject({
-        'session-a': { botId: 'bot-a', source: 'bot-link' }
+      expect(existsSync(bindingsA)).toBe(true)
+      expect(existsSync(bindingsB)).toBe(false)
+      expect(await readSidecarBindings(accountA.home)).toMatchObject({
+        'bot-a': { entryId: 'pengbao/demo-bot-12345678', packageId: 'demo-bot' }
       })
-      expect(await readSidecarSessions(accountB.home)).toEqual({})
+      expect(await readSidecarBindings(accountB.home)).toEqual({})
 
-      // The authenticated sidecar route sees each account's own mapping through the wrapped Host handler.
-      const sessionsApiA = await getJson(hostA.origin, '/api/desktop-bots/sessions', hostA.cookie)
-      expect(sessionsApiA).toMatchObject({
-        sessions: {
-          'session-a': { botId: 'bot-a', source: 'bot-link', assignedAt: expect.any(String) }
+      // The authenticated sidecar route sees each account's own bindings through the wrapped Host handler.
+      const bindingsApiA = await getJson(hostA.origin, '/api/desktop-bots/bindings', hostA.cookie)
+      expect(bindingsApiA).toMatchObject({
+        bindings: {
+          'bot-a': { entryId: 'pengbao/demo-bot-12345678', packageId: 'demo-bot' }
         }
       })
-      const sessionsApiB = await getJson(hostB.origin, '/api/desktop-bots/sessions', hostB.cookie)
-      expect(sessionsApiB).toEqual({ sessions: {} })
+      const bindingsApiB = await getJson(hostB.origin, '/api/desktop-bots/bindings', hostB.cookie)
+      expect(bindingsApiB).toEqual({ bindings: {} })
 
       const healthB = await getJson(hostB.origin, '/api/desktop-bots/health', hostB.cookie)
       expect(healthB.ok).toBe(true)

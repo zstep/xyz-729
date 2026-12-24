@@ -28,7 +28,7 @@ function translationKeysOf(source) {
 
 describe('bots locale dictionaries and component copy', () => {
   it('uses only keys present in zh and en dictionaries from every component', () => {
-    expect(jsxFiles.length).toBeGreaterThanOrEqual(8)
+    expect(jsxFiles.length).toBeGreaterThanOrEqual(6)
     // bot-mode-content.jsx renders layout children only and owns no copy.
     const copyFiles = jsxFiles.filter(file => file !== 'bot-mode-content.jsx')
     for (const file of copyFiles) {
@@ -58,13 +58,10 @@ describe('bots locale dictionaries and component copy', () => {
       expect(dictionaries.zh[key], `zh ${key}`).not.toMatch(/DS\s*Bot|DeepSeek/i)
       expect(dictionaries.en[key], `en ${key}`).not.toMatch(/DS\s*Bot|DeepSeek/i)
     }
-    expect(dictionaries.zh['settings.presetDefault']).not.toMatch(/DS\s*Bot|DeepSeek/i)
-    expect(dictionaries.en['settings.presetDefault']).not.toMatch(/DS\s*Bot|DeepSeek/i)
-    expect(dictionaries.zh['settings.presetDefault']).toContain('鹏宝')
-    expect(dictionaries.en['settings.presetDefault']).toContain('PengBao')
     expect(dictionaries.zh['create.workDirPlaceholder']).toBe('~/鹏宝 Bot/')
     expect(dictionaries.en['create.workDirPlaceholder']).toBe(dictionaries.zh['create.workDirPlaceholder'])
-    expect(dictionaries.en['settings.workDirPlaceholder']).toBe(dictionaries.zh['settings.workDirPlaceholder'])
+    expect(dictionaries.zh['runtime.sectionTitle']).toBe('Bot 浏览器运行')
+    expect(dictionaries.en['runtime.sectionTitle']).toBe('Bot browser runtime')
   })
 
   it('routes every user-visible placeholder attribute through the dictionary', () => {
@@ -221,7 +218,7 @@ describe('bots component static audit', () => {
 
   it('marks every modal as a labelled accessible dialog', () => {
     const modalFiles = jsxFiles.filter(file => jsxSources[file].includes('dshBotsModalBackdrop'))
-    expect(modalFiles.length).toBeGreaterThanOrEqual(6)
+    expect(modalFiles.length).toBeGreaterThanOrEqual(3)
     for (const file of modalFiles) {
       const source = jsxSources[file]
       expect(source, file).toMatch(/role="dialog"/)
@@ -236,16 +233,8 @@ describe('bots component static audit', () => {
     }
   })
 
-  it('labels icon-only status indicators and truncated names accessibly', () => {
-    const sidebar = jsxSources['bot-sidebar.jsx']
-    expect(sidebar).toMatch(/role="img"/)
-    expect(sidebar).toContain('aria-label={label}')
-    expect(sidebar).toContain('title={label}')
-    const history = jsxSources['bot-history.jsx']
-    expect(history).toContain("aria-label={tr('history.search')}")
-    const home = jsxSources['bot-home.jsx']
-    expect(home).toContain("aria-label={t('guide.selectLabel', { title })}")
-    expect(home).toContain('aria-hidden="true"')
+  it('marks decorative mode switcher glyphs as aria-hidden', () => {
+    expect(jsxSources['mode-switcher.jsx']).toContain('aria-hidden="true"')
   })
 })
 
@@ -489,28 +478,17 @@ describe('BOTS_CSS light and dark contrast', () => {
   const themeScopes = readThemeVariables()
   const rules = readBotRules()
   const targets = [
-    '.dshBotsStatusRunning',
-    '.dshBotsStatusApproval',
     '.dshBotsBadgeMain',
-    '.dshBotsBadgeApproval',
     '.dshBotsChipActive',
     '.dshBotsError',
     '.dshBotsBtnDanger',
     '.dshBotsCardMeta',
-    '.dshBotsStatusIdle',
     '.dshBotsField input::placeholder',
     '.dshBotsField textarea::placeholder',
     '.dshBotsHint',
-    '.dshBotsSidebarSectionTitle',
-    '.dshBotsSidebarBucketTitle',
-    '.dshBotsSidebarEmpty',
-    '.dshBotsSidebarLoading',
     '.dshBotsEmpty',
     '.dshBotsLoading',
     '.dshBotsHistorySearchInput::placeholder',
-    '.dshBotsHistoryTime',
-    '.dshBotsHistoryEmpty',
-    '.dshBotsHistoryLoading',
     '.dshBotsField>label',
     '.dshBotsField input:not([type=checkbox])',
     '.dshBotsField textarea',

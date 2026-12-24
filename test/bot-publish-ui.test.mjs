@@ -11,7 +11,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createRoot } = await import('react-dom/client')
 
 import { BotPublishDialog, BotPublishTargetPicker, DEFAULT_CATEGORIES } from '../packages/pengbao-desktop-bots/src/bot-publish.jsx'
-import { BotsShell } from '../packages/pengbao-desktop-bots/src/bot-home.jsx'
 import { BotMarketShell } from '../packages/pengbao-desktop-bots/src/index.jsx'
 import { BotsApiError } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
 import { resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
@@ -551,43 +550,6 @@ describe('BotPublishDialog', () => {
     expect(await waitFor(() => container.querySelector('[data-publish-error]'))).toBe(true)
     expect(container.querySelector('[data-publish-error]').textContent).toContain(zhT('error.relogin'))
     expect(container.querySelector('[data-publish-excluded]')).toBeTruthy()
-  })
-
-  it('home_share_opens_publish_dialog_and_refreshes_after_publish', async () => {
-    const bot = botFixture()
-    const store = createFakeStore(snapshotFixture({ bots: [bot] }))
-    const runtime = {
-      avatar: vi.fn(async () => null),
-      exportTemplate: vi.fn(async () => exportedFixture()),
-      linkSession: vi.fn(async () => ({}))
-    }
-    const api = apiWith()
-    await renderElement(React.createElement(BotsShell, {
-      store,
-      api,
-      runtime,
-      sessions: fakeSessions(),
-      ui: {},
-      locale: fakeLocale('zh'),
-      t: zhT
-    }))
-    await flush()
-    const card = container.querySelector('[data-bot-card="b1"]')
-    expect(card).toBeTruthy()
-    await click(findExactButton(card, zhT('home.share')))
-    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') && container.querySelector('[data-publish-preview]'))).toBe(true)
-    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1', { packageId: 'b1-bot', version: '0.1.0' })
-    await selectValue(container.querySelector('[data-publish-field="teamId"]'), 't1')
-    await click(container.querySelector('[data-publish-submit]'))
-    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') === null)).toBe(true)
-    expect(api.publish).toHaveBeenCalledTimes(1)
-    expect(store.refreshCatalog).toHaveBeenCalledWith({ force: true })
-    const notice = container.querySelector('[data-bot-create-notice]')
-    expect(notice).toBeTruthy()
-    expect(notice.textContent).toContain(zhT('publish.published', {
-      version: '1.2.0',
-      scope: zhT('publish.publishedScopeTeam')
-    }))
   })
 
   it('market_publish_new_version_picks_local_bot_then_opens_dialog', async () => {

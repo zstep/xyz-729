@@ -359,8 +359,6 @@ describe('BOTS_CSS', () => {
     expect(BOTS_CSS).toContain('.dshBotsPage')
     expect(BOTS_CSS).toContain('.dshBotsCard')
     expect(BOTS_CSS).toContain('.dshBotsBadge')
-    expect(BOTS_CSS).toContain('.dshBotsSkillRow')
-    expect(BOTS_CSS).toContain('.dshBotsSkillConsent')
     expect(BOTS_CSS).toContain('.dshBotsBtn')
     expect(BOTS_CSS).toContain('.dshBotsBtnPrimary')
     expect(BOTS_CSS).toContain('.dshBotsModalBackdrop')
@@ -370,11 +368,9 @@ describe('BOTS_CSS', () => {
     expect(BOTS_CSS).toContain('.dshBotsList')
     expect(BOTS_CSS).toContain('.dshBotsGroup')
     expect(BOTS_CSS).toContain('.dshBotsAvatar')
-    expect(BOTS_CSS).toContain('.dshBotsStatusRunning')
-    expect(BOTS_CSS).toContain('.dshBotsStatusApproval')
-    expect(BOTS_CSS).toContain('body[data-ds-dark-theme] .dshBotsStatusApproval')
-    expect(BOTS_CSS).toContain('var(--dsw-static-amber-400)')
-    expect(BOTS_CSS).toContain('outline: 2px solid var(--dsw-alias-state-business-primary)')
+    expect(BOTS_CSS).toContain('.dshBotsBrowserStatus')
+    expect(BOTS_CSS).toContain('.dshBotsBrowserForm')
+    expect(BOTS_CSS).toMatch(/outline:\s*2px solid var\(--dsw-alias-state-business-primary\)/)
     expect(BOTS_CSS).toMatch(/@media\s*\(\s*hover:\s*hover\s*\)/)
     expect(BOTS_CSS).toMatch(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/)
   })
@@ -395,8 +391,10 @@ describe('client source static audit', () => {
     'sidebar.workspaces'
   ]
 
-  it('includes bot-skills.jsx in the static style, color and slot audit', () => {
-    expect(sources.some(entry => entry.name === 'bot-skills.jsx')).toBe(true)
+  it('includes the retained market, create, publish and runtime config components in the static audit', () => {
+    for (const required of ['bot-market.jsx', 'bot-create.jsx', 'bot-publish.jsx', 'bot-runtime-config.jsx']) {
+      expect(sources.some(entry => entry.name === required), required).toBe(true)
+    }
     for (const { name, source } of sources) {
       expect(source, name).not.toContain('!important')
       expect(source, name).not.toContain('[data-slot')
@@ -412,25 +410,8 @@ describe('client source static audit', () => {
     }
   })
 
-  it('includes bot-connectors.jsx in the static audit and keeps secrets out of renderer storage and logging', () => {
-    const entry = sources.find(item => item.name === 'bot-connectors.jsx')
-    expect(entry).toBeTruthy()
-    expect(entry.source).not.toMatch(/localStorage|sessionStorage/u)
-    expect(entry.source).not.toMatch(/\bconsole\s*\./u)
-  })
-
-  it('includes bot-tasks.jsx in the static audit and keeps task UI free of storage or logging', () => {
-    const entry = sources.find(item => item.name === 'bot-tasks.jsx')
-    expect(entry).toBeTruthy()
-    expect(entry.source).not.toMatch(/localStorage|sessionStorage/u)
-    expect(entry.source).not.toMatch(/\bconsole\s*\./u)
-    expect(entry.source).toContain('data-schedules-runtime-note')
-    expect(BOTS_CSS).toContain('.dshBotsTaskRow')
-    expect(BOTS_CSS).toContain('.dshBotsJobOutput')
-  })
-
-  it('includes bot-browser.jsx in the static audit and keeps browser UI free of storage or logging', () => {
-    const entry = sources.find(item => item.name === 'bot-browser.jsx')
+  it('keeps the runtime config section free of storage or logging and uses the browser status markers', () => {
+    const entry = sources.find(item => item.name === 'bot-runtime-config.jsx')
     expect(entry).toBeTruthy()
     expect(entry.source).not.toMatch(/localStorage|sessionStorage/u)
     expect(entry.source).not.toMatch(/\bconsole\s*\./u)
@@ -499,14 +480,24 @@ describe('built client plugin', () => {
     expect(registered).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'sidebar.session.action', id: 'pengbao-mode-switcher', order: 100, locale: LOCALE_NS }),
       expect.objectContaining({ name: 'desktop.mode.content', locale: LOCALE_NS }),
+      expect.objectContaining({ name: 'settings.section', id: 'pengbao-bot-runtime', order: 21, locale: LOCALE_NS }),
       expect.objectContaining({ name: 'main', key: 'bot-market', locale: LOCALE_NS })
     ]))
     expect(registered.filter(config => config.name === 'main').map(config => config.key)).toEqual(['bot-market'])
     const marketConfig = registered.find(config => config.name === 'main' && config.key === 'bot-market')
     expect(typeof marketConfig.inject).toBe('function')
     expect(typeof marketConfig.inject().store.getSnapshot).toBe('function')
+    const runtimeConfig = registered.find(config => config.name === 'settings.section' && config.id === 'pengbao-bot-runtime')
+    expect(runtimeConfig.label()).toBe('Bot 浏览器运行')
+    expect(typeof runtimeConfig.inject).toBe('function')
+    const runtimeInjected = runtimeConfig.inject()
+    expect(typeof runtimeInjected.runtime.browserStatus).toBe('function')
+    expect(typeof runtimeInjected.api.runtimeConfig).toBe('function')
+    expect(runtimeInjected.locale).toBe(locale)
+    expect(typeof runtimeInjected.t).toBe('function')
     expect(slots.inject).toHaveBeenCalledWith('sidebar.session.action', expect.any(Function))
     expect(slots.inject).toHaveBeenCalledWith('desktop.mode.content', expect.any(Function))
+    expect(slots.inject).toHaveBeenCalledWith('settings.section', expect.any(Function))
     expect(slots.inject).toHaveBeenCalledWith('main', expect.any(Function))
 
     cleanup()
@@ -554,15 +545,13 @@ describe('desktop bots api', () => {
     await api.manage('all')
     await api.versions('entry 1')
     await api.download({ id: 'e1', version: '1.2.3' })
-    await api.assignSession({ sessionId: 's1', botId: 'b1', source: 'guide' })
-    await api.removeSessions({ sessionId: 's1' })
-    await api.pruneSessions(['s1', 's2'])
-    await api.setGuideSeen(true)
     await api.bindBot('b1', { entryId: 'e1' })
     await api.unbindBot('b1')
     await api.withdraw({ id: 'e1', reason: 'fix' })
     await api.setStatus({ id: 'e1', status: 'delisted' })
     await api.deleteVersion({ id: 'e1', version: '1.0.0' })
+    await api.runtimeConfig()
+    await api.setRuntimeConfig({ browser: { executablePath: '/opt/chrome', headless: true } })
 
     expect(calls.map(call => [call.url, call.init.method ?? 'GET'])).toEqual([
       ['/api/desktop-bots/catalog', 'GET'],
@@ -571,15 +560,13 @@ describe('desktop bots api', () => {
       ['/api/desktop-bots/manage?scope=all', 'GET'],
       ['/api/desktop-bots/versions?id=entry+1', 'GET'],
       ['/api/desktop-bots/download', 'POST'],
-      ['/api/desktop-bots/sessions', 'POST'],
-      ['/api/desktop-bots/sessions?sessionId=s1', 'DELETE'],
-      ['/api/desktop-bots/sessions/prune', 'POST'],
-      ['/api/desktop-bots/onboarding', 'POST'],
       ['/api/desktop-bots/bindings', 'POST'],
       ['/api/desktop-bots/bindings/unbind', 'POST'],
       ['/api/desktop-bots/withdraw', 'POST'],
       ['/api/desktop-bots/status', 'POST'],
-      ['/api/desktop-bots/delete-version', 'POST']
+      ['/api/desktop-bots/delete-version', 'POST'],
+      ['/api/desktop-bots/runtime-config', 'GET'],
+      ['/api/desktop-bots/runtime-config', 'POST']
     ])
     for (const call of calls) {
       expect(call.init.credentials).toBe('same-origin')
@@ -587,13 +574,11 @@ describe('desktop bots api', () => {
       if (call.init.method === 'POST') expect(call.init.headers).toMatchObject({ 'content-type': 'application/json' })
     }
     expect(calls[5].body).toEqual({ id: 'e1', version: '1.2.3' })
-    expect(calls[6].body).toEqual({ sessionId: 's1', botId: 'b1', source: 'guide' })
-    expect(calls[8].body).toEqual({ keep: ['s1', 's2'] })
-    expect(calls[9].body).toEqual({ guideSeen: true })
-    expect(calls[10].body).toEqual({ botId: 'b1', binding: { entryId: 'e1' } })
-    expect(calls[12].body).toEqual({ id: 'e1', reason: 'fix' })
-    expect(calls[13].body).toEqual({ id: 'e1', status: 'delisted' })
-    expect(calls[14].body).toEqual({ id: 'e1', version: '1.0.0' })
+    expect(calls[6].body).toEqual({ botId: 'b1', binding: { entryId: 'e1' } })
+    expect(calls[8].body).toEqual({ id: 'e1', reason: 'fix' })
+    expect(calls[9].body).toEqual({ id: 'e1', status: 'delisted' })
+    expect(calls[10].body).toEqual({ id: 'e1', version: '1.0.0' })
+    expect(calls[12].body).toEqual({ browser: { executablePath: '/opt/chrome', headless: true } })
 
     const download = await api.download({ id: 'e1' })
     expect(download).toMatchObject({ entryId: 'e1', generationId: 'g1' })
@@ -612,7 +597,7 @@ describe('desktop bots api', () => {
 })
 
 describe('bots store', () => {
-  it('loads bots, desktop state and catalog on start, wires feed events and refreshes on approvals', async () => {
+  it('loads bots, bindings, templates and catalog on start, wires feed events and tracks bindings', async () => {
     vi.useFakeTimers()
     try {
       const stateValue = {
@@ -622,8 +607,7 @@ describe('bots store', () => {
         work: { bots: { b1: { tool: 'bash' } }, approvals: [] }
       }
       const runtime = {
-        state: vi.fn(async () => stateValue),
-        answerApproval: vi.fn(async () => ({ ok: true }))
+        state: vi.fn(async () => stateValue)
       }
       let feedStatus = 'idle'
       const feed = {
@@ -633,14 +617,12 @@ describe('bots store', () => {
       }
       const api = {
         catalog: vi.fn(async () => ({ catalog: { bots: [{ id: 'e1' }], categories: [{ id: 'general' }] }, stale: true })),
-        sessions: vi.fn(async () => ({ sessions: { s1: { botId: 'b1', source: 'guide' } } })),
-        onboarding: vi.fn(async () => ({ guideSeen: false })),
         bindings: vi.fn(async () => ({ bindings: { b1: { entryId: 'e1' } } })),
         templates: vi.fn(async () => ({ templates: [{ entryId: 'e1' }] })),
-        assignSession: vi.fn(async () => ({ sessions: { s1: { botId: 'b1' }, s2: { botId: 'b1' } } })),
-        setGuideSeen: vi.fn(async () => ({ guideSeen: true }))
+        bindBot: vi.fn(async () => ({ bindings: { b1: { entryId: 'e1' }, b2: { entryId: 'e2' } } })),
+        unbindBot: vi.fn(async () => ({ bindings: {} }))
       }
-      const store = createBotsStore({ runtime, feed, api, sessions: {}, now: () => 1000 })
+      const store = createBotsStore({ runtime, feed, api })
       const snapshots = []
       const unsubscribe = store.subscribe(() => snapshots.push(store.getSnapshot()))
       await store.start()
@@ -656,14 +638,10 @@ describe('bots store', () => {
       })
       expect(store.getSnapshot().desktop).toEqual({
         status: 'ready',
-        sessions: { s1: { botId: 'b1', source: 'guide' } },
-        onboarding: { guideSeen: false },
         bindings: { b1: { entryId: 'e1' } },
         templates: [{ entryId: 'e1' }]
       })
       expect(store.getSnapshot().feedStatus).toBe('streaming')
-      expect(store.botSessionMap().botOf('s1')).toBe('b1')
-      expect(store.botStatus('b1')).toEqual({ status: 'running', tool: 'bash' })
       expect(snapshots.length).toBeGreaterThan(0)
 
       store.handleFeedEvent()
@@ -674,14 +652,11 @@ describe('bots store', () => {
       await Promise.resolve()
       expect(runtime.state).toHaveBeenCalledTimes(2)
 
-      await store.answerApproval({ id: 'a1', choice: 'allow' })
-      expect(runtime.answerApproval).toHaveBeenCalledWith({ id: 'a1', choice: 'allow' })
-      expect(runtime.state).toHaveBeenCalledTimes(3)
-
-      await store.assignSession({ sessionId: 's2', botId: 'b1', source: 'guide' })
-      expect(store.getSnapshot().desktop.sessions.s2).toEqual({ botId: 'b1' })
-      await store.setGuideSeen(true)
-      expect(store.getSnapshot().desktop.onboarding.guideSeen).toBe(true)
+      await store.bindBot('b2', { entryId: 'e2' })
+      expect(api.bindBot).toHaveBeenCalledWith('b2', { entryId: 'e2' })
+      expect(store.getSnapshot().desktop.bindings.b2).toEqual({ entryId: 'e2' })
+      await store.unbindBot('b1')
+      expect(store.getSnapshot().desktop.bindings).toEqual({})
 
       store.stop()
       expect(feed.stop).toHaveBeenCalledOnce()

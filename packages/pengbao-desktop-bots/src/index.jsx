@@ -16,16 +16,14 @@ import { createImagegenBridge } from './imagegen-bridge.js'
 import { attachBotSessionFilter, createBotSessionScope } from './bot-session-scope.js'
 import { ModeSwitcher } from './mode-switcher.jsx'
 import { ModeContent } from './bot-mode-content.jsx'
+import { BotRuntimeConfigSection } from './bot-runtime-config.jsx'
 
 export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout']
 
 let hostLocale = null
 let layoutService = null
 let workspaceUi = null
-let botsRuntime = null
-let botsApi = null
 let botsStore = null
-let botsNotifier = null
 let botsShell = null
 
 function mountStyle(id, css) {
@@ -253,10 +251,7 @@ export function apply(ctx) {
       }
     }
   })
-  botsRuntime = runtime
-  botsApi = api
   botsStore = store
-  botsNotifier = notifier
 
   ctx.effect(() => {
     const offNoticeFeed = store.onFeedEvent((event, data) => {
@@ -290,7 +285,6 @@ export function apply(ctx) {
       notifier.dispose()
       sessionScope.dispose()
       if (botsStore === store) botsStore = null
-      if (botsNotifier === notifier) botsNotifier = null
     }
   }, 'pengbao-bot: store lifecycle')
 
@@ -377,6 +371,20 @@ export function apply(ctx) {
     }
   })
 
+  ctx.slots.inject('settings.section', () => {
+    const off = ctx.slots.register({
+      name: 'settings.section',
+      id: 'pengbao-bot-runtime',
+      order: 21,
+      locale: LOCALE_NS,
+      label: () => translateFor(ctx.locale, t, 'runtime.sectionTitle'),
+      inject: () => ({ runtime, api, locale: ctx.locale, t })
+    }, BotRuntimeConfigSection)
+    return () => {
+      if (typeof off === 'function') off()
+    }
+  })
+
   ctx.slots.inject('main', () => {
     const offMarket = ctx.slots.register({
       name: 'main',
@@ -444,25 +452,7 @@ function sessionIdForBot(store, bot) {
   } catch {
     // Fall through to the session map lookup.
   }
-  if (sessionId !== '') return sessionId
-  try {
-    const mapResult = store && typeof store.botSessionMap === 'function' ? store.botSessionMap() : null
-    const entries = mapResult instanceof Map
-      ? mapResult
-      : mapResult && mapResult.map instanceof Map
-        ? mapResult.map
-        : null
-    if (entries) {
-      for (const [candidateSessionId, candidateBotId] of entries.entries()) {
-        if (candidateBotId === id && typeof candidateSessionId === 'string' && candidateSessionId.trim() !== '') {
-          return candidateSessionId.trim()
-        }
-      }
-    }
-  } catch {
-    // Leave the session unresolved; the caller shows a visible notice.
-  }
-  return ''
+  return sessionId
 }
 
 /**
@@ -535,9 +525,9 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
     setNotice(translateFor(locale, t, 'create.botNotFound'))
     try {
       if (shell && typeof shell.enterBot === 'function') shell.enterBot()
-      else layout?.selectPanel?.('bots')
+      else layout?.selectPanel?.(null)
     } catch {
-      // The home panel is already available in the panel list.
+      // Returning to Bot mode is best-effort in this host.
     }
   }, [locale, t, store, ui, sessions, layout, shell])
 
@@ -601,9 +591,9 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
   const handleBackHome = React.useCallback(() => {
     try {
       if (shell && typeof shell.enterBot === 'function') shell.enterBot()
-      else layout?.selectPanel?.('bots')
+      else layout?.selectPanel?.(null)
     } catch {
-      // The home panel is not selectable in this host.
+      // Returning to Bot mode is best-effort in this host.
     }
   }, [layout, shell])
 
@@ -678,39 +668,8 @@ export function BotMarketPanel(ownerProps) {
   )
 }
 
-export function BotMarketPlaceholder({ t }) {
-  const text = typeof t === 'function' ? t : key => key
-  return (
-    <div className="dshBotsPage" data-dsh-bots="market">
-      <h2 className="dshBotsTitle">{text('home.market')}</h2>
-      <p className="dshBotsHint">{text('home.marketPlaceholder')}</p>
-    </div>
-  )
-}
-
-// Placeholder shell kept for legacy imports; the old home panel is no longer registered.
-export function BotsRoot({ children }) {
-  return (
-    <div className="dshBotsPage" data-dsh-bots="root">
-      {children}
-    </div>
-  )
-}
-
 export function currentBotsStore() {
   return botsStore
-}
-
-export function currentBotsNotifier() {
-  return botsNotifier
-}
-
-export function currentBotsRuntime() {
-  return botsRuntime
-}
-
-export function currentBotsApi() {
-  return botsApi
 }
 
 export function currentHostLocale() {
@@ -719,10 +678,6 @@ export function currentHostLocale() {
 
 export function currentLayout() {
   return layoutService
-}
-
-export function currentWorkspaceUi() {
-  return workspaceUi
 }
 
 export function currentBotShell() {

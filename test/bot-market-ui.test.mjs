@@ -877,7 +877,7 @@ describe('bot market page', () => {
     await flush()
 
     await click(findExactButton(container, zhT('market.backHome')))
-    expect(layout.selectPanel).toHaveBeenCalledWith('bots')
+    expect(layout.selectPanel).toHaveBeenCalledWith(null)
 
     await click(findExactButton(container, zhT('market.newBot')))
     const wizard = container.querySelector('[data-bot-dialog="create"]')
@@ -1069,7 +1069,10 @@ describe('bot market registration', () => {
       expect(typeof injected.shell.openMarket).toBe('function')
       expect(registrations.find(({ config }) => config.name === 'sidebar.session.action')?.config.id).toBe('pengbao-mode-switcher')
       expect(registrations.find(({ config }) => config.name === 'desktop.mode.content')).toBeTruthy()
-      expect(registrations.filter(({ config }) => config.name === 'sidebar.panellist')).toEqual([])
+      expect(registrations.find(({ config }) => config.name === 'sidebar.panellist')).toBeUndefined()
+      const runtimeSettings = registrations.find(({ config }) => config.name === 'settings.section')
+      expect(runtimeSettings?.config).toMatchObject({ id: 'pengbao-bot-runtime', order: 21, locale: LOCALE_NS })
+      expect(runtimeSettings?.config.label()).toBe('Bot 浏览器运行')
 
       const forbidden = [
         'sidebar',
@@ -1083,7 +1086,7 @@ describe('bot market registration', () => {
         expect(forbidden).not.toContain(config.name)
       }
       for (const name of injections) {
-        expect(['sidebar.session.action', 'desktop.mode.content', 'main']).toContain(name)
+        expect(['sidebar.session.action', 'desktop.mode.content', 'settings.section', 'main']).toContain(name)
       }
       expect(layout.selectPanel).not.toHaveBeenCalled()
     } finally {

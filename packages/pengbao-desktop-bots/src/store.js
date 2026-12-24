@@ -1,5 +1,3 @@
-import { botStatusOf, buildBotSessionMap } from './bot-model.js'
-
 function errorText(error) {
   if (error instanceof Error && error.message !== '') return error.message
   if (typeof error === 'string' && error !== '') return error
@@ -37,27 +35,14 @@ function initialSnapshot(feed) {
     catalog: { status: 'idle', entries: [], categories: [], stale: false },
     desktop: {
       status: 'idle',
-      sessions: {},
-      onboarding: { guideSeen: false },
       bindings: {},
       templates: []
     },
-    feedStatus: readFeedStatus(feed),
-    works: { status: 'idle', items: [], calls: [], waiting: [] }
+    feedStatus: readFeedStatus(feed)
   }
 }
 
-function worksKey(query) {
-  try {
-    return JSON.stringify(query ?? {})
-  } catch {
-    return '{}'
-  }
-}
-
-export function createBotsStore({ runtime, feed, api, sessions, notifier, now = () => Date.now() } = {}) {
-  void sessions
-  void now
+export function createBotsStore({ runtime, feed, api, notifier } = {}) {
   let snapshot = initialSnapshot(feed)
   const listeners = new Set()
   let started = false
@@ -65,9 +50,7 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
   let botsSeq = 0
   let catalogSeq = 0
   let desktopSeq = 0
-  let worksSeq = 0
   let notifying = false
-  const inflightWorks = new Map()
   const feedEventListeners = new Set()
 
   function notifyChange(previous, next) {
@@ -111,7 +94,6 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
       const value = await runtime.state({ avatars: 'ref' })
       if (seq !== botsSeq) return value
       update(prev => ({ ...prev, bots: { status: 'ready', value } }))
-      if (typeof runtime.works === 'function') await refreshWorks()
       return value
     } catch (error) {
       if (seq !== botsSeq) return undefined
@@ -121,55 +103,6 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
       }))
       return undefined
     }
-  }
-
-  function refreshWorks(query = {}) {
-    const key = worksKey(query)
-    const pending = inflightWorks.get(key)
-    if (pending) return pending
-    const seq = ++worksSeq
-    const run = (async () => {
-      update(prev => {
-        const { error: _error, errorStatus: _errorStatus, errorCode: _errorCode, statusCode: _statusCode, ...rest } = prev.works
-        return { ...prev, works: { ...rest, status: 'loading' } }
-      })
-      try {
-        const value = await runtime.works(query)
-        if (seq !== worksSeq) return value
-        const result = value !== null && typeof value === 'object' ? value : {}
-        update(prev => ({
-          ...prev,
-          works: {
-            status: 'ready',
-            items: Array.isArray(result.works) ? result.works : [],
-            calls: Array.isArray(result.calls) ? result.calls : [],
-            waiting: Array.isArray(result.waits) ? result.waits : []
-          }
-        }))
-        return value
-      } catch (error) {
-        if (seq !== worksSeq) return undefined
-        update(prev => ({
-          ...prev,
-          works: {
-            ...prev.works,
-            status: 'error',
-            error: errorText(error),
-            ...errorDetails(error)
-          }
-        }))
-        return undefined
-      }
-    })()
-    const tracked = run.finally(() => {
-      if (inflightWorks.get(key) === tracked) inflightWorks.delete(key)
-    })
-    inflightWorks.set(key, tracked)
-    return tracked
-  }
-
-  async function refreshAfterMutation() {
-    await Promise.allSettled([refreshBots(), refreshWorks()])
   }
 
   async function refreshCatalog(options = {}) {
@@ -217,33 +150,16 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
       return { ...prev, desktop: { ...rest, status: 'loading' } }
     })
     const results = await Promise.allSettled([
-      api.sessions(),
-      api.onboarding(),
       api.bindings(),
       api.templates()
     ])
     if (seq !== desktopSeq) return
-    const [sessionsResult, onboardingResult, bindingsResult, templatesResult] = results
+    const [bindingsResult, templatesResult] = results
     const failures = results.filter(result => result.status === 'rejected')
     update(prev => {
       const next = { ...prev.desktop, status: failures.length > 0 ? 'error' : 'ready' }
       delete next.error
       if (failures.length > 0) next.error = errorText(failures[0].reason)
-      if (sessionsResult.status === 'fulfilled') {
-        const sessionsValue = sessionsResult.value?.sessions
-        if (sessionsValue !== null && typeof sessionsValue === 'object' && !Array.isArray(sessionsValue)) {
-          next.sessions = sessionsValue
-        }
-      }
-      if (onboardingResult.status === 'fulfilled') {
-        const value = onboardingResult.value
-        const guideSeen = typeof value?.guideSeen === 'boolean'
-          ? value.guideSeen
-          : typeof value === 'boolean'
-            ? value
-            : undefined
-        if (guideSeen !== undefined) next.onboarding = { ...prev.desktop.onboarding, guideSeen }
-      }
       if (bindingsResult.status === 'fulfilled') {
         const bindingsValue = bindingsResult.value?.bindings
         if (bindingsValue !== null && typeof bindingsValue === 'object' && !Array.isArray(bindingsValue)) {
@@ -262,43 +178,6 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
     await Promise.allSettled([refreshBots(), refreshDesktop(), refreshCatalog()])
   }
 
-  function updateSessions(result) {
-    const sessionsValue = result?.sessions
-    if (sessionsValue === null || typeof sessionsValue !== 'object' || Array.isArray(sessionsValue)) return
-    update(prev => ({ ...prev, desktop: { ...prev.desktop, sessions: sessionsValue } }))
-  }
-
-  async function assignSession(args) {
-    const result = await api.assignSession(args)
-    updateSessions(result)
-    return result
-  }
-
-  async function removeSessions(query) {
-    const result = await api.removeSessions(query)
-    updateSessions(result)
-    return result
-  }
-
-  async function pruneMappings(keep) {
-    const result = await api.pruneSessions(keep)
-    updateSessions(result)
-    return result
-  }
-
-  async function setGuideSeen(seen) {
-    const result = await api.setGuideSeen(seen)
-    const guideSeen = typeof result?.guideSeen === 'boolean' ? result.guideSeen : Boolean(seen)
-    update(prev => ({
-      ...prev,
-      desktop: {
-        ...prev.desktop,
-        onboarding: { ...prev.desktop.onboarding, guideSeen }
-      }
-    }))
-    return result
-  }
-
   function updateBindings(result) {
     const bindingsValue = result?.bindings
     if (bindingsValue === null || typeof bindingsValue !== 'object' || Array.isArray(bindingsValue)) return
@@ -314,54 +193,6 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
   async function unbindBot(botId) {
     const result = await api.unbindBot(botId)
     updateBindings(result)
-    return result
-  }
-
-  async function answerApproval(args) {
-    const result = await runtime.answerApproval(args)
-    await refreshAfterMutation()
-    return result
-  }
-
-  async function answerQuestion(args) {
-    const result = await runtime.answerQuestion(args)
-    await refreshAfterMutation()
-    return result
-  }
-
-  async function answerView(args) {
-    const result = await runtime.answerView(args)
-    await refreshAfterMutation()
-    return result
-  }
-
-  async function cancelWork(args) {
-    const result = await runtime.cancelWork(args)
-    await refreshAfterMutation()
-    return result
-  }
-
-  async function resumeWork(args) {
-    const result = await runtime.resumeWork(args)
-    await refreshAfterMutation()
-    return result
-  }
-
-  async function abandonWork(args) {
-    const result = await runtime.abandonWork(args)
-    await refreshAfterMutation()
-    return result
-  }
-
-  async function dismissBlocked(items) {
-    const result = await runtime.dismissBlocked(items)
-    await refreshAfterMutation()
-    return result
-  }
-
-  async function resumeRoomPause(roomId) {
-    const result = await runtime.resumeRoomPause(roomId)
-    await refreshAfterMutation()
     return result
   }
 
@@ -465,37 +296,12 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
     stop,
     refreshAll,
     refreshBots,
-    refreshWorks,
     refreshCatalog,
     refreshDesktop,
-    assignSession,
-    removeSessions,
-    pruneMappings,
-    setGuideSeen,
     bindBot,
     unbindBot,
-    answerApproval,
-    answerQuestion,
-    answerView,
-    cancelWork,
-    resumeWork,
-    abandonWork,
-    dismissBlocked,
-    resumeRoomPause,
     onFeedEvent,
     handleFeedEvent,
-    setFeedStatus,
-    botSessionMap() {
-      const bots = snapshot.bots.value?.bots
-      return buildBotSessionMap({
-        bots: Array.isArray(bots) ? bots : [],
-        mappings: snapshot.desktop.sessions
-      })
-    },
-    botStatus(botId) {
-      const work = snapshot.bots.value?.work ?? {}
-      const approvals = Array.isArray(work.approvals) ? work.approvals : []
-      return botStatusOf(botId, work, approvals)
-    }
+    setFeedStatus
   }
 }

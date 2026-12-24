@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export const MAX_SESSION_ENTRIES = 10000
 export const MAX_BOT_BINDINGS = 5000
-export const SESSION_SOURCES = Object.freeze(['bot-link', 'history-create', 'guide', 'import'])
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,255}$/u
 const ENTRY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/u
@@ -12,8 +10,6 @@ const PACKAGE_ID_PATTERN = /^[a-z][a-z0-9._-]{2,99}$/u
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u
 const SCOPES = Object.freeze(['enterprise', 'team'])
-const SESSIONS_FILE = 'sessions.json'
-const ONBOARDING_FILE = 'onboarding.json'
 const BINDINGS_FILE = 'bot-sources.json'
 
 export class DesktopBotsError extends Error {
@@ -39,13 +35,7 @@ function requireId(value, label, pattern = ID_PATTERN, code = `invalid_${label}`
   }
 }
 
-function requireSource(source) {
-  if (typeof source !== 'string' || !SESSION_SOURCES.includes(source)) {
-    throw new DesktopBotsError('source is invalid.', 400, 'invalid_source')
-  }
-}
-
-function normalizeBinding(input) {
+export function normalizeBinding(input) {
   if (!isPlainObject(input)) throw new DesktopBotsError('Binding is invalid.', 400, 'invalid_binding')
   const { entryId, packageId, version, sha256, scope, teamId, teamName, generationId } = input
   if (typeof entryId !== 'string' || !ENTRY_ID_PATTERN.test(entryId)) {
@@ -89,27 +79,6 @@ function normalizeBinding(input) {
   }
 }
 
-function validateSessionsDocument(document) {
-  if (!isPlainObject(document) || document.version !== 1 || !isPlainObject(document.sessions)) {
-    throw corruptStore('Stored Bot sessions are invalid.')
-  }
-  const sessions = {}
-  for (const [sessionId, entry] of Object.entries(document.sessions)) {
-    if (!ID_PATTERN.test(sessionId) || !isPlainObject(entry)) throw corruptStore('Stored Bot sessions are invalid.')
-    if (typeof entry.botId !== 'string' || !ID_PATTERN.test(entry.botId)) throw corruptStore('Stored Bot sessions are invalid.')
-    if (typeof entry.source !== 'string' || !SESSION_SOURCES.includes(entry.source)) throw corruptStore('Stored Bot sessions are invalid.')
-    sessions[sessionId] = { botId: entry.botId, source: entry.source, assignedAt: entry.assignedAt }
-  }
-  return sessions
-}
-
-function validateOnboardingDocument(document) {
-  if (!isPlainObject(document) || document.version !== 1 || typeof document.guideSeen !== 'boolean') {
-    throw corruptStore('Stored Bot onboarding state is invalid.')
-  }
-  return { guideSeen: document.guideSeen }
-}
-
 function validateBindingsDocument(document) {
   if (!isPlainObject(document) || document.version !== 1 || !isPlainObject(document.bindings)) {
     throw corruptStore('Stored Bot sources are invalid.')
@@ -134,15 +103,10 @@ function validateBindingsDocument(document) {
 export function createDesktopBotsStore(root, options = {}) {
   if (typeof root !== 'string' || root === '') throw new DesktopBotsError('A store root is required.', 400, 'invalid_root')
   const limits = {
-    sessions: Number.isInteger(options?.limits?.sessions) && options.limits.sessions > 0
-      ? options.limits.sessions
-      : MAX_SESSION_ENTRIES,
     bindings: Number.isInteger(options?.limits?.bindings) && options.limits.bindings > 0
       ? options.limits.bindings
       : MAX_BOT_BINDINGS
   }
-  const sessionsPath = join(root, SESSIONS_FILE)
-  const onboardingPath = join(root, ONBOARDING_FILE)
   const bindingsPath = join(root, BINDINGS_FILE)
   let queue = Promise.resolve()
 
@@ -178,94 +142,10 @@ export function createDesktopBotsStore(root, options = {}) {
     }
   }
 
-  const readSessions = async () => {
-    const document = await readJson(sessionsPath, 'Stored Bot sessions are invalid.')
-    if (document === undefined) return {}
-    return validateSessionsDocument(document)
-  }
-
-  const readOnboarding = async () => {
-    const document = await readJson(onboardingPath, 'Stored Bot onboarding state is invalid.')
-    if (document === undefined) return { guideSeen: false }
-    return validateOnboardingDocument(document)
-  }
-
   const readBindings = async () => {
     const document = await readJson(bindingsPath, 'Stored Bot sources are invalid.')
     if (document === undefined) return {}
     return validateBindingsDocument(document)
-  }
-
-  const assignSession = async input => {
-    if (!isPlainObject(input)) throw new DesktopBotsError('Session assignment is invalid.', 400, 'invalid_payload')
-    const { sessionId, botId, source } = input
-    requireId(sessionId, 'sessionId')
-    requireId(botId, 'botId')
-    requireSource(source)
-    return enqueue(async () => {
-      const sessions = await readSessions()
-      if (!Object.hasOwn(sessions, sessionId) && Object.keys(sessions).length >= limits.sessions) {
-        throw new DesktopBotsError('Too many Bot sessions.', 413, 'session_limit')
-      }
-      sessions[sessionId] = { botId, source, assignedAt: new Date().toISOString() }
-      await writeJson(sessionsPath, { version: 1, sessions })
-      return { ...sessions }
-    })
-  }
-
-  const removeSessions = async input => {
-    if (!isPlainObject(input)) throw new DesktopBotsError('Session removal is invalid.', 400, 'invalid_payload')
-    const { sessionId, botId } = input
-    if (sessionId === undefined && botId === undefined) {
-      throw new DesktopBotsError('sessionId or botId is required.', 400, 'invalid_payload')
-    }
-    if (sessionId !== undefined) requireId(sessionId, 'sessionId')
-    if (botId !== undefined) requireId(botId, 'botId')
-    return enqueue(async () => {
-      const sessions = await readSessions()
-      let changed = false
-      if (sessionId !== undefined) {
-        if (Object.hasOwn(sessions, sessionId) && (botId === undefined || sessions[sessionId].botId === botId)) {
-          delete sessions[sessionId]
-          changed = true
-        }
-      } else {
-        for (const [id, entry] of Object.entries(sessions)) {
-          if (entry.botId === botId) {
-            delete sessions[id]
-            changed = true
-          }
-        }
-      }
-      if (changed) await writeJson(sessionsPath, { version: 1, sessions })
-      return { ...sessions }
-    })
-  }
-
-  const pruneSessions = async keepIds => {
-    if (!Array.isArray(keepIds)) throw new DesktopBotsError('keepIds must be an array.', 400, 'invalid_payload')
-    for (const id of keepIds) requireId(id, 'keepIds')
-    const keep = new Set(keepIds)
-    return enqueue(async () => {
-      const sessions = await readSessions()
-      let changed = false
-      for (const id of Object.keys(sessions)) {
-        if (!keep.has(id)) {
-          delete sessions[id]
-          changed = true
-        }
-      }
-      if (changed) await writeJson(sessionsPath, { version: 1, sessions })
-      return { ...sessions }
-    })
-  }
-
-  const markGuideSeen = async (seen = true) => {
-    if (typeof seen !== 'boolean') throw new DesktopBotsError('guideSeen must be a boolean.', 400, 'invalid_payload')
-    return enqueue(async () => {
-      await writeJson(onboardingPath, { version: 1, guideSeen: seen })
-      return { guideSeen: seen }
-    })
   }
 
   const bindBot = async (botId, binding) => {
@@ -295,12 +175,6 @@ export function createDesktopBotsStore(root, options = {}) {
   }
 
   return {
-    readSessions,
-    assignSession,
-    removeSessions,
-    pruneSessions,
-    readOnboarding,
-    markGuideSeen,
     readBindings,
     bindBot,
     unbindBot

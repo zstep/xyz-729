@@ -48,11 +48,11 @@ function localeTagOf(locale) {
 function probeLocaleFromT(t) {
   if (typeof t !== 'function') return ''
   try {
-    const probe = t('settings.title')
+    const probe = t('runtime.sectionTitle')
     if (typeof probe !== 'string' || probe === '') return ''
-    if (probe === 'settings.title') return ''
-    if (probe === resolveMessage('zh', 'settings.title')) return 'zh'
-    if (probe === resolveMessage('en', 'settings.title')) return 'en'
+    if (probe === 'runtime.sectionTitle') return ''
+    if (probe === resolveMessage('zh', 'runtime.sectionTitle')) return 'zh'
+    if (probe === resolveMessage('en', 'runtime.sectionTitle')) return 'en'
     return /[\u3400-\u9fff]/u.test(probe) ? 'zh' : 'en'
   } catch {
     return ''
@@ -93,20 +93,12 @@ function desktopBridge() {
 }
 
 /**
- * Bot browser section for the settings dialog: availability and active plugin
+ * Bot browser runtime section for DSH settings: availability and active plugin
  * status, isolation/approval/display notes, executable path and headless
  * configuration with a restart hint.
  */
-export function BotBrowserSection({
-  bot,
-  runtime,
-  api,
-  t: tProp,
-  locale
-}) {
-  void bot
+export function BotRuntimeConfigSection({ runtime, api, t: tProp, locale }) {
   const tr = useTranslator(tProp, locale)
-  const botId = isObject(bot) ? firstString(bot.id) : ''
   const savingRef = React.useRef(false)
   const restartingRef = React.useRef(false)
 
@@ -156,7 +148,7 @@ export function BotBrowserSection({
     setForm({ executablePath: '', headless: null })
     setStatusState({ status: 'loading', value: null, error: null })
     void load()
-  }, [botId, load])
+  }, [load])
 
   function updateForm(field, value) {
     setForm(previous => ({ ...previous, [field]: value }))
@@ -289,74 +281,77 @@ export function BotBrowserSection({
   const canRestart = typeof desktopBridge()?.restartHarness === 'function'
 
   return (
-    <div className="dshBotsBrowserSection" data-browser-section>
-      {renderStatus()}
-      <div className="dshBotsBrowserNotes">
-        <p className="dshBotsHint" data-browser-note="isolation">{tr('settings.browserIsolationNote')}</p>
-        <p className="dshBotsHint" data-browser-note="approval">{tr('settings.browserApprovalNote')}</p>
-        <p className="dshBotsHint" data-browser-note="headed">{tr('settings.browserHeadedNote')}</p>
-      </div>
-      <div className="dshBotsBrowserForm" data-browser-form>
-        <div className="dshBotsField">
-          <label htmlFor="dsh-bots-browser-executable">{tr('settings.browserExecutablePath')}</label>
-          <input
-            id="dsh-bots-browser-executable"
-            data-browser-field="executablePath"
-            type="text"
-            value={form.executablePath}
-            placeholder={tr('settings.browserExecutablePlaceholder')}
-            disabled={saving}
-            onChange={event => updateForm('executablePath', event.target.value)}
-          />
+    <section className="dshBotsRuntimeSection" data-runtime-config-section="">
+      <h2 className="dshBotsTitle">{tr('runtime.sectionTitle')}</h2>
+      <div className="dshBotsBrowserSection" data-browser-section>
+        {renderStatus()}
+        <div className="dshBotsBrowserNotes">
+          <p className="dshBotsHint" data-browser-note="isolation">{tr('settings.browserIsolationNote')}</p>
+          <p className="dshBotsHint" data-browser-note="approval">{tr('settings.browserApprovalNote')}</p>
+          <p className="dshBotsHint" data-browser-note="headed">{tr('settings.browserHeadedNote')}</p>
         </div>
-        <div className="dshBotsField">
-          <label htmlFor="dsh-bots-browser-headless">{tr('settings.browserHeadless')}</label>
-          <select
-            id="dsh-bots-browser-headless"
-            data-browser-field="headless"
-            value={headlessValueOf(form.headless)}
-            disabled={saving}
-            onChange={event => updateForm('headless', headlessFromValue(event.target.value))}
-          >
-            {HEADLESS_OPTIONS.map(option => (
-              <option key={option.value} value={option.value}>{tr(option.key)}</option>
-            ))}
-          </select>
-        </div>
-        {saveError !== '' ? (
-          <p className="dshBotsError" role="alert" data-browser-save-error>{saveError}</p>
-        ) : null}
-        <div className="dshBotsRow">
-          <button
-            type="button"
-            className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
-            data-browser-save
-            disabled={saving}
-            onClick={() => { void handleSave() }}
-          >
-            {tr('settings.browserSave')}
-          </button>
-        </div>
-        {saved ? (
-          <div className="dshBotsRow" data-browser-restart-note>
-            <p className="dshBotsHint" role="status">{tr('settings.browserSaved')}</p>
-            {canRestart ? (
-              <button
-                type="button"
-                className="dshBotsBtn dshBotsBtnSmall"
-                data-browser-restart-now
-                disabled={restarting}
-                onClick={() => { void handleRestart() }}
-              >
-                {tr('settings.browserRestartNow')}
-              </button>
-            ) : null}
+        <div className="dshBotsBrowserForm" data-browser-form>
+          <div className="dshBotsField">
+            <label htmlFor="dsh-bots-browser-executable">{tr('settings.browserExecutablePath')}</label>
+            <input
+              id="dsh-bots-browser-executable"
+              data-browser-field="executablePath"
+              type="text"
+              value={form.executablePath}
+              placeholder={tr('settings.browserExecutablePlaceholder')}
+              disabled={saving}
+              onChange={event => updateForm('executablePath', event.target.value)}
+            />
           </div>
-        ) : null}
-        {restartError !== '' ? (
-          <p className="dshBotsError" role="alert" data-browser-restart-error>{restartError}</p>
-        ) : null}
+          <div className="dshBotsField">
+            <label htmlFor="dsh-bots-browser-headless">{tr('settings.browserHeadless')}</label>
+            <select
+              id="dsh-bots-browser-headless"
+              data-browser-field="headless"
+              value={headlessValueOf(form.headless)}
+              disabled={saving}
+              onChange={event => updateForm('headless', headlessFromValue(event.target.value))}
+            >
+              {HEADLESS_OPTIONS.map(option => (
+                <option key={option.value} value={option.value}>{tr(option.key)}</option>
+              ))}
+            </select>
+          </div>
+          {saveError !== '' ? (
+            <p className="dshBotsError" role="alert" data-browser-save-error>{saveError}</p>
+          ) : null}
+          <div className="dshBotsRow">
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
+              data-browser-save
+              disabled={saving}
+              onClick={() => { void handleSave() }}
+            >
+              {tr('settings.browserSave')}
+            </button>
+          </div>
+          {saved ? (
+            <div className="dshBotsRow" data-browser-restart-note>
+              <p className="dshBotsHint" role="status">{tr('settings.browserSaved')}</p>
+              {canRestart ? (
+                <button
+                  type="button"
+                  className="dshBotsBtn dshBotsBtnSmall"
+                  data-browser-restart-now
+                  disabled={restarting}
+                  onClick={() => { void handleRestart() }}
+                >
+                  {tr('settings.browserRestartNow')}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {restartError !== '' ? (
+            <p className="dshBotsError" role="alert" data-browser-restart-error>{restartError}</p>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </section>
   )
 }

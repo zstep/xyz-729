@@ -24,19 +24,9 @@ function nonEmptyString(value) {
   return trimmed === '' ? undefined : trimmed
 }
 
-function ctxOption(ctx, name) {
-  try {
-    return ctx?.[name]
-  } catch {
-    return undefined
-  }
-}
-
-function resolveDocument(options, ctx) {
+function resolveDocument(options) {
   if (options.documentRef !== undefined) return options.documentRef
   if (options.document !== undefined) return options.document
-  const fromCtx = ctxOption(ctx, 'document')
-  if (fromCtx !== undefined) return fromCtx
   try {
     return typeof document === 'undefined' ? undefined : document
   } catch {
@@ -44,11 +34,9 @@ function resolveDocument(options, ctx) {
   }
 }
 
-function resolveWindow(options, ctx, doc) {
+function resolveWindow(options, doc) {
   if (options.windowRef !== undefined) return options.windowRef
   if (options.window !== undefined) return options.window
-  const fromCtx = ctxOption(ctx, 'window')
-  if (fromCtx !== undefined) return fromCtx
   try {
     return typeof window === 'undefined' ? doc?.defaultView : window
   } catch {
@@ -244,8 +232,8 @@ export function openDshSettings({ documentRef, shortcuts = null, slots = null, s
 export function createBotModeService(ctx = {}, options = {}) {
   const settings = options?.settings && typeof options.settings === 'object' ? options.settings : {}
   const opt = { ...settings, ...(options && typeof options === 'object' ? options : {}) }
-  const doc = resolveDocument(opt, ctx)
-  const win = resolveWindow(opt, ctx, doc)
+  const doc = resolveDocument(opt)
+  const win = resolveWindow(opt, doc)
   const storage = resolveStorage(opt, win)
   const layout = opt.layout ?? ctx?.layout ?? null
   const uiWorkspace = opt.uiWorkspace ?? ctx?.uiWorkspace ?? null
