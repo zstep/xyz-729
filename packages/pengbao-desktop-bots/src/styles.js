@@ -2445,6 +2445,87 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   flex-direction: column;
   gap: 6px;
 }
+.dshBotsAuditDialog {
+  width: min(600px, calc(100vw - 32px));
+}
+.dshBotsAuditError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsAuditList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dshBotsAuditEvent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsAuditEventHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsAuditTime {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsAuditActor {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsAuditBody {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dshBotsAuditLabel {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshBotsAuditText {
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dshBotsAuditMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.dshBotsAuditMetaRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.dshBotsAuditMetaLabel {
+  min-width: 64px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsAuditMetaValue {
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
 @media (max-width: 480px) {
   .dshBotsModalRoomInfo {
     width: calc(100vw - 16px);

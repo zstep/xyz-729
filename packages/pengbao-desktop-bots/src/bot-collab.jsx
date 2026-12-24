@@ -2,6 +2,7 @@
 // Bot home page (delegated work and "needs you" inbox items).
 
 import React from 'react'
+import { AuditDialog } from './audit-dialog.jsx'
 import {
   buildInboxSections,
   decisionCardOf,
@@ -331,6 +332,7 @@ function WorkItem({
   t,
   pendingKey,
   onWorkAction,
+  onAudit,
   onOpenBot,
   onOpenRoom
 }) {
@@ -408,43 +410,51 @@ function WorkItem({
           <p className="dshBotsCollabWorkSummary" data-work-summary>{error !== '' ? error : summary}</p>
         ) : null}
       </div>
-      {active && (canCancel || canResume || canAbandon) ? (
-        <div className="dshBotsCollabWorkActions">
-          {canResume ? (
-            <button
-              type="button"
-              className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
-              data-work-action="resume"
-              disabled={busy}
-              onClick={() => onWorkAction?.(work, 'resume')}
-            >
-              {t('collab.resume')}
-            </button>
-          ) : null}
-          {canCancel ? (
-            <button
-              type="button"
-              className="dshBotsBtn dshBotsBtnSmall"
-              data-work-action="cancel"
-              disabled={busy}
-              onClick={() => onWorkAction?.(work, 'cancel')}
-            >
-              {t('collab.cancel')}
-            </button>
-          ) : null}
-          {canAbandon ? (
-            <button
-              type="button"
-              className="dshBotsBtn dshBotsBtnSmall"
-              data-work-action="abandon"
-              disabled={busy}
-              onClick={() => onWorkAction?.(work, 'abandon')}
-            >
-              {t('collab.abandon')}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="dshBotsCollabWorkActions">
+        {active && canResume ? (
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
+            data-work-action="resume"
+            disabled={busy}
+            onClick={() => onWorkAction?.(work, 'resume')}
+          >
+            {t('collab.resume')}
+          </button>
+        ) : null}
+        {active && canCancel ? (
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-work-action="cancel"
+            disabled={busy}
+            onClick={() => onWorkAction?.(work, 'cancel')}
+          >
+            {t('collab.cancel')}
+          </button>
+        ) : null}
+        {active && canAbandon ? (
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-work-action="abandon"
+            disabled={busy}
+            onClick={() => onWorkAction?.(work, 'abandon')}
+          >
+            {t('collab.abandon')}
+          </button>
+        ) : null}
+        {workId !== '' && typeof onAudit === 'function' ? (
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-action="audit"
+            onClick={() => onAudit(workId)}
+          >
+            {t('audit.open')}
+          </button>
+        ) : null}
+      </div>
     </li>
   )
 }
@@ -467,6 +477,7 @@ export function CollabPanel({
   const snapshot = React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   const [actionError, setActionError] = React.useState('')
   const [pendingKey, setPendingKey] = React.useState('')
+  const [auditWorkId, setAuditWorkId] = React.useState('')
 
   const state = snapshot.bots && typeof snapshot.bots === 'object' ? snapshot.bots.value : null
   const baseState = state && typeof state === 'object' ? state : EMPTY_SNAPSHOT
@@ -567,6 +578,16 @@ export function CollabPanel({
     if (typeof onOpenRoom === 'function') onOpenRoom(roomId)
   }, [onOpenRoom])
 
+  const handleOpenAudit = React.useCallback(id => {
+    const workId = typeof id === 'string' ? id.trim() : ''
+    if (workId === '') return
+    setAuditWorkId(workId)
+  }, [])
+
+  const handleCloseAudit = React.useCallback(() => {
+    setAuditWorkId('')
+  }, [])
+
   const handleWorkAction = React.useCallback(async (work, action) => {
     const id = typeof work?.id === 'string' && work.id !== ''
       ? work.id
@@ -599,6 +620,7 @@ export function CollabPanel({
   )
 
   return (
+    <>
     <section className="dshBotsSection dshBotsCollab" data-dsh-bots="collab">
       <div className="dshBotsSectionHead">
         <h3 className="dshBotsSectionTitle">{t('collab.title')}</h3>
@@ -675,6 +697,7 @@ export function CollabPanel({
                     t={t}
                     pendingKey={pendingKey}
                     onWorkAction={handleWorkAction}
+                    onAudit={handleOpenAudit}
                     onOpenBot={handleOpenBot}
                     onOpenRoom={handleOpenRoom}
                   />
@@ -696,6 +719,7 @@ export function CollabPanel({
                       t={t}
                       pendingKey={pendingKey}
                       onWorkAction={handleWorkAction}
+                      onAudit={handleOpenAudit}
                       onOpenBot={handleOpenBot}
                       onOpenRoom={handleOpenRoom}
                     />
@@ -707,5 +731,16 @@ export function CollabPanel({
         )}
       </div>
     </section>
+    {auditWorkId !== '' ? (
+      <AuditDialog
+        workId={auditWorkId}
+        runtime={runtime}
+        state={mergedState}
+        t={t}
+        onClose={handleCloseAudit}
+        now={now}
+      />
+    ) : null}
+    </>
   )
 }
