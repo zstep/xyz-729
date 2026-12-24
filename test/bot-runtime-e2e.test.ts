@@ -382,6 +382,30 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       expect(unpacked.files['workdir/README.md']?.toString('utf8')).toBe(exportedText)
       expect(unpacked.files['workdir/blob.bin']?.equals(exportedBinary)).toBe(true)
 
+      // 2c. Phone relay policy: PengBao never defaults to dsbot.app, refuses pairing
+      // until a self-hosted Relay is configured, and does not start a connection.
+      const phoneInitial = record(stateValue.phone)
+      expect(phoneInitial.on).toBe(false)
+      expect(phoneInitial.disabled).not.toBe(true)
+      expect(typeof phoneInitial.server).toBe('string')
+      if (phoneInitial.server !== '') expect(String(phoneInitial.server)).not.toContain('dsbot.app')
+      const pairWithoutRelay = await botRequest(hostA.origin, hostA.cookie, {
+        endpoint: 'phone-pair',
+        payload: {}
+      })
+      expect(pairWithoutRelay.ok).toBe(false)
+      expect(String(record(pairWithoutRelay.error).message)).toMatch(/Relay|Turn on/)
+      const setWithoutRelay = await botRequest(hostA.origin, hostA.cookie, {
+        endpoint: 'phone-set',
+        payload: { on: true }
+      })
+      expect(setWithoutRelay.ok, JSON.stringify(setWithoutRelay)).toBe(true)
+      const stateAfterPhoneSet = await botRequest(hostA.origin, hostA.cookie, { endpoint: 'state' })
+      expect(stateAfterPhoneSet.ok, JSON.stringify(stateAfterPhoneSet)).toBe(true)
+      const phoneAfterSet = record(record(stateAfterPhoneSet.value).phone)
+      expect(phoneAfterSet.status).toBe('off')
+      expect(String(phoneAfterSet.error ?? '')).toContain('Relay Server')
+
       // 3. Host-only gate: the client boot graph excludes ds-bot but includes the bots host plugin.
       const indexResponse = await fetch(hostA.origin + '/', {
         headers: { cookie: hostA.cookie },
