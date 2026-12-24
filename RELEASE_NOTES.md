@@ -23,6 +23,62 @@
 
 ---
 
+[中文](#cn-0.16.0+pengbao.16) | [English](#en-0.16.0+pengbao.16)
+
+本版本为鹏宝 Bot Phase 3（协作）：主理 Bot 可分派与汇总工作，多个 Bot 可在群聊中协作并使用群记忆、目录、任务板与 Goal，同时新增手机远程、审计时间线、桌面通知与定时唤醒以及外部入口只读状态。
+
+<h3 id="cn-0.16.0+pengbao.16">新增功能</h3>
+
+- **主理 Bot 分派与汇总 / 协作面板与决策卡**：主理 Bot 可把工作分派给其他 Bot 并汇总进度与结果；首页与侧栏提供协作面板，集中展示委派工作、等待用户决定的决策卡与状态流转。
+- **多 Bot 群聊与群记忆 / 目录**：支持创建群聊、邀请多个 Bot 与用户 `@` 提及协作；群聊拥有独立的群记忆、成员目录与文件夹视图，群会话不混入普通历史对话。
+- **任务板与 Goal**：群内提供任务板（`room.tasks`）、群待办（`room.todos`）与 Goal（草稿、进行、暂停、停止、清除与阶段展示）；首页“任务总览”聚合开放任务、Goal 与跨 Bot 工作，统一展示六种状态；单聊不提供任务板与 Goal，并引导为长期目标创建群聊。
+- **手机远程（自建 Relay + Web 导出 / Android 源码构建）**：桌面侧边栏新增「手机」远程面板与二维码配对，设备、模式与配对安全策略由 Host 管理；Relay 使用自建部署包（默认不指向第三方地址），支持 Web 导出、Android 源码构建与后续 iOS 分发流程；远程审批不允许“总是允许”，浏览器远程按白名单 fail-closed。
+- **审计时间线**：为委派工作与协作操作提供只读审计时间线，按时间展示“谁 / 何时 / 做了什么”。
+- **桌面通知与定时唤醒**：继续完善桌面通知（从 Bot feed notices 触发、按事件去重并支持开关），定时任务设置可管理计划并明确说明休眠/离线行为。
+- **外部入口只读状态**：Bot 设置新增「外部入口」只读区块，展示多渠道入口的当前状态与评估结论（本阶段不新增 IM 接入）。
+
+### 体验优化
+
+- **协作与手机远程体验**：完善群聊、任务总览与手机配对流程的交互细节，修复浏览器远程配对链接等使用问题。
+
+### 问题修复
+
+- **协作安全与边界**：群聊与委派操作遵守只读宿主与权限边界；手机远程拒绝默认第三方 Relay 地址，二维码仅接受 `dsbot://pair?`，远程审批与浏览器远控按最小权限收敛。
+
+### 其他变更
+
+- **版本与运行时**：版本号递增至 `0.16.0+pengbao.16`；重新 vendor 的 `pengbao-bot` 运行时包含 Phase 3 协作与手机远程端点及文档。
+- **发布状态**：`pengbao-desktop`、`pengbao-bot`、`open-webui` 三仓库的本地提交尚未 push，发布前需按流程推送并触发打包。
+
+---
+
+This release is PengBao Bot Phase 3 (collaboration): the main Bot can delegate and summarize work, multiple Bots can collaborate in group chats with group memory, a member directory, task boards and Goals, and desktop adds phone remote, an audit timeline, desktop notifications with scheduled wake-ups, and read-only external channel status.
+
+<h3 id="en-0.16.0+pengbao.16">Features</h3>
+
+- **Main Bot delegation & summaries / collaboration panel & decision cards**: The main Bot can delegate work to other Bots and summarize progress and results. Home and sidebar expose a collaboration panel showing delegated work, decision cards awaiting the user, and state transitions.
+- **Multi-Bot group chat with group memory / directory**: Create group chats, invite multiple Bots, and collaborate with `@` mentions; each group has its own group memory, member directory and folder view, and group conversations stay out of ordinary chat history.
+- **Task board & Goals**: Groups provide a task board (`room.tasks`), group todos (`room.todos`) and Goals (draft, active, paused, stopped, cleared, with stage display). The home task overview aggregates open tasks, Goals and cross-Bot work across six unified states; direct chats have no task board or Goal and guide users to create a group for long-term goals.
+- **Phone remote (self-hosted Relay + Web export / Android source build)**: The desktop sidebar adds a Phone remote panel with QR pairing; devices, modes and pairing policy are owned by the Host. The Relay ships as a self-hosted deployment package (no third-party default address) and supports Web export, Android source builds and the later iOS distribution flow; remote approvals disallow "always allow" and browser remote access is fail-closed against an allowlist.
+- **Audit timeline**: Delegated work and collaboration actions get a read-only audit timeline showing who did what and when.
+- **Desktop notifications & scheduled wake-ups**: Desktop notifications are refined (triggered from Bot feed notices, deduplicated per event, with an on/off toggle), and scheduled task settings manage plans while explaining sleep/offline behavior.
+- **Read-only external channel status**: Bot settings add a read-only external channels section showing current multi-channel status and evaluation conclusions (no new IM integrations in this phase).
+
+### Improvements
+
+- **Collaboration & phone remote UX**: Refined interaction details for group chat, the task overview and phone pairing, and fixed issues such as browser remote pairing links.
+
+### Bug Fixes
+
+- **Collaboration security & boundaries**: Group chat and delegation respect read-only hosts and permission boundaries; phone remote rejects the default third-party Relay address, accepts only `dsbot://pair?` QR URIs, and keeps remote approvals and browser control least-privilege.
+
+### Chores
+
+- **Version & runtime**: Version bumped to `0.16.0+pengbao.16`; the re-vendored `pengbao-bot` runtime includes Phase 3 collaboration and phone remote endpoints and documentation.
+- **Release state**: Local commits in the `pengbao-desktop`, `pengbao-bot`, and `open-webui` repositories have not been pushed yet; they must be pushed before triggering packaging.
+
+---
+
 [中文](#cn-0.16.0+pengbao.15) | [English](#en-0.16.0+pengbao.15)
 
 本版本为鹏宝 Bot Phase 2：上线技能管理、连接器、定时与后台任务、每 Bot 独立浏览器、Office 与业务技能、决策卡与待处理中心以及桌面通知，让 Bot 从“能对话”升级为“能协作、能按时干活、能安全地处理外部事务”。
