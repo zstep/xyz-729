@@ -42,7 +42,16 @@ function initialSnapshot(feed) {
       bindings: {},
       templates: []
     },
-    feedStatus: readFeedStatus(feed)
+    feedStatus: readFeedStatus(feed),
+    works: { status: 'idle', items: [], calls: [], waiting: [] }
+  }
+}
+
+function worksKey(query) {
+  try {
+    return JSON.stringify(query ?? {})
+  } catch {
+    return '{}'
   }
 }
 
@@ -56,7 +65,10 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
   let botsSeq = 0
   let catalogSeq = 0
   let desktopSeq = 0
+  let worksSeq = 0
   let notifying = false
+  const inflightWorks = new Map()
+  const feedEventListeners = new Set()
 
   function notifyChange(previous, next) {
     if (notifier === null || notifier === undefined || typeof notifier.notifySnapshot !== 'function') return
@@ -99,6 +111,7 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
       const value = await runtime.state({ avatars: 'ref' })
       if (seq !== botsSeq) return value
       update(prev => ({ ...prev, bots: { status: 'ready', value } }))
+      if (typeof runtime.works === 'function') await refreshWorks()
       return value
     } catch (error) {
       if (seq !== botsSeq) return undefined
@@ -108,6 +121,55 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
       }))
       return undefined
     }
+  }
+
+  function refreshWorks(query = {}) {
+    const key = worksKey(query)
+    const pending = inflightWorks.get(key)
+    if (pending) return pending
+    const seq = ++worksSeq
+    const run = (async () => {
+      update(prev => {
+        const { error: _error, errorStatus: _errorStatus, errorCode: _errorCode, statusCode: _statusCode, ...rest } = prev.works
+        return { ...prev, works: { ...rest, status: 'loading' } }
+      })
+      try {
+        const value = await runtime.works(query)
+        if (seq !== worksSeq) return value
+        const result = value !== null && typeof value === 'object' ? value : {}
+        update(prev => ({
+          ...prev,
+          works: {
+            status: 'ready',
+            items: Array.isArray(result.works) ? result.works : [],
+            calls: Array.isArray(result.calls) ? result.calls : [],
+            waiting: Array.isArray(result.waits) ? result.waits : []
+          }
+        }))
+        return value
+      } catch (error) {
+        if (seq !== worksSeq) return undefined
+        update(prev => ({
+          ...prev,
+          works: {
+            ...prev.works,
+            status: 'error',
+            error: errorText(error),
+            ...errorDetails(error)
+          }
+        }))
+        return undefined
+      }
+    })()
+    const tracked = run.finally(() => {
+      if (inflightWorks.get(key) === tracked) inflightWorks.delete(key)
+    })
+    inflightWorks.set(key, tracked)
+    return tracked
+  }
+
+  async function refreshAfterMutation() {
+    await Promise.allSettled([refreshBots(), refreshWorks()])
   }
 
   async function refreshCatalog(options = {}) {
@@ -257,11 +319,72 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
 
   async function answerApproval(args) {
     const result = await runtime.answerApproval(args)
-    await refreshBots()
+    await refreshAfterMutation()
     return result
   }
 
-  function handleFeedEvent() {
+  async function answerQuestion(args) {
+    const result = await runtime.answerQuestion(args)
+    await refreshAfterMutation()
+    return result
+  }
+
+  async function answerView(args) {
+    const result = await runtime.answerView(args)
+    await refreshAfterMutation()
+    return result
+  }
+
+  async function cancelWork(args) {
+    const result = await runtime.cancelWork(args)
+    await refreshAfterMutation()
+    return result
+  }
+
+  async function resumeWork(args) {
+    const result = await runtime.resumeWork(args)
+    await refreshAfterMutation()
+    return result
+  }
+
+  async function abandonWork(args) {
+    const result = await runtime.abandonWork(args)
+    await refreshAfterMutation()
+    return result
+  }
+
+  async function dismissBlocked(items) {
+    const result = await runtime.dismissBlocked(items)
+    await refreshAfterMutation()
+    return result
+  }
+
+  async function resumeRoomPause(roomId) {
+    const result = await runtime.resumeRoomPause(roomId)
+    await refreshAfterMutation()
+    return result
+  }
+
+  function emitFeedEvent(event, data) {
+    for (const listener of [...feedEventListeners]) {
+      try {
+        listener(event, data)
+      } catch {
+        // Feed event subscribers must not break the store.
+      }
+    }
+  }
+
+  function onFeedEvent(listener) {
+    if (typeof listener !== 'function') return () => {}
+    feedEventListeners.add(listener)
+    return () => {
+      feedEventListeners.delete(listener)
+    }
+  }
+
+  function handleFeedEvent(event, data) {
+    emitFeedEvent(event, data)
     if (!started) return
     if (debounceTimer !== null) clearTimeout(debounceTimer)
     debounceTimer = setTimeout(() => {
@@ -294,6 +417,7 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
       clearTimeout(debounceTimer)
       debounceTimer = null
     }
+    feedEventListeners.clear()
     try {
       feed?.stop?.()
     } catch {
@@ -338,6 +462,7 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
     stop,
     refreshAll,
     refreshBots,
+    refreshWorks,
     refreshCatalog,
     refreshDesktop,
     assignSession,
@@ -347,6 +472,14 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
     bindBot,
     unbindBot,
     answerApproval,
+    answerQuestion,
+    answerView,
+    cancelWork,
+    resumeWork,
+    abandonWork,
+    dismissBlocked,
+    resumeRoomPause,
+    onFeedEvent,
     handleFeedEvent,
     setFeedStatus,
     botSessionMap() {

@@ -334,6 +334,106 @@ describe('createBotRuntime', () => {
     ])
   })
 
+  it('sends collaboration endpoint payloads', async () => {
+    const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: { works: [], calls: [], waits: [] } }))
+    const runtime = createBotRuntime({ fetchImpl })
+    await runtime.works()
+    await runtime.works({ roomId: 'r1', activeOnly: true, limit: 5 })
+    await runtime.workDetail('W7')
+    await runtime.answerQuestion({ sessionId: 's1', questionId: 'q1', answer: { selected: ['A'] } })
+    await runtime.answerView({ sessionId: 's1', viewId: 'v1', action: 'approve' })
+    await runtime.answerView({ sessionId: 's1', viewId: 'v1', action: 'submit', values: { a: 1 } })
+    await runtime.cancelWork({ id: 'w1' })
+    await runtime.cancelWork({ id: 'w1', reason: '不要了' })
+    await runtime.cancelWork({ id: 'w1', reason: '' })
+    await runtime.resumeWork({ id: 'w2' })
+    await runtime.abandonWork({ id: 'w3' })
+    await runtime.stopChat({ botId: 'b1' })
+    await runtime.send({ sessionId: 's1', text: '你好' })
+    await runtime.send({
+      sessionId: 's1',
+      text: '看图',
+      requestId: 'req-1',
+      images: ['a.png'],
+      files: ['b.pdf']
+    })
+    await runtime.send({ sessionId: 's1', text: '空附件', images: [], files: [] })
+    await runtime.roomChat({ roomId: 'r1' })
+    await runtime.roomChat({ roomId: 'r1', cursor: { part: 0, beforeSeq: 5 } })
+    await runtime.roomChat({ roomId: 'r1', cursor: null })
+    await runtime.dismissBlocked([{ botId: 'b1', at: 1 }])
+    await runtime.resumeRoomPause('r1')
+
+    expect(calls.map(call => call.body)).toEqual([
+      { endpoint: 'pengbao-works', payload: {} },
+      { endpoint: 'pengbao-works', payload: { roomId: 'r1', activeOnly: true, limit: 5 } },
+      { endpoint: 'pengbao-work-detail', payload: { id: 'W7' } },
+      {
+        endpoint: 'answer-question',
+        payload: { sessionId: 's1', questionId: 'q1', answer: { selected: ['A'] } }
+      },
+      {
+        endpoint: 'view-reply',
+        payload: { sessionId: 's1', viewId: 'v1', action: 'approve' }
+      },
+      {
+        endpoint: 'view-reply',
+        payload: { sessionId: 's1', viewId: 'v1', action: 'submit', values: { a: 1 } }
+      },
+      { endpoint: 'cancel-work', payload: { id: 'w1' } },
+      { endpoint: 'cancel-work', payload: { id: 'w1', reason: '不要了' } },
+      { endpoint: 'cancel-work', payload: { id: 'w1' } },
+      { endpoint: 'resume-work', payload: { id: 'w2' } },
+      { endpoint: 'abandon-work', payload: { id: 'w3' } },
+      { endpoint: 'stop-chat', payload: { botId: 'b1' } },
+      { endpoint: 'send', payload: { sessionId: 's1', text: '你好' } },
+      {
+        endpoint: 'send',
+        payload: {
+          sessionId: 's1',
+          text: '看图',
+          requestId: 'req-1',
+          images: ['a.png'],
+          files: ['b.pdf']
+        }
+      },
+      { endpoint: 'send', payload: { sessionId: 's1', text: '空附件' } },
+      { endpoint: 'room-chat', payload: { roomId: 'r1' } },
+      { endpoint: 'room-chat', payload: { roomId: 'r1', cursor: { part: 0, beforeSeq: 5 } } },
+      { endpoint: 'room-chat', payload: { roomId: 'r1' } },
+      { endpoint: 'dismiss-blocked', payload: { items: [{ botId: 'b1', at: 1 }] } },
+      { endpoint: 'resume-room-pause', payload: { roomId: 'r1' } }
+    ])
+  })
+
+  it('throws BotRpcError with the server code for collaboration endpoints', async () => {
+    const { fetchImpl } = recordingFetch(() => fakeResponse({
+      ok: false,
+      error: { code: 'bot/not-found', message: 'Unknown work' }
+    }))
+    const runtime = createBotRuntime({ fetchImpl })
+    const attempts = [
+      ['works', () => runtime.works()],
+      ['workDetail', () => runtime.workDetail('W404')],
+      ['answerView', () => runtime.answerView({ sessionId: 's1', viewId: 'v1', action: 'approve' })],
+      ['cancelWork', () => runtime.cancelWork({ id: 'w1' })],
+      ['resumeWork', () => runtime.resumeWork({ id: 'w1' })],
+      ['abandonWork', () => runtime.abandonWork({ id: 'w1' })],
+      ['stopChat', () => runtime.stopChat({ botId: 'b1' })],
+      ['send', () => runtime.send({ sessionId: 's1', text: 'hi' })],
+      ['roomChat', () => runtime.roomChat({ roomId: 'r1' })],
+      ['dismissBlocked', () => runtime.dismissBlocked([])],
+      ['resumeRoomPause', () => runtime.resumeRoomPause('r1')]
+    ]
+    for (const [name, attempt] of attempts) {
+      await expect(attempt(), name).rejects.toMatchObject({
+        name: 'BotRpcError',
+        code: 'bot/not-found',
+        message: 'Unknown work'
+      })
+    }
+  })
+
   it('sends the remaining runtime endpoint payloads', async () => {
     const { fetchImpl, calls } = recordingFetch(() => fakeResponse({ ok: true, value: null }))
     const runtime = createBotRuntime({ fetchImpl })

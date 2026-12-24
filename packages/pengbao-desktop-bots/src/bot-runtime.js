@@ -96,6 +96,56 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
         values: values === undefined || values === null ? {} : values
       })
     },
+    answerView({ sessionId, viewId, action, values } = {}) {
+      return call('view-reply', {
+        sessionId,
+        viewId,
+        action,
+        ...(values === undefined ? {} : { values })
+      })
+    },
+    works(query = {}) {
+      return call('pengbao-works', query ?? {})
+    },
+    workDetail(id) {
+      return call('pengbao-work-detail', { id })
+    },
+    cancelWork({ id, reason } = {}) {
+      return call('cancel-work', {
+        id,
+        ...(typeof reason === 'string' && reason !== '' ? { reason } : {})
+      })
+    },
+    resumeWork({ id } = {}) {
+      return call('resume-work', { id })
+    },
+    abandonWork({ id } = {}) {
+      return call('abandon-work', { id })
+    },
+    stopChat({ botId } = {}) {
+      return call('stop-chat', { botId })
+    },
+    send({ sessionId, text, requestId, images, files } = {}) {
+      return call('send', {
+        sessionId,
+        text,
+        ...(requestId ? { requestId } : {}),
+        ...(Array.isArray(images) && images.length ? { images } : {}),
+        ...(Array.isArray(files) && files.length ? { files } : {})
+      })
+    },
+    roomChat({ roomId, cursor } = {}) {
+      return call('room-chat', {
+        roomId,
+        ...(cursor !== undefined && cursor !== null ? { cursor } : {})
+      })
+    },
+    dismissBlocked(items) {
+      return call('dismiss-blocked', { items })
+    },
+    resumeRoomPause(roomId) {
+      return call('resume-room-pause', { roomId })
+    },
     dismissQuestion(sessionId) {
       return call('dismiss-question', { sessionId })
     },
