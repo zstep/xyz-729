@@ -18,6 +18,28 @@ export const BOTS_CSS = `
 .dshBotsModal * {
   box-sizing: border-box;
 }
+.dshBotsGroupChat {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-height: 100%;
+  padding: 20px 24px 32px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.dshBotsGroupChat * {
+  box-sizing: border-box;
+}
+.dshBotsGroupChatHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .dshBotsHeader {
   display: flex;
   align-items: flex-start;
@@ -511,6 +533,84 @@ body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
   font-size: 11px;
   color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
+.dshBotsRoomRow {
+  appearance: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+.dshBotsRoomAvatar {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+.dshBotsRoomMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dshBotsRoomLine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dshBotsRoomName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshBotsRoomBadge {
+  font-size: 11px;
+}
+.dshBotsRoomStatusBadge {
+  font-size: 11px;
+}
+.dshBotsRoomStatus_running {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 82%, var(--dsw-alias-label-primary) 18%);
+}
+.dshBotsRoomStatus_approval,
+.dshBotsRoomStatus_needs_you {
+  border-color: color-mix(in srgb, var(--dsw-static-amber-600) 45%, transparent);
+  background: color-mix(in srgb, var(--dsw-static-amber-600) 12%, transparent);
+  color: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
+}
+body[data-ds-dark-theme] .dshBotsRoomStatus_approval,
+body[data-ds-dark-theme] .dshBotsRoomStatus_needs_you {
+  color: var(--dsw-static-amber-400);
+}
+.dshBotsRoomPreview {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshBotsRoomTime {
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
+  font-size: 11px;
+}
 .dshBotsSidebarEmpty {
   margin: 6px 4px;
   padding: 12px 10px;
@@ -560,6 +660,7 @@ body[data-ds-dark-theme] .dshBotsSidebarStatusApproval {
 .dshBotsChip:focus-visible,
 .dshBotsSidebarTempBtn:focus-visible,
 .dshBotsSidebarBotHead:focus-visible,
+.dshBotsRoomRow:focus-visible,
 .dshBotsMenuItem:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
@@ -998,6 +1099,9 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
     background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
+  .dshBotsRoomRow:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
   .dshBotsMenuItem:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
@@ -1405,6 +1509,7 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsListItem,
   .dshBotsSidebarTempBtn,
   .dshBotsSidebarBotHead,
+  .dshBotsRoomRow,
   .dshBotsSidebarNeedsYouBtn,
   .dshBotsQuestionOptionBtn,
   .dshBotsOptBtn,

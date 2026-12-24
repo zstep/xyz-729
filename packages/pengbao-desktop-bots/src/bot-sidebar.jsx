@@ -9,6 +9,7 @@ import {
 } from './bot-model.js'
 import { NeedsYouSheet, hostQuestionAnswer } from './bot-cards.jsx'
 import { createBotRuntime } from './bot-runtime.js'
+import { orderRooms, roomStatusOf, roomTitle } from './group-model.js'
 import { resolveMessage } from './locales.js'
 
 function hostLocaleName(locale) {
@@ -121,6 +122,34 @@ function bucketLabel(tr, bucket) {
   return ''
 }
 
+const ROOM_STATUS_KEYS = {
+  approval: 'roomStatus.approval',
+  needs_you: 'roomStatus.needs_you',
+  running: 'roomStatus.running',
+  waiting: 'roomStatus.waiting',
+  idle: 'roomStatus.idle'
+}
+
+function roomStatusKey(status) {
+  return ROOM_STATUS_KEYS[status] ?? ROOM_STATUS_KEYS.idle
+}
+
+function formatRoomTime(value, active) {
+  if (value === undefined || value === null || value === '') return ''
+  const date = new Date(typeof value === 'number' ? value : String(value))
+  if (Number.isNaN(date.getTime())) return typeof value === 'string' ? value : ''
+  try {
+    return new Intl.DateTimeFormat(/^zh/i.test(String(active ?? '')) ? 'zh-CN' : 'en', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(date)
+  } catch {
+    return ''
+  }
+}
+
 function sessionById(sessions) {
   try {
     const list = sessions?.list
@@ -177,7 +206,8 @@ export function BotWorkspacesCollection({
   locale,
   usePanelInfo,
   now,
-  onOpenSettings
+  onOpenSettings,
+  onOpenRoom
 }) {
   void query
   void archivedOnly
@@ -198,6 +228,10 @@ export function BotWorkspacesCollection({
       ? work.approvals.filter(item => item && typeof item === 'object')
       : []
     const mainBotId = mainBotIdOf(state, bots)
+    const rooms = Array.isArray(state?.rooms)
+      ? state.rooms.filter(room => room && typeof room === 'object' && typeof room.id === 'string' && room.id !== '')
+      : []
+    const inbox = state?.live?.inbox ?? state?.inbox ?? null
     let botSessionMap
     if (store && typeof store.botSessionMap === 'function') {
       try {
@@ -220,12 +254,14 @@ export function BotWorkspacesCollection({
         sessionsById: sessionById(sessions),
         botSessionMap,
         bots,
+        rooms,
         mainBotId
       })
       : groupSessionsByBot({
         items,
         botSessionMap,
         bots,
+        rooms,
         mainBotId,
         ...(now === undefined ? {} : { now })
       })
@@ -233,19 +269,22 @@ export function BotWorkspacesCollection({
       approvals,
       questions: state?.questions && typeof state.questions === 'object' ? state.questions : {},
       views: state?.views && typeof state.views === 'object' ? state.views : {},
-      inbox: state?.live?.inbox ?? state?.inbox ?? null,
+      inbox,
       bots
     })
     return {
       work,
       approvals,
       bots,
+      rooms: orderRooms(rooms),
+      inbox,
       needsYou,
+      mainBotId,
       botGroups: Array.isArray(grouped?.botGroups) ? grouped.botGroups : [],
       history: Array.isArray(grouped?.history) ? grouped.history : []
     }
   }, [snapshot, store, mode, items, sessions, now, searching])
-  const { work, approvals, bots, needsYou, botGroups, history } = derived
+  const { work, approvals, bots, rooms, inbox, needsYou, mainBotId, botGroups, history } = derived
 
   React.useEffect(() => {
     if (needsYouOpen && needsYou.length === 0) setNeedsYouOpen(false)
@@ -289,7 +328,7 @@ export function BotWorkspacesCollection({
   const projectsContent = typeof projects === 'function' ? projects(active) : null
   const showProjects = isNonEmptyNode(projectsContent)
   const pending = searching && searchPending === true
-  const noResults = botGroups.length === 0 && history.length === 0
+  const noResults = botGroups.length === 0 && history.length === 0 && (searching || rooms.length === 0)
   const searchEmpty = searching && !pending && noResults
   const showEmpty = !pending && !showProjects && !searching && noResults
 
@@ -306,6 +345,16 @@ export function BotWorkspacesCollection({
     const bot = bots.find(candidate => candidate.id === botId)
     if (bot) handleOpenBot(bot)
   }, [bots, handleOpenBot])
+
+  const handleOpenRoom = React.useCallback(roomId => {
+    if (typeof roomId !== 'string' || roomId === '') return
+    if (typeof onOpenRoom === 'function') onOpenRoom(roomId)
+  }, [onOpenRoom])
+
+  const botNameOf = React.useCallback(botId => {
+    const bot = bots.find(candidate => candidate.id === botId)
+    return bot ? bot.name : undefined
+  }, [bots])
 
   let body
   if (pending) {
@@ -356,6 +405,55 @@ export function BotWorkspacesCollection({
             </div>
           )
         })}
+        {!searching && rooms.length > 0 ? (
+          <div className="dshBotsSidebarSection" data-bot-group="rooms" key="rooms">
+            <div className="dshBotsSidebarSectionTitle">{tr('sidebar.rooms')}</div>
+            {rooms.map(room => {
+              const status = roomStatusOf(room.id, work, approvals, inbox)
+              const title = roomTitle(room, botNameOf) || room.id
+              const preview = typeof room.preview === 'string' ? room.preview.trim() : ''
+              const lastAt = formatRoomTime(room.lastAt, hostLocaleName(locale))
+              const adminId = typeof room.admin === 'string' ? room.admin : ''
+              const isMainAdmin = adminId !== '' && adminId === mainBotId
+              return (
+                <button
+                  type="button"
+                  className="dshBotsRoomRow"
+                  data-room-row={room.id}
+                  data-room-status={status}
+                  key={room.id}
+                  onClick={() => handleOpenRoom(room.id)}
+                >
+                  <span className="dshBotsAvatar dshBotsAvatarFallback dshBotsRoomAvatar" aria-hidden="true">
+                    {botInitial(title)}
+                  </span>
+                  <span className="dshBotsRoomMain">
+                    <span className="dshBotsRoomLine">
+                      <span className="dshBotsRoomName">{title}</span>
+                      {isMainAdmin ? (
+                        <span className="dshBotsBadge dshBotsBadgeMain dshBotsRoomBadge" data-room-badge="main">
+                          {tr('group.mainBadge')}
+                        </span>
+                      ) : adminId !== '' ? (
+                        <span className="dshBotsBadge dshBotsRoomBadge" data-room-badge="admin">
+                          {tr('group.adminBadge')}
+                        </span>
+                      ) : null}
+                      <span
+                        className={`dshBotsBadge dshBotsRoomStatusBadge dshBotsRoomStatus_${status}`}
+                        data-room-status={status}
+                      >
+                        {tr(roomStatusKey(status))}
+                      </span>
+                    </span>
+                    {preview !== '' ? <span className="dshBotsRoomPreview">{preview}</span> : null}
+                    {lastAt !== '' ? <span className="dshBotsRoomTime">{lastAt}</span> : null}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
         {history.length > 0 ? (
           <div className="dshBotsSidebarSection" data-bot-history>
             <div className="dshBotsSidebarSectionTitle">{tr('sidebar.history')}</div>

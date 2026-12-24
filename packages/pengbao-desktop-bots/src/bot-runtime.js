@@ -63,6 +63,28 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     deleteBot(id) {
       return call('delete-bot', { id })
     },
+    createRoom({ members, name, admin, mode, notice, greet } = {}) {
+      return call('create-room', {
+        members,
+        ...(name ? { name } : {}),
+        ...(admin ? { admin } : {}),
+        ...(mode ? { mode } : {}),
+        ...(notice ? { notice } : {}),
+        ...(greet === false ? {} : { greet: true })
+      })
+    },
+    updateRoom({ id, ...patch } = {}) {
+      return call('update-room', { ...patch, id })
+    },
+    deleteRoom(id) {
+      return call('delete-room', { id })
+    },
+    stopRoomWork(roomId) {
+      return call('stop-room-work', { roomId })
+    },
+    stopMemberWork({ roomId, botId } = {}) {
+      return call('stop-member-work', { roomId, botId })
+    },
     exportTemplate(botId, defaults = {}) {
       const options = defaults !== null && typeof defaults === 'object' ? defaults : {}
       return call('bot-template-export', {

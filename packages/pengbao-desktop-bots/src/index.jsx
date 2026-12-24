@@ -4,6 +4,7 @@ import { createDesktopBotsApi } from './bot-desktop-api.js'
 import { createBotRuntime } from './bot-runtime.js'
 import { dictionaries, LOCALE_NS, resolveMessage } from './locales.js'
 import { createBotsStore } from './store.js'
+import { createBotGroupNav } from './bot-group-nav.js'
 import { createBotNotifier } from './bot-notifications.js'
 import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
 import { BotGlyph, BotsShell } from './bot-home.jsx'
@@ -27,6 +28,7 @@ let botsApi = null
 let botsStore = null
 let botsNotifier = null
 let botsMenuAction = null
+let botsGroupNav = null
 
 function mountStyles() {
   if (typeof document === 'undefined') return () => {}
@@ -93,11 +95,21 @@ export function apply(ctx) {
   })
   const store = createBotsStore({ runtime, feed, api, sessions: ctx.sessions, now: Date.now, notifier })
   const menuActionStore = createBotMenuActionStore()
+  const groupNav = createBotGroupNav()
+  const openRoom = roomId => {
+    groupNav.open(roomId)
+    try {
+      if (layoutService && typeof layoutService.selectPanel === 'function') layoutService.selectPanel('bots')
+    } catch {
+      // The bots panel is already selected or unavailable.
+    }
+  }
   botsRuntime = runtime
   botsApi = api
   botsStore = store
   botsNotifier = notifier
   botsMenuAction = menuActionStore
+  botsGroupNav = groupNav
 
   ctx.effect(() => {
     store.start()
@@ -106,6 +118,7 @@ export function apply(ctx) {
       notifier.dispose()
       if (botsStore === store) botsStore = null
       if (botsNotifier === notifier) botsNotifier = null
+      if (botsGroupNav === groupNav) botsGroupNav = null
     }
   })
 
@@ -155,7 +168,7 @@ export function apply(ctx) {
       name: 'main',
       key: 'bots',
       locale: LOCALE_NS,
-      inject: () => ({ store, api, runtime, sessions: sessionsService, ui: workspaceUi, t })
+      inject: () => ({ store, api, runtime, sessions: sessionsService, ui: workspaceUi, t, groupNav })
     }, BotHomePanel)
     const offMarket = ctx.slots.register({
       name: 'main',
@@ -177,7 +190,7 @@ export function apply(ctx) {
       name: 'sidebar.workspaces.collection',
       id: 'desktop-bots-collection',
       locale: LOCALE_NS,
-      inject: () => ({ store, sessions: sessionsService, ui: workspaceUi, t, locale: ctx.locale })
+      inject: () => ({ store, sessions: sessionsService, ui: workspaceUi, t, locale: ctx.locale, onOpenRoom: openRoom })
     }, BotWorkspacesCollection)
     return () => {
       if (typeof offCollection === 'function') offCollection()
@@ -227,6 +240,7 @@ export function BotHomePanel(ownerProps) {
       locale={currentHostLocale()}
       layout={currentLayout()}
       menuActionStore={currentBotsMenuAction()}
+      groupNav={ownerProps.groupNav ?? currentBotsGroupNav()}
     />
   )
 }
@@ -560,4 +574,8 @@ export function currentWorkspaceUi() {
 
 export function currentBotsMenuAction() {
   return botsMenuAction
+}
+
+export function currentBotsGroupNav() {
+  return botsGroupNav
 }

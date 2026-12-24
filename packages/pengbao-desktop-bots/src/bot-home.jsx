@@ -11,6 +11,7 @@ import { BotPublishDialog } from './bot-publish.jsx'
 import { BotSettingsDialog } from './bot-settings.jsx'
 import { CollabPanel } from './bot-collab.jsx'
 import { mainBotOf } from './collab-model.js'
+import { GroupChatPage } from './group-chat.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -883,6 +884,7 @@ export function BotHomePage({
   onLinkSession,
   onOpenSession,
   onOpenRoom,
+  onNewGroup,
   notice
 }) {
   void pendingMenuAction
@@ -1068,6 +1070,15 @@ export function BotHomePage({
           >
             {t('home.talkToMain')}
           </button>
+          <button
+            type="button"
+            className="dshBotsBtn"
+            data-action="new-group"
+            disabled={bots.length < 2}
+            onClick={() => onNewGroup?.()}
+          >
+            {t('home.newGroup')}
+          </button>
           <button type="button" className="dshBotsBtn dshBotsBtnPrimary" onClick={() => onOpenCreate?.('blank')}>
             {t('home.newBot')}
           </button>
@@ -1079,6 +1090,11 @@ export function BotHomePage({
       {!mainBotReady ? (
         <p className="dshBotsHint" role="status" data-talk-main-unavailable>
           {t('home.talkMainUnavailable')}
+        </p>
+      ) : null}
+      {bots.length < 2 ? (
+        <p className="dshBotsHint" role="status" data-new-group-hint>
+          {t('home.newGroupHint')}
         </p>
       ) : null}
       {typeof notice === 'string' && notice !== '' ? (
@@ -1209,6 +1225,7 @@ export function BotsShell(props = {}) {
     historySlot,
     menuActionStore,
     onOpenRoom,
+    groupNav,
     now
   } = props
   const subscribeMenuAction = React.useCallback(listener => {
@@ -1254,6 +1271,42 @@ export function BotsShell(props = {}) {
     const mainBotId = mainBotIdOf(state, rawBots)
     return orderBots(rawBots, mainBotId)
   }, [storeSnapshot])
+  const subscribeGroupNav = React.useCallback(listener => {
+    if (groupNav && typeof groupNav.subscribe === 'function') {
+      const unsubscribe = groupNav.subscribe(listener)
+      return typeof unsubscribe === 'function' ? unsubscribe : () => {}
+    }
+    return () => {}
+  }, [groupNav])
+  const getGroupNavSnapshot = React.useCallback(() => {
+    if (groupNav && typeof groupNav.getSnapshot === 'function') return groupNav.getSnapshot()
+    return null
+  }, [groupNav])
+  const groupNavSnapshot = React.useSyncExternalStore(
+    subscribeGroupNav,
+    getGroupNavSnapshot,
+    getGroupNavSnapshot
+  )
+  const activeRoomId = typeof groupNavSnapshot?.roomId === 'string' && groupNavSnapshot.roomId !== ''
+    ? groupNavSnapshot.roomId
+    : null
+  const activeRoom = React.useMemo(() => {
+    if (activeRoomId === null) return null
+    const rawRooms = storeSnapshot?.bots?.value?.rooms
+    const list = Array.isArray(rawRooms) ? rawRooms : []
+    return list.find(room => room && typeof room === 'object' && room.id === activeRoomId) ?? null
+  }, [activeRoomId, storeSnapshot])
+  const handleOpenRoom = React.useCallback(roomId => {
+    if (typeof roomId !== 'string' || roomId === '') return
+    if (groupNav && typeof groupNav.open === 'function') {
+      groupNav.open(roomId)
+      return
+    }
+    if (typeof onOpenRoom === 'function') onOpenRoom(roomId)
+  }, [groupNav, onOpenRoom])
+  const closeRoom = React.useCallback(() => {
+    if (groupNav && typeof groupNav.close === 'function') groupNav.close()
+  }, [groupNav])
   const clearMenuAction = React.useCallback(() => {
     if (menuActionStore && typeof menuActionStore.clear === 'function') menuActionStore.clear()
   }, [menuActionStore])
@@ -1467,28 +1520,39 @@ export function BotsShell(props = {}) {
     .join(' ')
   return (
     <React.Fragment>
-      <BotHomePage
-        store={store}
-        api={api}
-        runtime={runtime}
-        sessions={sessions}
-        ui={ui}
-        locale={locale}
-        t={t}
-        now={now}
-        notice={shellNotice}
-        onOpenCreate={openCreate}
-        onOpenSettings={openSettingsDialog}
-        onOpenPublish={openPublishDialog}
-        onOpenMarket={openMarket}
-        historySlot={historySlot}
-        pendingMenuAction={pendingMenuAction}
-        onClearMenuAction={clearMenuAction}
-        onCreateFromSession={handleCreateFromSession}
-        onLinkSession={handleLinkSession}
-        onOpenSession={handleOpenSession}
-        onOpenRoom={onOpenRoom}
-      />
+      {activeRoom !== null ? (
+        <GroupChatPage
+          room={activeRoom}
+          bots={shellBots}
+          store={store}
+          runtime={runtime}
+          t={tr}
+          onBack={closeRoom}
+        />
+      ) : (
+        <BotHomePage
+          store={store}
+          api={api}
+          runtime={runtime}
+          sessions={sessions}
+          ui={ui}
+          locale={locale}
+          t={t}
+          now={now}
+          notice={shellNotice}
+          onOpenCreate={openCreate}
+          onOpenSettings={openSettingsDialog}
+          onOpenPublish={openPublishDialog}
+          onOpenMarket={openMarket}
+          historySlot={historySlot}
+          pendingMenuAction={pendingMenuAction}
+          onClearMenuAction={clearMenuAction}
+          onCreateFromSession={handleCreateFromSession}
+          onLinkSession={handleLinkSession}
+          onOpenSession={handleOpenSession}
+          onOpenRoom={handleOpenRoom}
+        />
+      )}
       <BotCreateWizard
         open={createState.open}
         mode={createState.mode}
