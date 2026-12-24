@@ -1054,7 +1054,7 @@ describe('bot market registration', () => {
       client.apply(ctx)
 
       const main = registrations.filter(({ config }) => config.name === 'main')
-      expect(main.map(({ config }) => config.key)).toEqual(['bots', 'bot-market'])
+      expect(main.map(({ config }) => config.key)).toEqual(['bots', 'bot-market', 'bot-phone'])
       const market = main.find(({ config }) => config.key === 'bot-market')
       expect(market.config.locale).toBe(LOCALE_NS)
       expect(typeof market.component).toBe('function')

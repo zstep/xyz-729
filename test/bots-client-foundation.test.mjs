@@ -490,7 +490,9 @@ describe('built client plugin', () => {
     expect(registered).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'sidebar.panellist', id: 'bots', order: -20, locale: LOCALE_NS }),
       expect.objectContaining({ name: 'sidebar.panellist', id: 'bot-market', order: -19, locale: LOCALE_NS }),
-      expect.objectContaining({ name: 'main', key: 'bots', locale: LOCALE_NS })
+      expect.objectContaining({ name: 'sidebar.panellist', id: 'bot-phone', order: -18, locale: LOCALE_NS }),
+      expect.objectContaining({ name: 'main', key: 'bots', locale: LOCALE_NS }),
+      expect.objectContaining({ name: 'main', key: 'bot-phone', locale: LOCALE_NS })
     ]))
     const homeConfig = registered.find(config => config.name === 'main' && config.key === 'bots')
     expect(typeof homeConfig.inject).toBe('function')

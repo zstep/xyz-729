@@ -377,6 +377,24 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
     },
     browserStatus() {
       return call('pengbao-browser-status', {})
+    },
+    phoneSet(patch) {
+      return call('phone-set', patch)
+    },
+    phonePair() {
+      return call('phone-pair', {})
+    },
+    phonePairCancel() {
+      return call('phone-pair-cancel', {})
+    },
+    phoneRemove({ id } = {}) {
+      return call('phone-remove', { id })
+    },
+    phoneProbe() {
+      return call('phone-probe', {})
+    },
+    phoneTest(server) {
+      return call('phone-test', server === undefined ? {} : { server })
     }
   }
 }

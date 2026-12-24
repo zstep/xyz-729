@@ -2301,6 +2301,109 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   align-items: center;
   gap: 8px;
 }
+.dshBotsPhone {
+  gap: 14px;
+}
+.dshBotsPhoneHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dshBotsPhoneHead .dshBotsTitle {
+  margin: 0;
+}
+.dshBotsPhoneStatus {
+  margin-left: auto;
+}
+.dshBotsPhoneNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshBotsPhoneSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dshBotsPhoneRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsPhoneModes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsPhoneModeBtn {
+  appearance: none;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.dshBotsPhoneModeBtn[aria-pressed="true"] {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+}
+.dshBotsPhoneModeBtn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.dshBotsPhoneModeBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.dshBotsPhonePair {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.dshBotsPhoneQr {
+  display: block;
+  width: 220px;
+  height: 220px;
+  padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-static-neutral-00);
+}
+.dshBotsPhoneCountdown {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+}
+.dshBotsPhoneDeviceMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+.dshBotsPhoneDeviceName {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dshBotsPhoneDisabled {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 @media (max-width: 480px) {
   .dshBotsModalRoomInfo {
     width: calc(100vw - 16px);
@@ -2333,6 +2436,10 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
     background: var(--dsw-alias-interactive-bg-hover);
     border-color: var(--dsw-alias-border-l4);
   }
+  .dshBotsPhoneModeBtn:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    border-color: var(--dsw-alias-border-l4);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .dshBotsCard,
@@ -2350,7 +2457,8 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsHistoryRow,
   .dshBotsRoomInfoTab,
   .dshBotsBoardTab,
-  .dshBotsTaskOverviewRow {
+  .dshBotsTaskOverviewRow,
+  .dshBotsPhoneModeBtn {
     transition: none;
   }
 }

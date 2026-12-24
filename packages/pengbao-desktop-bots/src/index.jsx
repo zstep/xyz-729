@@ -11,6 +11,7 @@ import { BotGlyph, BotsShell } from './bot-home.jsx'
 import { BotCreateWizard } from './bot-create.jsx'
 import { BotMarketPage } from './bot-market.jsx'
 import { BotPublishDialog, BotPublishTargetPicker } from './bot-publish.jsx'
+import { PhoneGlyph, PhoneRemotePanel } from './phone-panel.jsx'
 import { openBotConversation } from './bot-model.js'
 import {
   BotWorkspacesCollection,
@@ -126,6 +127,7 @@ export function apply(ctx) {
   const sessionsService = ctx.sessions
   let navReady = false
   let mainReady = false
+  let phoneReady = false
   let homeSelected = false
   const selectHomePanel = () => {
     if (homeSelected || !navReady || !mainReady) return
@@ -154,12 +156,20 @@ export function apply(ctx) {
       label: () => t('nav.market'),
       locale: LOCALE_NS
     }, BotMarketGlyph)
+    const offPhone = ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: 'bot-phone',
+      order: -18,
+      label: () => t('nav.phone'),
+      locale: LOCALE_NS
+    }, PhoneGlyph)
     navReady = true
     selectHomePanel()
     return () => {
       navReady = false
       if (typeof offBots === 'function') offBots()
       if (typeof offMarket === 'function') offMarket()
+      if (typeof offPhone === 'function') offPhone()
     }
   })
 
@@ -176,12 +186,21 @@ export function apply(ctx) {
       locale: LOCALE_NS,
       inject: () => ({ store, api, runtime, sessions: sessionsService, ui: workspaceUi, t, locale: ctx.locale })
     }, BotMarketPanel)
+    const offPhone = ctx.slots.register({
+      name: 'main',
+      key: 'bot-phone',
+      locale: LOCALE_NS,
+      inject: () => ({ store, runtime, api, t })
+    }, PhoneRemotePanel)
+    phoneReady = true
     mainReady = true
     selectHomePanel()
     return () => {
+      phoneReady = false
       mainReady = false
       if (typeof offHome === 'function') offHome()
       if (typeof offMarket === 'function') offMarket()
+      if (typeof offPhone === 'function') offPhone()
     }
   })
 
