@@ -2205,6 +2205,102 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
 .dshBotsBoardGoalHint {
   margin: 0;
 }
+.dshBotsTasks {
+  gap: 10px;
+}
+.dshBotsTasks .dshBotsSectionHead {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.dshBotsTasks .dshBotsBtn {
+  min-height: 32px;
+}
+.dshBotsTaskOverviewCounts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsTaskOverviewError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dshBotsTaskOverviewList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dshBotsTaskOverviewItem {
+  display: flex;
+  min-width: 0;
+}
+.dshBotsTaskOverviewRow {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.dshBotsTaskOverviewRow[data-task-open] {
+  cursor: pointer;
+}
+.dshBotsTaskOverviewRow[data-task-open]:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.dshBotsTaskOverviewRowStatic {
+  cursor: default;
+}
+.dshBotsTaskOverviewTitle {
+  flex: 1;
+  min-width: 80px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dshBotsTaskOverviewSource,
+.dshBotsTaskOverviewTime {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dshBotsTaskOverviewTime {
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshBotsTaskOverviewRecent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dshBotsTaskOverviewRecentHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsTaskOverviewEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
 @media (max-width: 480px) {
   .dshBotsModalRoomInfo {
     width: calc(100vw - 16px);
@@ -2233,6 +2329,10 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
     background: var(--dsw-alias-interactive-bg-hover);
     border-color: var(--dsw-alias-border-l4);
   }
+  .dshBotsTaskOverviewRow[data-task-open]:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    border-color: var(--dsw-alias-border-l4);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .dshBotsCard,
@@ -2249,7 +2349,8 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   .dshBotsMenuItem,
   .dshBotsHistoryRow,
   .dshBotsRoomInfoTab,
-  .dshBotsBoardTab {
+  .dshBotsBoardTab,
+  .dshBotsTaskOverviewRow {
     transition: none;
   }
 }

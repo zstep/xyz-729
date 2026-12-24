@@ -10,6 +10,7 @@ import { BotCreateWizard } from './bot-create.jsx'
 import { BotPublishDialog } from './bot-publish.jsx'
 import { BotSettingsDialog } from './bot-settings.jsx'
 import { CollabPanel } from './bot-collab.jsx'
+import { TaskOverview } from './task-overview.jsx'
 import { botCollabStatus, mainBotOf } from './collab-model.js'
 import { GroupChatPage } from './group-chat.jsx'
 import { CreateRoomDialog, RoomSettingsDialog } from './group-admin.jsx'
@@ -1223,6 +1224,16 @@ export function BotHomePage({
         now={now}
         onOpenBot={handleOpenBot}
         onOpenRoom={onOpenRoom}
+      />
+      <TaskOverview
+        store={store}
+        bots={ordered}
+        rooms={rooms}
+        t={t}
+        now={now}
+        onOpenRoom={onOpenRoom}
+        onOpenBot={handleOpenBot}
+        onNewGroup={openCreateRoom}
       />
       <CatalogSection
         sourceType="enterprise"
