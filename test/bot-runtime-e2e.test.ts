@@ -279,6 +279,31 @@ describe.skipIf(!existsSync(generationManifest))('bot runtime end-to-end', () =>
       const mainWorkDir = mainBot?.workDir
       expect(typeof mainWorkDir).toBe('string')
 
+      // 2a. Collaboration surfaces: read-only work views work on a fresh home and are
+      // owner-authenticated like every other /api/bot endpoint.
+      const works = await botRequest(hostA.origin, hostA.cookie, {
+        endpoint: 'pengbao-works',
+        payload: {}
+      })
+      expect(works.ok, JSON.stringify(works)).toBe(true)
+      expect(record(works.value)).toEqual({ works: [], calls: [], waits: [] })
+      const missingWork = await botRequest(hostA.origin, hostA.cookie, {
+        endpoint: 'pengbao-work-detail',
+        payload: { id: 'W1' }
+      })
+      expect(missingWork.ok).toBe(false)
+      expect(record(missingWork.error).code).toBe('bot/not-found')
+      for (const endpoint of ['pengbao-works', 'pengbao-work-detail']) {
+        const anonymousCollab = await fetch(hostA.origin + '/api/bot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ endpoint, payload: {} }),
+          signal: AbortSignal.timeout(60_000)
+        })
+        expect(anonymousCollab.status).toBe(401)
+        await anonymousCollab.body?.cancel()
+      }
+
       // 2b. Real runtime export → Host publish route against the fake market.
       await mkdir(String(mainWorkDir), { recursive: true })
       const exportedText = '# 说明\nHello from 鹏宝\n'
