@@ -9,6 +9,7 @@ import {
 import { BotCreateWizard } from './bot-create.jsx'
 import { BotPublishDialog } from './bot-publish.jsx'
 import { BotSettingsDialog } from './bot-settings.jsx'
+import { CollabPanel } from './bot-collab.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -827,6 +828,7 @@ export function BotHomePage({
   onCreateFromSession,
   onLinkSession,
   onOpenSession,
+  onOpenRoom,
   notice
 }) {
   void pendingMenuAction
@@ -912,6 +914,31 @@ export function BotHomePage({
     await refreshBots()
     return result
   }, [runtime, refreshBots])
+  const handleOpenBot = React.useCallback(async target => {
+    const botId = typeof target === 'string'
+      ? target
+      : typeof target?.id === 'string'
+        ? target.id
+        : typeof target?.botId === 'string'
+          ? target.botId
+          : ''
+    const sessionId = typeof target === 'string' || target === null || typeof target !== 'object'
+      ? ''
+      : typeof target.sessionId === 'string'
+        ? target.sessionId
+        : ''
+    const bot = ordered.find(candidate =>
+      (botId !== '' && candidate.id === botId)
+      || (sessionId !== '' && candidate.sessionId === sessionId)
+    ) ?? (target && typeof target === 'object' ? target : null)
+    if (!bot) return
+    try {
+      await openBotConversation({ bot, ui, sessions })
+    } catch {
+      // Keep the work row interactive so the user can retry.
+    }
+  }, [ordered, ui, sessions])
+  const rooms = Array.isArray(state?.rooms) ? state.rooms : []
 
   let myBotsBody
   if (ordered.length > 0) {
@@ -997,6 +1024,17 @@ export function BotHomePage({
         </div>
         {myBotsBody}
       </section>
+      <CollabPanel
+        store={store}
+        runtime={runtime}
+        bots={ordered}
+        rooms={rooms}
+        approvals={approvals}
+        t={t}
+        now={now}
+        onOpenBot={handleOpenBot}
+        onOpenRoom={onOpenRoom}
+      />
       <CatalogSection
         sourceType="enterprise"
         title={t('home.enterpriseBots')}
@@ -1092,6 +1130,7 @@ export function BotsShell(props = {}) {
     onOpenMarket,
     historySlot,
     menuActionStore,
+    onOpenRoom,
     now
   } = props
   const subscribeMenuAction = React.useCallback(listener => {
@@ -1370,6 +1409,7 @@ export function BotsShell(props = {}) {
         onCreateFromSession={handleCreateFromSession}
         onLinkSession={handleLinkSession}
         onOpenSession={handleOpenSession}
+        onOpenRoom={onOpenRoom}
       />
       <BotCreateWizard
         open={createState.open}
