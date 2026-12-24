@@ -385,6 +385,9 @@ export function createBotsStore({ runtime, feed, api, sessions, notifier, now = 
 
   function handleFeedEvent(event, data) {
     emitFeedEvent(event, data)
+    // `hello` only carries the connection boot; subscribers use it to reset
+    // notice dedupe without triggering a refresh.
+    if (event === 'hello') return
     if (!started) return
     if (debounceTimer !== null) clearTimeout(debounceTimer)
     debounceTimer = setTimeout(() => {

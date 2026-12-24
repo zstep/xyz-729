@@ -69,9 +69,17 @@ export function apply(ctx) {
   const runtime = createBotRuntime()
   const api = createDesktopBotsApi()
   const feed = createBotFeed()
+  let prefsStorage
+  try {
+    prefsStorage = typeof globalThis === 'undefined' ? undefined : globalThis.localStorage
+  } catch {
+    prefsStorage = undefined
+  }
   const notifier = createBotNotifier({
     windowRef: typeof window === 'undefined' ? undefined : window,
     docRef: typeof document === 'undefined' ? undefined : document,
+    prefsStorage,
+    feedNotices: true,
     locale: () => localeTagOf(ctx.locale),
     onOpen: ({ botId, sessionId }) => {
       let bot = null
@@ -144,12 +152,6 @@ export function apply(ctx) {
     } catch {
       return null
     }
-  }
-  let prefsStorage
-  try {
-    prefsStorage = typeof globalThis === 'undefined' ? undefined : globalThis.localStorage
-  } catch {
-    prefsStorage = undefined
   }
   const noticeController = createNoticeController({
     notify: desktopNotify,

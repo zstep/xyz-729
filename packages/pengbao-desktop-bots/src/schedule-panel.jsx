@@ -167,10 +167,12 @@ export function BotSchedulesSection({
   now,
   onChanged,
   timeZone,
-  legacyNote = false
+  legacyNote = false,
+  fallbackSessionId = ''
 }) {
   const tr = useTranslator(tProp, locale)
   const localeTag = localeTagOf(locale) || probeLocaleFromT(tProp)
+  const fallbackSession = firstString(fallbackSessionId)
   const targetKind = isObject(target) && target.kind === 'room' ? 'room' : 'bot'
   const targetId = isObject(target) ? firstString(targetKind === 'room' ? target.roomId : target.botId) : ''
   const targetName = isObject(target) ? firstString(target.name) : ''
@@ -270,7 +272,7 @@ export function BotSchedulesSection({
   }
 
   function sessionIdOf(task) {
-    return firstString(task?.sessionId)
+    return firstString(task?.sessionId, fallbackSession)
   }
 
   async function handleEnable() {
@@ -409,7 +411,7 @@ export function BotSchedulesSection({
         : next.mode === 'paused'
           ? tr('settings.taskStatePaused')
           : tr('settings.nextRunAt', { time: formatLocalTime(next.raw, localeTag) })
-    const summary = formatScheduleSummary(task)
+    const summary = formatScheduleSummary(task, { t: tr, locale: localeTag })
     const paused = state === 'paused'
     const finished = state === 'finished'
     return (

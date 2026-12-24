@@ -1,5 +1,6 @@
 import { notificationEventsOf } from './bot-model.js'
 import { resolveMessage } from './locales.js'
+import { readNoticePrefs } from './notice-model.js'
 
 const DEDUPE_WINDOW_MS = 10 * 60 * 1000
 const SCHEDULE_HINT_TTL_MS = 10 * 60 * 1000
@@ -76,6 +77,10 @@ export function createBotNotifier(options = {}) {
     ? opts.notify
     : (title, notificationOptions) => new windowRef.Notification(title, notificationOptions)
   const onOpen = typeof opts.onOpen === 'function' ? opts.onOpen : undefined
+  // When the 3E-1 notice feed is wired, it owns urgent/update notices while the
+  // SSE stream is active. This notifier then keeps schedule hints, polling
+  // fallback (no SSE) and completion notices.
+  const feedNotices = opts.feedNotices === true
   const seen = new Map()
   const active = new Set()
   const scheduleHints = new Map()
@@ -255,11 +260,21 @@ export function createBotNotifier(options = {}) {
     return true
   }
 
+  function resolvePrefsStorage() {
+    if (opts.prefsStorage !== undefined) return opts.prefsStorage
+    try {
+      return globalThis.localStorage
+    } catch {
+      return undefined
+    }
+  }
+
   function notifySnapshot(prev, next, notifyOptions = {}) {
     if (disposed) return { added: [], completed: [] }
     const nowMs = readNow()
     pruneSeen(nowMs)
     pruneScheduleHints(nowMs)
+    const prefs = readNoticePrefs(resolvePrefsStorage())
     const nextState = next !== null && typeof next === 'object' && next.bots && typeof next.bots === 'object' && !Array.isArray(next.bots)
       ? next.bots.value ?? null
       : next
@@ -295,8 +310,17 @@ export function createBotNotifier(options = {}) {
       if (entry.sawRunning === true) scheduleHints.delete(key)
     }
 
+    // The user's desktop-notification switch applies to every source; when it
+    // is off, skip without recording `seen` so re-enabling does not swallow
+    // events that arrived in the meantime.
+    if (prefs.enabled === false) return events
+    const feedStatus = notifyOptions?.feedStatus
+      ?? (next !== null && typeof next === 'object' ? next.feedStatus : undefined)
+    const feedNoticesActive = feedNotices && feedStatus === 'streaming'
+    const eventsToNotify = feedNoticesActive ? events.completed : allEvents
+
     const hidden = docRef?.hidden === true
-    for (const event of allEvents) {
+    for (const event of eventsToNotify) {
       const previousAt = seen.get(event.key)
       if (previousAt !== undefined && nowMs - previousAt < DEDUPE_WINDOW_MS) continue
       seen.set(event.key, nowMs)

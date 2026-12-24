@@ -1,5 +1,6 @@
 // PengBao addition (2026-12): pure model for scheduled task views and the
 // sleep/offline explanation shown in the schedules panel.
+import { resolveMessage } from './locales.js'
 
 export const SCHEDULE_SLEEP_HINT_KEY = 'schedule.sleepHint'
 
@@ -7,7 +8,6 @@ const MAX_EVERY_MINUTES = 7 * 24 * 60
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/u
 const STATES = Object.freeze(['scheduled', 'overdue', 'paused', 'finished', 'unknown'])
 const STATE_SET = new Set(STATES)
-const WEEKDAY_NAMES = Object.freeze(['一', '二', '三', '四', '五', '六', '日'])
 const TONES = Object.freeze({
   scheduled: 'ok',
   overdue: 'warn',
@@ -234,38 +234,62 @@ function formatInZone(value, timeZone) {
   }
 }
 
+// DSH stores clock tasks with seconds (`09:00:00`); summaries show HH:MM.
+function clockText(value) {
+  const text = firstString(value)
+  const match = /^(\d{1,2}):(\d{2})/u.exec(text)
+  if (!match) return text
+  return `${match[1].padStart(2, '0')}:${match[2]}`
+}
+
 /**
- * Language-independent summary of a schedule's frequency, rendered with the
- * task's own time zone (for example `每天 09:00`, `每周一三五 09:00`,
- * `每 30 分钟`, `2026-12-25 10:00`).
+ * Localized summary of a schedule's frequency, rendered with the task's own
+ * time zone (for example `每天 09:00`, `每周一三五 09:00`, `每 30 分钟`,
+ * `2026-12-25 10:00`, or the English equivalents). `options.t` is the caller's
+ * translator and `options.locale` selects weekday labels/joining.
  */
-export function formatScheduleSummary(task) {
+export function formatScheduleSummary(task, options = {}) {
   if (!isObject(task)) return ''
+  const locale = firstString(options?.locale) || 'zh'
+  const zh = /^zh/iu.test(locale)
+  const tr = typeof options?.t === 'function'
+    ? (key, params) => {
+        try {
+          const value = options.t(key, params)
+          if (typeof value === 'string' && value !== '' && value !== key) return value
+        } catch {
+          // Fall through to the bundled dictionaries.
+        }
+        return resolveMessage(locale, key, params)
+      }
+    : (key, params) => resolveMessage(locale, key, params)
   const kind = firstString(task.kind)
   const timeZone = firstString(task.timeZone, task.time_zone)
   const scheduled = firstString(task.scheduledAt, task.at)
-  const timeText = firstString(task.time)
-  const scheduledClock = scheduled !== '' ? formatInZone(scheduled, timeZone).slice(11).trim() : ''
+  const timeText = clockText(firstString(task.time))
+  const scheduledClock = scheduled !== '' ? clockText(formatInZone(scheduled, timeZone).slice(11)) : ''
 
   if (kind === 'daily') {
     const time = timeText || scheduledClock
-    return time !== '' ? `每天 ${time}` : '每天'
+    return time !== '' ? tr('schedule.summary.daily', { time }) : tr('schedule.summary.dailyNoTime')
   }
   if (kind === 'weekly') {
     const time = timeText || scheduledClock
-    const days = normalizeWeekdays(task.weekdays).map(day => WEEKDAY_NAMES[day - 1]).join('')
-    if (days !== '') return time !== '' ? `每周${days} ${time}` : `每周${days}`
-    return time !== '' ? `每周 ${time}` : '每周'
+    const days = normalizeWeekdays(task.weekdays)
+      .map(day => tr(`schedule.weekday.${day}`))
+      .join(zh ? '' : ', ')
+    if (days !== '') return time !== '' ? tr('schedule.summary.weekly', { days, time }) : tr('schedule.summary.weeklyNoTime', { days })
+    return time !== '' ? tr('schedule.summary.weeklyNoDays', { time }) : tr('schedule.summary.weeklyNoDaysNoTime')
   }
   if (kind === 'every') {
     const seconds = numericValue(task.everySeconds)
     if (seconds !== undefined && seconds > 0) {
-      if (seconds % 60 === 0) return `每 ${seconds / 60} 分钟`
-      return `每 ${seconds} 秒`
+      if (seconds % 60 === 0) return tr('schedule.summary.everyMinutes', { n: seconds / 60 })
+      return tr('schedule.summary.everySeconds', { n: seconds })
     }
     const minutes = numericValue(task.minutes)
-    if (minutes !== undefined && minutes > 0) return `每 ${minutes} 分钟`
-    return '按间隔'
+    if (minutes !== undefined && minutes > 0) return tr('schedule.summary.everyMinutes', { n: minutes })
+    return tr('schedule.summary.interval')
   }
   if (kind === 'at') {
     return formatInZone(scheduled, timeZone)

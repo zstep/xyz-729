@@ -353,6 +353,7 @@ export function RoomInfoDialog({ room, bots, runtime, t, onClose, now, store }) 
           runtime={runtime}
           t={tr}
           now={now}
+          fallbackSessionId={nonEmptyString(base.sessionId)}
           onChanged={() => {
             if (store && typeof store.refreshBots === 'function') {
               try {

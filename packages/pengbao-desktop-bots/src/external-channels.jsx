@@ -13,33 +13,52 @@ function pickText(...values) {
   return ''
 }
 
+// Real `state.imStatus[id].state` values are ready/connecting/error/off; older
+// or test fixtures may still carry `connection.status`/`connection.state`.
+function statusViewOf(raw) {
+  const key = raw.trim().toLowerCase()
+  if (key === 'ready' || key === 'connected' || key === 'online') {
+    return { status: 'connected', connected: true }
+  }
+  if (key === 'connecting') return { status: 'connecting', connected: false }
+  if (key === 'error' || key === 'off' || key === 'disconnected' || key === 'offline' || key === 'failed') {
+    return { status: 'disconnected', connected: false }
+  }
+  return { status: key !== '' ? key : 'unknown', connected: false }
+}
+
 /**
- * Normalizes `state.im.connections` into a small read-only view. Only
- * id/platform/label/status are exposed (never tokens or group ids).
+ * Normalizes `state.im.connections` (real `imView().viewOf` rows) plus the
+ * top-level `state.imStatus[id]` into a small read-only view. Only safe fields
+ * (id/platform/label/status/connected and optional enabled/error) are exposed;
+ * tokens, settings and group ids are never copied.
  */
 export function externalChannelsOf(state = {}) {
   const connections = isObject(state) && isObject(state.im) ? state.im.connections : undefined
   if (!Array.isArray(connections)) return []
+  const statusTable = isObject(state.imStatus) ? state.imStatus : {}
   const items = []
   for (const connection of connections) {
     if (!isObject(connection)) continue
     const platform = pickText(connection.platform, connection.kind, connection.id) || 'im'
-    const status = pickText(connection.status, connection.state) || 'unknown'
-    const label = pickText(connection.name, connection.label) || platform
     const id = pickText(connection.id) || platform
-    items.push({
-      id,
-      platform,
-      label,
-      status,
-      connected: status === 'connected' || status === 'online'
-    })
+    const entry = isObject(statusTable[id]) ? statusTable[id] : undefined
+    const { status, connected } = statusViewOf(
+      pickText(entry?.state, connection.status, connection.state)
+    )
+    const label = pickText(connection.name, connection.label, connection.account) || platform
+    const error = pickText(entry?.error)
+    const item = { id, platform, label, status, connected }
+    if (typeof connection.enabled === 'boolean') item.enabled = connection.enabled
+    if (error !== '') item.error = error
+    items.push(item)
   }
   return items
 }
 
 function statusKeyOf(item) {
   if (item.connected) return 'channels.statusConnected'
+  if (item.status === 'connecting') return 'channels.statusConnecting'
   if (item.status === 'unknown') return 'channels.statusUnknown'
   return 'channels.statusDisconnected'
 }
@@ -84,6 +103,12 @@ export function ExternalChannelsSection({ state = {}, t } = {}) {
             <span className="dshBotsChannelsName">{item.label}</span>
             <span className="dshBotsCardMeta" data-channel-platform-label>{item.platform}</span>
             <span className="dshBotsBadge" data-channel-badge>{tr(statusKeyOf(item))}</span>
+            {item.enabled === false ? (
+              <span className="dshBotsCardMeta" data-channel-disabled>{tr('channels.disabled')}</span>
+            ) : null}
+            {typeof item.error === 'string' && item.error !== '' ? (
+              <span className="dshBotsCardMeta" data-channel-error>{item.error}</span>
+            ) : null}
           </li>
         ))}
       </ul>

@@ -1415,6 +1415,8 @@ export function BotSettingsDialog({
                     t={tr}
                     locale={locale}
                     onChanged={refreshAfterChange}
+                    fallbackSessionId={firstString(bot?.sessionId)}
+                    legacyNote
                   />
                 ) : null}
               </React.Fragment>

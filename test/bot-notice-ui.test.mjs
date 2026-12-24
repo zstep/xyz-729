@@ -327,11 +327,17 @@ describe('client apply notice wiring', () => {
     expect(() => sandbox.instances[0].onclick()).not.toThrow()
     expect(sandbox.instances[0].closed).toBe(true)
 
+    // A restarted host announces a new boot on hello; seq 7 must notify again.
+    store.handleFeedEvent('hello', { boot: 'B2' })
+    store.handleFeedEvent('notice', { seq: 7, kind: 'approval', botId: 'b1', text: '重启后需要你批准' })
+    expect(sandbox.instances).toHaveLength(2)
+    expect(sandbox.instances[1].options.tag).toBe('pengbao-bot-notice-7')
+
     expect(() => sandbox.cleanup()).not.toThrow()
     expect(() => {
       store.handleFeedEvent('notice', { seq: 8, kind: 'approval', botId: 'b1', text: '清理后不再弹' })
     }).not.toThrow()
-    expect(sandbox.instances).toHaveLength(1)
+    expect(sandbox.instances).toHaveLength(2)
     expect(sandbox.ctx.locale.register).toHaveBeenCalledWith(LOCALE_NS, expect.objectContaining({ zh: expect.any(Object), en: expect.any(Object) }))
   })
 })

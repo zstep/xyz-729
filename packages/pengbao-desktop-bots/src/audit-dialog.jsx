@@ -229,6 +229,9 @@ export function AuditDialog({ workId, runtime, state, t: tProp, onClose, now }) 
                     const display = firstText(stamp.date, stamp.time) === ''
                       ? ''
                       : `${stamp.date} ${stamp.time}`
+                    const bodyText = event.textKey
+                      ? t(event.textKey, event.textParams)
+                      : event.text
                     return (
                       <li
                         key={`${event.kind}:${event.at}:${event.id}:${index}`}
@@ -244,8 +247,8 @@ export function AuditDialog({ workId, runtime, state, t: tProp, onClose, now }) 
                         </div>
                         <div className="dshBotsAuditBody">
                           <span className="dshBotsAuditLabel">{t(auditEventLabelKey(event.kind))}</span>
-                          {event.text !== '' ? (
-                            <span className="dshBotsAuditText" data-audit-text>{event.text}</span>
+                          {bodyText !== '' ? (
+                            <span className="dshBotsAuditText" data-audit-text>{bodyText}</span>
                           ) : null}
                         </div>
                       </li>

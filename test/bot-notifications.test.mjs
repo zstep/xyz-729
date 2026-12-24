@@ -3,7 +3,21 @@ import { notificationEventsOf } from '../packages/pengbao-desktop-bots/src/bot-m
 import { createBotNotifier } from '../packages/pengbao-desktop-bots/src/bot-notifications.js'
 import { createBotFeed } from '../packages/pengbao-desktop-bots/src/bot-feed.js'
 import { createBotsStore } from '../packages/pengbao-desktop-bots/src/store.js'
+import { createNoticeController, NOTICE_PREFS_KEY, writeNoticePrefs } from '../packages/pengbao-desktop-bots/src/notice-model.js'
 import { resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
+
+function memoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial))
+  return {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => {
+      map.set(key, String(value))
+    },
+    removeItem: key => {
+      map.delete(key)
+    }
+  }
+}
 
 const bots = [
   { id: 'b1', name: '鹏宝', sessionId: 's-b1' },
@@ -501,6 +515,77 @@ describe('createBotNotifier', () => {
     expect(FakeNotification.instances).toHaveLength(0)
   })
 
+  it('respects the shared desktop-notification switch without recording seen while disabled', () => {
+    const storage = memoryStorage({
+      [NOTICE_PREFS_KEY]: JSON.stringify({ enabled: false, includeUpdates: true })
+    })
+    const { notifier } = makeNotifier({ prefsStorage: storage })
+    const prev = snapshotOf(emptyState)
+    const next = snapshotOf(approvalState)
+    const result = notifier.notifySnapshot(prev, next, { bots })
+    expect(result.added.map(event => event.key)).toEqual(['approval:a1'])
+    expect(FakeNotification.instances).toHaveLength(0)
+
+    // Re-enabling lets the same event through: seen was not written while off.
+    writeNoticePrefs(storage, { enabled: true, includeUpdates: true })
+    notifier.notifySnapshot(prev, next, { bots })
+    expect(FakeNotification.instances).toHaveLength(1)
+  })
+
+  it('defers added notifications to the notice feed while streaming but keeps completions and polling fallback', () => {
+    const { notifier } = makeNotifier({ feedNotices: true })
+    const prev = snapshotOf(emptyState)
+    const streaming = snapshotOf(approvalState)
+    streaming.feedStatus = 'streaming'
+    notifier.notifySnapshot(prev, streaming, { bots })
+    expect(FakeNotification.instances).toHaveLength(0)
+
+    const runningPrev = snapshotOf({ bots, work: { bots: { b2: { tool: 'bash' } }, approvals: [] } })
+    const doneNext = snapshotOf({ bots, work: { bots: {}, approvals: [] } })
+    doneNext.feedStatus = 'streaming'
+    const completed = notifier.notifySnapshot(runningPrev, doneNext, { bots })
+    expect(completed.completed.map(event => event.key)).toEqual(['completed:b2'])
+    expect(FakeNotification.instances).toHaveLength(1)
+
+    resetFakeNotifications()
+    const polling = snapshotOf(approvalState)
+    polling.feedStatus = 'polling'
+    notifier.notifySnapshot(prev, polling, { bots })
+    expect(FakeNotification.instances).toHaveLength(1)
+  })
+
+  it('forwards hello frames from the feed to onEvent with the boot value', async () => {
+    vi.useFakeTimers()
+    const encoder = new TextEncoder()
+    let controller
+    const stream = new ReadableStream({
+      start(next) {
+        controller = next
+      }
+    })
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, body: stream }))
+    const events = []
+    const feed = createBotFeed({
+      fetchImpl,
+      onEvent: (event, data) => events.push([event, data])
+    })
+    const flushPromises = async () => {
+      for (let index = 0; index < 12; index += 1) await Promise.resolve()
+    }
+    try {
+      feed.start()
+      await flushPromises()
+      controller.enqueue(encoder.encode('event: hello\ndata: {"boot":"B2","revision":3}\n\n'))
+      await flushPromises()
+      controller.enqueue(encoder.encode('event: notice\ndata: {"seq":1,"kind":"approval","botId":"b1","text":"x"}\n\n'))
+      await flushPromises()
+      expect(events[0]).toEqual(['hello', { boot: 'B2', revision: 3 }])
+      expect(events[1][0]).toBe('notice')
+    } finally {
+      feed.stop()
+    }
+  })
+
   it('supports an injected notify function and cleans up on dispose', () => {
     const created = []
     const notify = vi.fn((title, options) => {
@@ -581,6 +666,42 @@ describe('store notifier integration', () => {
     }
   })
 
+  it('forwards hello to feed listeners without scheduling a refresh', async () => {
+    vi.useFakeTimers()
+    const emptyState = { revision: 1, bots, work: { bots: {}, approvals: [] } }
+    const runtime = { state: vi.fn(async () => emptyState) }
+    let handlers = null
+    const feed = {
+      start: vi.fn(),
+      stop: vi.fn(),
+      status: () => 'idle',
+      setHandlers: vi.fn(next => {
+        handlers = next
+      })
+    }
+    const api = {
+      catalog: vi.fn(async () => ({ catalog: { bots: [], categories: [] } })),
+      sessions: vi.fn(async () => ({ sessions: {} })),
+      onboarding: vi.fn(async () => ({ guideSeen: true })),
+      bindings: vi.fn(async () => ({ bindings: {} })),
+      templates: vi.fn(async () => ({ templates: [] }))
+    }
+    const store = createBotsStore({ runtime, feed, api, sessions: {} })
+    try {
+      await store.start()
+      const seen = []
+      const off = store.onFeedEvent((event, data) => seen.push([event, data]))
+      const stateCalls = runtime.state.mock.calls.length
+      handlers.onEvent('hello', { boot: 'B2' })
+      expect(seen).toContainEqual(['hello', { boot: 'B2' }])
+      await vi.advanceTimersByTimeAsync(300)
+      expect(runtime.state.mock.calls.length).toBe(stateCalls)
+      off()
+    } finally {
+      store.stop()
+    }
+  })
+
   it('keeps the store working when the notifier throws', async () => {
     const emptyState = { revision: 1, bots, work: { bots: {}, approvals: [] } }
     const runtime = { state: vi.fn(async () => emptyState) }
@@ -602,5 +723,56 @@ describe('store notifier integration', () => {
     expect(store.getSnapshot().bots.status).toBe('ready')
     expect(notifier.notifySnapshot).toHaveBeenCalled()
     store.stop()
+  })
+})
+
+describe('notice feed and snapshot notifier integration', () => {
+  it('raises one notification for the same approval via feed notice and snapshot diff, and none when disabled', () => {
+    const storage = memoryStorage()
+    const raised = []
+    const notifier = createBotNotifier({
+      windowRef: { Notification: FakeNotification },
+      docRef: { hidden: true },
+      prefsStorage: storage,
+      feedNotices: true,
+      locale: 'zh'
+    })
+    const controller = createNoticeController({
+      notify: options => {
+        raised.push(options)
+      },
+      prefsStorage: storage,
+      t: key => key,
+      getState: () => ({ bots: [{ id: 'b1', name: '鹏宝' }], rooms: [] }),
+      onOpenTarget: () => {},
+      visibility: () => 'hidden'
+    })
+    const emptyState = { bots, work: { bots: {}, approvals: [] } }
+    const firstApproval = {
+      bots,
+      work: { bots: {}, approvals: [{ id: 'a1', botId: 'b1', tool: 'shell' }] }
+    }
+    const prev = snapshotOf(emptyState)
+    const first = snapshotOf(firstApproval)
+    first.feedStatus = 'streaming'
+
+    expect(controller.handle('notice', { seq: 1, kind: 'approval', botId: 'b1', text: '需要你批准 shell' })).toBe(true)
+    notifier.notifySnapshot(prev, first, { bots })
+    expect(raised).toHaveLength(1)
+    expect(FakeNotification.instances).toHaveLength(0)
+
+    writeNoticePrefs(storage, { enabled: false, includeUpdates: true })
+    const second = snapshotOf({ bots, work: { bots: {}, approvals: [{ id: 'a2', botId: 'b1', tool: 'read' }] } })
+    second.feedStatus = 'streaming'
+    expect(controller.handle('notice', { seq: 2, kind: 'approval', botId: 'b1', text: '关闭后不弹' })).toBe(false)
+    notifier.notifySnapshot(first, second, { bots })
+    expect(raised).toHaveLength(1)
+    expect(FakeNotification.instances).toHaveLength(0)
+
+    writeNoticePrefs(storage, { enabled: true, includeUpdates: true })
+    const third = snapshotOf({ bots, work: { bots: {}, approvals: [{ id: 'a2', botId: 'b1', tool: 'read' }, { id: 'a3', botId: 'b1', tool: 'write' }] } })
+    third.feedStatus = 'polling'
+    notifier.notifySnapshot(second, third, { bots })
+    expect(FakeNotification.instances).toHaveLength(1)
   })
 })

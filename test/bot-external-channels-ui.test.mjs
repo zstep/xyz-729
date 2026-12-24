@@ -193,6 +193,67 @@ describe('external channels read-only status', () => {
     expect(() => externalChannelsOf({ im: { connections: [null, 7] } })).not.toThrow()
   })
 
+  it('maps_real_im_view_and_top_level_im_status', async () => {
+    const state = {
+      im: {
+        connections: [
+          {
+            id: 'im1',
+            platform: 'feishu',
+            account: '团队群机器人',
+            botId: 'b1',
+            settings: { appSecret: 'secret-value' },
+            secrets: { token: 'top-secret' },
+            enabled: true,
+            paired: true,
+            requests: [],
+            chats: ['oc_group_secret'],
+            createdAt: 1
+          },
+          { id: 'im2', platform: 'qq', account: '客服 QQ', enabled: true, paired: false },
+          { id: 'im3', platform: 'wecom', account: '', enabled: false, paired: false },
+          { id: 'im4', platform: 'slack', account: 'Slack 群' }
+        ],
+        platforms: ['feishu', 'qq', 'wecom', 'slack']
+      },
+      imStatus: {
+        im1: { state: 'ready', at: 10 },
+        im2: { state: 'connecting', at: 11 },
+        im3: { state: 'error', error: 'auth expired', at: 12 },
+        im4: { state: 'off', at: 13 }
+      }
+    }
+    const items = externalChannelsOf(state)
+    expect(items).toHaveLength(4)
+    expect(items[0]).toEqual({
+      id: 'im1',
+      platform: 'feishu',
+      label: '团队群机器人',
+      status: 'connected',
+      connected: true,
+      enabled: true
+    })
+    expect(items[1]).toMatchObject({ label: '客服 QQ', status: 'connecting', connected: false })
+    expect(items[2]).toMatchObject({ label: 'wecom', status: 'disconnected', connected: false, enabled: false, error: 'auth expired' })
+    expect(items[3]).toMatchObject({ label: 'Slack 群', status: 'disconnected', connected: false })
+    for (const item of items) {
+      expect(JSON.stringify(item)).not.toContain('secret')
+      expect(Object.keys(item)).not.toContain('secrets')
+      expect(Object.keys(item)).not.toContain('chats')
+    }
+
+    await renderElement(React.createElement(ExternalChannelsSection, { state, t: zhT }))
+    const section = container.querySelector('[data-dsh-bots="channels"]')
+    expect(section.textContent).toContain('团队群机器人')
+    expect(section.textContent).toContain(resolveMessage('zh', 'channels.statusConnected'))
+    expect(section.textContent).toContain(resolveMessage('zh', 'channels.statusConnecting'))
+    expect(section.textContent).toContain(resolveMessage('zh', 'channels.statusDisconnected'))
+    expect(section.textContent).toContain(resolveMessage('zh', 'channels.disabled'))
+    expect(section.textContent).toContain('auth expired')
+    expect(section.textContent).not.toContain('secret-value')
+    expect(section.textContent).not.toContain('oc_group_secret')
+  })
+
   it('renders_readonly_list_and_hint', async () => {
     const state = {
       im: {

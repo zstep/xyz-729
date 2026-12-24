@@ -515,6 +515,7 @@ export function BotTasksSection({
         locale={locale}
         now={now}
         onChanged={safeOnChanged}
+        fallbackSessionId={botSessionId}
         legacyNote
       />
     )

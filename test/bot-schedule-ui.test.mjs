@@ -207,6 +207,43 @@ describe('BotSchedulesSection', () => {
     expect(onChanged.mock.calls.length).toBeGreaterThanOrEqual(3)
   })
 
+  it('falls_back_to_the_bot_session_id_for_pause_and_delete', async () => {
+    const activeView = {
+      available: true,
+      canPause: true,
+      tasks: [{ id: 's1', botId: 'b1', title: '汇总', state: 'scheduled', status: 'active' }]
+    }
+    const emptyView = { available: true, canPause: true, tasks: [] }
+    const runtime = createRuntime({
+      schedules: vi.fn(async () => activeView),
+      schedulePause: vi.fn(async () => ({ ...activeView, tasks: [] })),
+      scheduleDelete: vi.fn(async () => emptyView)
+    })
+    await renderElement(h(BotSchedulesSection, {
+      target,
+      runtime,
+      t: zhT,
+      fallbackSessionId: 'bot-session-1'
+    }))
+    await waitFor(() => container.querySelector('[data-schedule-id="s1"]'))
+    await click(container.querySelector('[data-schedule-id="s1"] [data-schedule-pause]'))
+    expect(runtime.schedulePause).toHaveBeenCalledWith({ id: 's1', sessionId: 'bot-session-1', active: false })
+
+    await act(async () => {
+      root.render(null)
+    })
+    await renderElement(h(BotSchedulesSection, {
+      target,
+      runtime,
+      t: zhT,
+      fallbackSessionId: 'bot-session-1'
+    }))
+    await waitFor(() => container.querySelector('[data-schedule-id="s1"] [data-schedule-delete]'))
+    await click(container.querySelector('[data-schedule-id="s1"] [data-schedule-delete]'))
+    await click(container.querySelector('[data-schedule-delete-confirm]'))
+    expect(runtime.scheduleDelete).toHaveBeenCalledWith({ id: 's1', sessionId: 'bot-session-1' })
+  })
+
   it('create_task_validates_and_submits', async () => {
     const runtime = createRuntime({
       schedules: vi.fn(async () => ({ available: true, canPause: true, tasks: [] }))
@@ -351,6 +388,8 @@ describe('mounting in settings and room info', () => {
     }))
     await waitFor(() => container.querySelector('[data-schedules-for="bot:b1"]'))
     expect(container.querySelector('[data-schedules-for="bot:b1"]')).toBeTruthy()
+    expect(container.querySelector('[data-schedules-for="bot:b1"] [data-schedules-runtime-note]').textContent)
+      .toContain(resolveMessage('zh', 'settings.tasksDesktopOnly'))
 
     await renderElement(h(RoomInfoDialog, {
       room: { id: 'r1', name: '项目组', members: ['b1'], admin: 'b1', mode: 'admin' },

@@ -274,6 +274,7 @@ export function createBotFeed({
               if (helloSeen) continue
               helloSeen = true
               markStreaming()
+              invoke(handlers.onEvent, 'hello', parseData(frame.data))
               continue
             }
             deliver(frame)

@@ -150,6 +150,21 @@ describe('formatScheduleSummary', () => {
     })).toBe('2026-12-25 10:00')
   })
 
+  it('localizes summaries for English and truncates seconds from clock times', () => {
+    expect(formatScheduleSummary({ kind: 'daily', time: '09:00:00', timeZone: 'Asia/Shanghai' })).toBe('每天 09:00')
+    expect(formatScheduleSummary({ kind: 'weekly', weekdays: [1, 3, 5], time: '09:00:00' })).toBe('每周一三五 09:00')
+    const en = { locale: 'en' }
+    expect(formatScheduleSummary({ kind: 'daily', time: '09:00:00', timeZone: 'Asia/Shanghai' }, en)).toBe('Daily at 09:00')
+    expect(formatScheduleSummary({ kind: 'weekly', weekdays: [1, 3, 5], time: '09:00' }, en)).toBe('Weekly on Mon, Wed, Fri at 09:00')
+    expect(formatScheduleSummary({ kind: 'every', everySeconds: 1800 }, en)).toBe('Every 30 minutes')
+    expect(formatScheduleSummary({ kind: 'every', everySeconds: 45 }, en)).toBe('Every 45 seconds')
+    expect(formatScheduleSummary({ kind: 'every' }, en)).toBe('Recurring')
+    expect(formatScheduleSummary({ kind: 'daily' }, en)).toBe('Daily')
+    const t = (key, params) => `${key}:${JSON.stringify(params ?? {})}`
+    expect(formatScheduleSummary({ kind: 'daily', time: '07:30' }, { t, locale: 'en' }))
+      .toBe('schedule.summary.daily:{"time":"07:30"}')
+  })
+
   it('falls back gracefully for missing fields', () => {
     expect(formatScheduleSummary(null)).toBe('')
     expect(formatScheduleSummary({ title: 'x' })).toBe('')

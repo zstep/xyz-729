@@ -215,6 +215,27 @@ describe('createNoticeController', () => {
     expect(calls).toHaveLength(3)
   })
 
+  it('re-notifies from seq 1 after a boot change reaches the controller from the feed', () => {
+    const { controller, calls } = makeController()
+    expect(controller.handle('hello', { boot: 'B1' })).toBe(false)
+    for (const seq of [1, 2, 3]) {
+      expect(controller.handle('notice', { seq, kind: 'approval', botId: 'b1', text: `一-${seq}` })).toBe(true)
+    }
+    expect(calls).toHaveLength(3)
+
+    // Same boot repeats stay deduped.
+    expect(controller.handle('hello', { boot: 'B1' })).toBe(false)
+    expect(controller.handle('notice', { seq: 1, kind: 'approval', botId: 'b1', text: '重复' })).toBe(false)
+    expect(calls).toHaveLength(3)
+
+    // A restarted host gets a new boot and restarts seq at 1.
+    expect(controller.handle('hello', { boot: 'B2' })).toBe(false)
+    expect(controller.handle('notice', { seq: 1, kind: 'approval', botId: 'b1', text: '二-1' })).toBe(true)
+    expect(controller.handle('notice', { seq: 2, kind: 'approval', botId: 'b1', text: '二-2' })).toBe(true)
+    expect(calls).toHaveLength(5)
+    expect(calls[3].body).toBe('二-1')
+  })
+
   it('opens the room or bot target when the notification is clicked', () => {
     const { controller, calls, opened } = makeController()
     expect(controller.handle('notice', { seq: 1, kind: 'approval', roomId: 'r1', text: '群里等你' })).toBe(true)

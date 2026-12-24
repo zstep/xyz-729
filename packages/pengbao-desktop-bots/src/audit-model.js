@@ -6,12 +6,33 @@ export const AUDIT_EVENT_KINDS = [
   'queued',
   'started',
   'waiting',
+  'ask',
+  'answered',
+  'revise',
+  'note',
   'settled',
   'failed',
-  'stopped',
-  'note',
-  'answered'
+  'stopped'
 ]
+
+const AUDIT_KIND_SET = new Set(AUDIT_EVENT_KINDS)
+
+export const AUDIT_TEXT_KEYS = Object.freeze({
+  delegated: 'audit.text.delegated',
+  delivered: 'audit.text.delivered',
+  answered: 'audit.text.answered'
+})
+
+// Real coordination inbox kinds; anything unknown falls back to `note` so the
+// UI never renders a raw i18n key.
+const INBOX_KIND_TO_AUDIT = Object.freeze({
+  result: 'settled',
+  request: 'delegated',
+  ask: 'ask',
+  revise: 'revise',
+  answer: 'answered',
+  note: 'note'
+})
 
 const KIND_ORDER = {
   queued: 0,
@@ -19,16 +40,23 @@ const KIND_ORDER = {
   started: 2,
   waiting: 3,
   answered: 4,
-  note: 5,
-  settled: 6,
-  failed: 7,
-  stopped: 8
+  ask: 5,
+  revise: 6,
+  note: 7,
+  settled: 8,
+  failed: 9,
+  stopped: 10
 }
 
-const UNKNOWN_KIND_ORDER = 9
+const UNKNOWN_KIND_ORDER = 11
 
 export function auditEventLabelKey(kind) {
-  return `audit.kind.${kind}`
+  return AUDIT_KIND_SET.has(kind) ? `audit.kind.${kind}` : 'audit.kind.note'
+}
+
+export function auditInboxKindOf(rawKind) {
+  const key = textOf(rawKind)
+  return INBOX_KIND_TO_AUDIT[key] ?? 'note'
 }
 
 function isObject(value) {
@@ -146,7 +174,7 @@ function inboxActorOf(row, botNames) {
   }
   const fromBotId = firstId(row, ['fromBotId', 'senderBotId', 'botId', 'ownerBotId'])
   if (fromBotId !== undefined) {
-    return botActor(fromBotId, botNames, row.fromName ?? row.botName)
+    return botActor(fromBotId, botNames, firstText(row.fromName, row.senderName, row.botName))
   }
   return { kind: 'system', name: 'unknown' }
 }
@@ -189,18 +217,21 @@ export function buildAuditTimeline(detail, { bots = {}, rooms = {} } = {}) {
   const botNames = nameTableOf(bots, ['id', 'botId'])
   void rooms
 
-  function add(kind, at, id, actor, text) {
+  function add(kind, at, id, actor, text, meta = {}) {
     if (at === undefined) return
     const eventId = typeof id === 'string' ? id : String(id ?? '')
     const key = `${kind}|${at}|${eventId}`
     if (events.has(key)) return
-    events.set(key, {
+    const entry = {
       id: eventId,
       at,
       kind,
       actor: isObject(actor) ? actor : { kind: 'system', name: 'unknown' },
       text: typeof text === 'string' ? text : ''
-    })
+    }
+    if (typeof meta.textKey === 'string' && meta.textKey !== '') entry.textKey = meta.textKey
+    if (isObject(meta.textParams)) entry.textParams = meta.textParams
+    events.set(key, entry)
   }
 
   if (work !== null) {
@@ -258,7 +289,9 @@ export function buildAuditTimeline(detail, { bots = {}, rooms = {} } = {}) {
         botNames,
         wait.resolvedByName ?? wait.byName
       ) ?? owner
-      add('answered', resolvedAt, `wait:${waitId}:answered`, resolvedActor, '')
+      add('answered', resolvedAt, `wait:${waitId}:answered`, resolvedActor, '', {
+        textKey: AUDIT_TEXT_KEYS.answered
+      })
     }
   }
 
@@ -272,7 +305,10 @@ export function buildAuditTimeline(detail, { bots = {}, rooms = {} } = {}) {
 
     const createdAt = stampOf(call.createdAt)
     if (createdAt !== undefined) {
-      add('delegated', createdAt, `call:${callId}:created`, caller, `${caller.name} 委派给 ${callee.name}`)
+      add('delegated', createdAt, `call:${callId}:created`, caller, '', {
+        textKey: AUDIT_TEXT_KEYS.delegated,
+        textParams: { caller: caller.name, callee: callee.name }
+      })
     }
 
     const settledAt = stampOf(call.settledAt)
@@ -291,24 +327,19 @@ export function buildAuditTimeline(detail, { bots = {}, rooms = {} } = {}) {
 
     const deliveredAt = stampOf(call.deliveredAt)
     if (deliveredAt !== undefined) {
-      add('settled', deliveredAt, `call:${callId}:delivered`, caller, '回投')
+      add('settled', deliveredAt, `call:${callId}:delivered`, caller, '', {
+        textKey: AUDIT_TEXT_KEYS.delivered
+      })
     }
   }
 
   for (const row of inboxRowsOf(source.inbox)) {
     const at = stampOf(row.createdAt, row.at)
     if (at === undefined) continue
-    const rawKind = textOf(row.kind)
-    const kind = rawKind === 'result'
-      ? 'settled'
-      : rawKind === 'request'
-        ? 'delegated'
-        : rawKind === 'note'
-          ? 'note'
-          : rawKind !== '' ? rawKind : 'note'
+    const kind = auditInboxKindOf(row.kind)
     const rowId = firstId(row, ['id', 'seq', 'inboxId', 'key']) ?? ''
     const actor = inboxActorOf(row, botNames)
-    add(kind, at, `inbox:${rowId}`, actor, firstText(row.summary, row.text))
+    add(kind, at, `inbox:${rowId}`, actor, firstText(row.summary, row.text, row.bodyPreview))
   }
 
   const timeline = [...events.values()].sort((left, right) => {
