@@ -88,6 +88,15 @@ function statusOf(work) {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : ''
 }
 
+export function mainBotOf(bots = [], mainBotId) {
+  const list = Array.isArray(bots) ? bots.filter(isObject) : []
+  if (typeof mainBotId === 'string' && mainBotId !== '') {
+    const match = list.find(bot => bot.id === mainBotId)
+    if (match !== undefined) return match
+  }
+  return list.find(bot => bot.main === true)
+}
+
 export function normalizeWorkRef(ref) {
   if (typeof ref !== 'string') return undefined
   const trimmed = ref.trim()

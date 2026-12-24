@@ -4,6 +4,7 @@ import {
   botCollabStatus,
   buildInboxSections,
   decisionCardOf,
+  mainBotOf,
   normalizeWorkRef,
   summarizeWorks,
   workStateOf
@@ -268,5 +269,26 @@ describe('collab-model', () => {
     expect(capped.active[19].id).toBe('a4')
     expect(capped.recent[0].id).toBe('t23')
     expect(capped.recent[19].id).toBe('t4')
+  })
+
+  it('mainBotOf_prefers_mainBotId_then_main_flag', () => {
+    const plain = { id: 'b1', name: '普通 Bot' }
+    const firstMain = { id: 'b2', name: '鹏宝', main: true }
+    const secondMain = { id: 'b3', name: '另一个主理', main: true }
+    const bots = [plain, firstMain, secondMain]
+
+    expect(mainBotOf(bots, 'b1')).toBe(plain)
+    expect(mainBotOf(bots, 'b3')).toBe(secondMain)
+    expect(mainBotOf(bots, 'b1').name).toBe('普通 Bot')
+
+    // Missing or empty mainBotId falls back to the first bot flagged main.
+    expect(mainBotOf(bots, 'missing')).toBe(firstMain)
+    expect(mainBotOf(bots, null)).toBe(firstMain)
+    expect(mainBotOf(bots, '')).toBe(firstMain)
+
+    expect(mainBotOf([{ id: 'x' }], 'missing')).toBeUndefined()
+    expect(mainBotOf([], 'b1')).toBeUndefined()
+    expect(mainBotOf(undefined, 'b1')).toBeUndefined()
+    expect(mainBotOf(null, null)).toBeUndefined()
   })
 })

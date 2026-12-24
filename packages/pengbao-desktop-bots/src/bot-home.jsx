@@ -10,6 +10,7 @@ import { BotCreateWizard } from './bot-create.jsx'
 import { BotPublishDialog } from './bot-publish.jsx'
 import { BotSettingsDialog } from './bot-settings.jsx'
 import { CollabPanel } from './bot-collab.jsx'
+import { mainBotOf } from './collab-model.js'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
@@ -164,6 +165,53 @@ function mainBotIdOf(state, bots) {
     bot && typeof bot === 'object' && typeof bot.id === 'string' && bot.id !== ''
     && (bot.isMain === true || bot.main === true || bot.role === '主理 Bot'))
   return main ? main.id : null
+}
+
+function inboxItemsOf(inbox, depth = 0) {
+  if (Array.isArray(inbox)) return inbox.filter(item => item && typeof item === 'object')
+  if (!inbox || typeof inbox !== 'object' || depth > 2) return []
+  if (Array.isArray(inbox.items)) return inbox.items.filter(item => item && typeof item === 'object')
+  if (inbox.groups && typeof inbox.groups === 'object') {
+    const collected = []
+    for (const [group, list] of Object.entries(inbox.groups)) {
+      if (!Array.isArray(list)) continue
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue
+        collected.push(item.group === undefined ? { ...item, group } : item)
+      }
+    }
+    if (collected.length > 0) return collected
+  }
+  if (inbox.inbox !== undefined) return inboxItemsOf(inbox.inbox, depth + 1)
+  return []
+}
+
+// Approvals shown on the home page come from `work.approvals` merged with any
+// approval items the live inbox reports as `decide`, so the ApprovalsSheet
+// count and the CollabPanel inbox stay in sync.
+function collectApprovals(work, state) {
+  const list = Array.isArray(work?.approvals)
+    ? work.approvals.filter(item => item && typeof item === 'object')
+    : []
+  const out = [...list]
+  const seen = new Set(out.map(item => (typeof item.id === 'string' ? item.id : '')))
+  const inbox = state?.inbox ?? state?.live?.inbox ?? null
+  for (const item of inboxItemsOf(inbox)) {
+    if (item.kind !== 'approval') continue
+    if (item.group !== undefined && item.group !== 'decide') continue
+    const id = typeof item.ref === 'string' && item.ref !== ''
+      ? item.ref
+      : typeof item.id === 'string' ? item.id : ''
+    if (id === '' || seen.has(id)) continue
+    seen.add(id)
+    const reason = item.reason ?? (typeof item.note === 'string' && item.note !== '' ? item.note : undefined)
+    out.push({
+      ...item,
+      id,
+      ...(reason === undefined ? {} : { reason })
+    })
+  }
+  return out
 }
 
 function orderBots(bots, mainBotId) {
@@ -732,7 +780,7 @@ export function ApprovalsSheet({ approvals, bots, onAnswer, onClose, t, locale }
       await onAnswer?.({ id: item.id, choice })
     } catch (failure) {
       const message = failure && typeof failure === 'object' && failure.code === 'bot/refused'
-        ? translate('approval.refusedAlways')
+        ? translate('approval.alwaysRefused')
         : displayError(translate, failure)
       setErrors(prev => ({ ...prev, [item.id]: message }))
     } finally {
@@ -744,7 +792,13 @@ export function ApprovalsSheet({ approvals, bots, onAnswer, onClose, t, locale }
     <div className="dshBotsModalBackdrop" data-dsh-bots="approvals" role="presentation">
       <div className="dshBotsModal" role="dialog" aria-modal="true" aria-labelledby="dsh-bots-approvals-title">
         <div className="dshBotsModalHead">
-          <h3 id="dsh-bots-approvals-title" className="dshBotsModalTitle">{translate('approval.title')}</h3>
+          <h3
+            id="dsh-bots-approvals-title"
+            className="dshBotsModalTitle"
+            data-approval-count={list.length}
+          >
+            {translate('approval.titleCount', { count: list.length })}
+          </h3>
           <button type="button" className="dshBotsBtn dshBotsBtnSmall" onClick={() => onClose?.()}>
             {translate('common.close')}
           </button>
@@ -844,9 +898,11 @@ export function BotHomePage({
   const mainBotId = mainBotIdOf(state, bots)
   const ordered = orderBots(bots, mainBotId)
   const work = state && state.work && typeof state.work === 'object' ? state.work : {}
-  const approvals = Array.isArray(work.approvals)
-    ? work.approvals.filter(item => item && typeof item === 'object')
-    : []
+  const approvals = collectApprovals(work, state)
+  const mainBot = mainBotOf(bots, mainBotId)
+  const mainBotReady = mainBot !== undefined
+    && typeof mainBot.sessionId === 'string'
+    && mainBot.sessionId.trim() !== ''
   const needsYou = needsYouItems({
     approvals,
     questions: state?.questions && typeof state.questions === 'object' ? state.questions : {},
@@ -914,6 +970,14 @@ export function BotHomePage({
     await refreshBots()
     return result
   }, [runtime, refreshBots])
+  const handleTalkToMain = React.useCallback(async () => {
+    if (!mainBotReady) return
+    try {
+      await openBotConversation({ bot: mainBot, ui, sessions })
+    } catch {
+      // Keep the primary entry interactive so the user can retry.
+    }
+  }, [mainBot, mainBotReady, ui, sessions])
   const handleOpenBot = React.useCallback(async target => {
     const botId = typeof target === 'string'
       ? target
@@ -995,6 +1059,15 @@ export function BotHomePage({
           <p className="dshBotsSubtitle">{t('home.subtitle')}</p>
         </div>
         <div className="dshBotsRow">
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnPrimary"
+            data-action="talk-to-main"
+            disabled={!mainBotReady}
+            onClick={() => { void handleTalkToMain() }}
+          >
+            {t('home.talkToMain')}
+          </button>
           <button type="button" className="dshBotsBtn dshBotsBtnPrimary" onClick={() => onOpenCreate?.('blank')}>
             {t('home.newBot')}
           </button>
@@ -1003,6 +1076,11 @@ export function BotHomePage({
           </button>
         </div>
       </header>
+      {!mainBotReady ? (
+        <p className="dshBotsHint" role="status" data-talk-main-unavailable>
+          {t('home.talkMainUnavailable')}
+        </p>
+      ) : null}
       {typeof notice === 'string' && notice !== '' ? (
         <p className="dshBotsHint" role="status" data-bot-create-notice>{notice}</p>
       ) : null}

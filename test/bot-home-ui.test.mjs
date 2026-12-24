@@ -554,6 +554,125 @@ describe('bot home page', () => {
     expect(store.refreshBots).toHaveBeenCalledTimes(2)
   })
 
+  it('talk_to_main_opens_main_bot_conversation', async () => {
+    const other = botFixture({ id: 'b2', name: '销售助手', role: '销售', sessionId: 's-b2' })
+    const main = botFixture({ id: 'b1', name: '鹏宝', role: '助手', sessionId: 's-b1' })
+    const snapshot = snapshotFixture({ bots: [other, main], mainBotId: 'b1' })
+    const store = createFakeStore(snapshot)
+    const order = []
+    const sessions = fakeSessions()
+    sessions.refresh.mockImplementation(async () => {
+      order.push('refresh-sessions')
+    })
+    const ui = { openSession: vi.fn(), startSession: vi.fn() }
+    ui.openSession.mockImplementation(() => {
+      order.push('open')
+    })
+    await renderPage(pageProps({ store, sessions, ui }))
+
+    const cards = [...container.querySelectorAll('[data-bot-card]')]
+    expect(cards.map(card => card.getAttribute('data-bot-card'))).toEqual(['b1', 'b2'])
+
+    const cta = container.querySelector('[data-action="talk-to-main"]')
+    expect(cta).toBeTruthy()
+    expect(cta.textContent).toContain('跟鹏宝说')
+    expect(cta.disabled).toBe(false)
+    expect(container.querySelector('[data-talk-main-unavailable]')).toBeNull()
+
+    await click(cta)
+    expect(sessions.refresh).toHaveBeenCalledTimes(1)
+    expect(ui.openSession).toHaveBeenCalledWith('s-b1', 'explicit-session')
+    expect(order).toEqual(['refresh-sessions', 'open'])
+  })
+
+  it('talk_to_main_is_disabled_when_main_bot_is_unavailable', async () => {
+    const other = botFixture({ id: 'b2', name: '业务 Bot', role: '助手', sessionId: 's-b2' })
+    const snapshot = snapshotFixture({ bots: [other], mainBotId: null })
+    const store = createFakeStore(snapshot)
+    const sessions = fakeSessions()
+    const ui = { openSession: vi.fn(), startSession: vi.fn() }
+    await renderPage(pageProps({ store, sessions, ui }))
+
+    const cta = container.querySelector('[data-action="talk-to-main"]')
+    expect(cta).toBeTruthy()
+    expect(cta.disabled).toBe(true)
+    expect(container.querySelector('[data-talk-main-unavailable]').textContent).toContain(
+      zhT('home.talkMainUnavailable')
+    )
+    await click(cta)
+    expect(ui.openSession).not.toHaveBeenCalled()
+  })
+
+  it('talk_to_main_is_disabled_when_main_bot_has_no_session', async () => {
+    const main = botFixture({ id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: '' })
+    const snapshot = snapshotFixture({ bots: [main], mainBotId: 'b1' })
+    const store = createFakeStore(snapshot)
+    const sessions = fakeSessions()
+    const ui = { openSession: vi.fn(), startSession: vi.fn() }
+    await renderPage(pageProps({ store, sessions, ui }))
+
+    const cta = container.querySelector('[data-action="talk-to-main"]')
+    expect(cta.disabled).toBe(true)
+    expect(container.textContent).toContain(zhT('home.talkMainUnavailable'))
+    await click(cta)
+    expect(ui.openSession).not.toHaveBeenCalled()
+  })
+
+  it('approval_always_refused_keeps_sheet_and_shows_hint', async () => {
+    const approvals = [{ id: 'a1', botId: 'b1', tool: 'shell', reason: 'ls' }]
+    const bots = [{ id: 'b1', name: '鹏宝' }]
+    const onAnswer = vi.fn(async ({ id, choice }) => {
+      if (choice === 'always') throw new BotRpcError('bot/refused', '该请求不支持总是允许', 403)
+      return { id, choice }
+    })
+    await act(async () => {
+      root.render(React.createElement(ApprovalsSheet, { approvals, bots, onAnswer, t: zhT }))
+    })
+    const sheet = container.querySelector('[data-dsh-bots="approvals"]')
+    expect(sheet).toBeTruthy()
+    const row = sheet.querySelector('[data-approval-id="a1"]')
+    await click(findButton(row, '总是允许'))
+    await flush()
+
+    expect(sheet.textContent).toContain('该请求不支持总是允许')
+    expect(container.querySelector('[data-dsh-bots="approvals"]')).toBeTruthy()
+    const reject = findButton(sheet.querySelector('[data-approval-id="a1"]'), '拒绝')
+    expect(reject.disabled).toBe(false)
+    await click(reject)
+    await flush()
+    expect(onAnswer).toHaveBeenLastCalledWith({ id: 'a1', choice: 'reject' })
+    expect(container.querySelector('[data-approval-id="a1"] [role="alert"]')).toBeNull()
+  })
+
+  it('approvals_sheet_title_count_matches_inbox_decide_approvals', async () => {
+    const approval = { id: 'a1', botId: 'b1', tool: 'shell', reason: 'ls', at: 1 }
+    const snapshot = snapshotFixture({
+      bots: [botFixture({ id: 'b1', name: '鹏宝' })],
+      mainBotId: 'b1',
+      work: { bots: {}, approvals: [approval] },
+      state: {
+        inbox: {
+          items: [
+            { id: 'approval:a1', kind: 'approval', group: 'decide', ref: 'a1', botId: 'b1', tool: 'shell', note: 'ls', at: 1 }
+          ]
+        }
+      }
+    })
+    await renderPage(pageProps({ store: createFakeStore(snapshot) }))
+    await flush()
+
+    const panel = container.querySelector('[data-dsh-bots="collab"] [data-inbox-count]')
+    expect(panel.getAttribute('data-inbox-count')).toBe('1')
+
+    const onAnswer = vi.fn(async () => ({}))
+    await act(async () => {
+      root.render(React.createElement(ApprovalsSheet, { approvals: [approval], bots: [botFixture()], onAnswer, t: zhT }))
+    })
+    const title = container.querySelector('#dsh-bots-approvals-title')
+    expect(title.textContent).toContain('1')
+    expect(container.querySelector('[data-approval-id="a1"]')).toBeTruthy()
+  })
+
   it('approvals_sheet_groups_choices_and_reports_refusal', async () => {
     const approvals = [
       { id: 'a1', botId: 'b1', tool: 'shell', reason: 'ls' },
