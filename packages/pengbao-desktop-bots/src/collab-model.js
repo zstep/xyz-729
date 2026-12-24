@@ -1,6 +1,8 @@
 // PengBao addition (2026-12): pure collaboration model (task states, Bot
 // collaboration status, inbox decision cards and work summaries).
 
+import { normalizeQuestionOptions } from './bot-model.js'
+
 export const TASK_STATES = ['planned', 'running', 'needs_you', 'waiting_external', 'done', 'cancelled']
 
 const WORK_STATE_OF_STATUS = {
@@ -233,6 +235,17 @@ function resolveCard(item, state) {
   return null
 }
 
+function translateOr(t, key, fallback) {
+  if (typeof t !== 'function') return fallback
+  try {
+    const value = t(key)
+    if (typeof value === 'string' && value !== '' && value !== key) return value
+  } catch {
+    // Fall back to the built-in Chinese label.
+  }
+  return fallback
+}
+
 function atOf(...sources) {
   for (const source of sources) {
     if (!isObject(source)) continue
@@ -341,7 +354,7 @@ export function buildInboxSections(inbox, state = {}) {
   return sections
 }
 
-export function decisionCardOf(item, state = {}) {
+export function decisionCardOf(item, state = {}, t) {
   const source = isObject(item) ? item : {}
   const card = resolveCard(source, state)
   const cardKind = typeof source.kind === 'string' ? source.kind : ''
@@ -381,38 +394,52 @@ export function decisionCardOf(item, state = {}) {
       question: '',
       tool,
       options: [
-        { id: 'allow', label: '允许一次', recommended: true, value: 'allow' },
+        { id: 'allow', label: translateOr(t, 'approval.allow', '允许一次'), recommended: true, value: 'allow' },
         {
           id: 'always',
-          label: '总是允许',
+          label: translateOr(t, 'approval.always', '总是允许'),
           recommended: alwaysAllowable,
           value: 'always',
           ...(alwaysAllowable ? {} : { disabled: true })
         },
-        { id: 'reject', label: '拒绝', recommended: false, value: 'reject' }
+        { id: 'reject', label: translateOr(t, 'approval.reject', '拒绝'), recommended: false, value: 'reject' }
       ]
     }
   }
 
   if (kind === 'question') {
     const rawOptions = Array.isArray(card?.options) ? card.options : []
-    const options = rawOptions.map((raw, index) => {
-      const option = isObject(raw) ? raw : { label: typeof raw === 'string' ? raw : '' }
+    const options = []
+    rawOptions.forEach((raw, index) => {
+      // Reuse the question option normalizer so host data without a
+      // `recommended` flag still marks "(Recommended)" / "（推荐）" labels, and
+      // keep the host's raw label for answer validation.
+      const parsed = normalizeQuestionOptions([raw])[0]
+      const option = parsed !== undefined
+        ? parsed
+        : {
+            label: isObject(raw) && typeof raw.label === 'string' ? raw.label : typeof raw === 'string' ? raw : '',
+            description: isObject(raw) && typeof raw.description === 'string' ? raw.description : undefined,
+            recommended: isObject(raw) && raw.recommended === true,
+            rawLabel: undefined
+          }
       const label = typeof option.label === 'string' ? option.label : ''
-      return {
+      const rawLabel = typeof option.rawLabel === 'string' && option.rawLabel !== '' ? option.rawLabel : undefined
+      options.push({
         id: `opt-${index}`,
         label,
+        ...(rawLabel === undefined ? {} : { rawLabel }),
         description: option.description,
         recommended: option.recommended === true,
-        value: { selected: [label] }
-      }
+        value: { selected: [rawLabel ?? label] }
+      })
     })
     const question = typeof card?.question === 'string'
       ? card.question
       : (typeof source.text === 'string' ? source.text : '')
     return {
       ...base,
-      title: botName || '需要你决定',
+      title: botName || translateOr(t, 'decision.needsYou', '需要你决定'),
       background: typeof card?.detail === 'string' ? card.detail : '',
       question,
       options,
@@ -425,7 +452,7 @@ export function decisionCardOf(item, state = {}) {
     const cardTitle = typeof card?.title === 'string' ? card.title.trim() : ''
     return {
       ...base,
-      title: cardTitle || '查看',
+      title: cardTitle || translateOr(t, 'decision.viewTitle', '查看'),
       background: '',
       question: cardTitle,
       options: []
@@ -438,7 +465,7 @@ export function decisionCardOf(item, state = {}) {
       title: botName || '',
       background: typeof source.text === 'string' ? source.text : '',
       question: '',
-      options: [{ id: 'dismiss', label: '知道了', recommended: true, value: 'dismiss' }]
+      options: [{ id: 'dismiss', label: translateOr(t, 'decision.ack', '知道了'), recommended: true, value: 'dismiss' }]
     }
   }
 
@@ -449,7 +476,7 @@ export function decisionCardOf(item, state = {}) {
       title: roomName || text || '',
       background: text,
       question: '',
-      options: [{ id: 'resume', label: '继续', recommended: true, value: 'resume' }]
+      options: [{ id: 'resume', label: translateOr(t, 'decision.continue', '继续'), recommended: true, value: 'resume' }]
     }
   }
 

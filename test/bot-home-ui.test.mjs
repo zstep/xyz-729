@@ -531,7 +531,8 @@ describe('bot home page', () => {
 
     const card = container.querySelector('[data-bot-card="b1"]')
     expect(card.textContent).toContain('待你处理 1')
-    expect(card.querySelector('[data-bot-status]').getAttribute('data-bot-status')).toBe('approval')
+    expect(card.querySelector('[data-bot-status]').getAttribute('data-bot-status')).toBe('needs_you')
+    expect(card.querySelector('[data-bot-status]').textContent).toContain('等你决定')
     await click(findButton(card, '待你处理'))
     const sheet = container.querySelector('[data-dsh-bots="needs-you"]')
     expect(sheet).toBeTruthy()
@@ -842,6 +843,44 @@ describe('bot home page', () => {
     expect(container.textContent).toContain('开启一段不属于任何 Bot 的临时对话')
     await click(findButton(container, '临时对话'))
     expect(ui.startSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('bot_cards_show_waiting_and_inbox_needs_you_instead_of_idle', async () => {
+    const main = botFixture({ id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: 'session-b1' })
+    const waitingBot = botFixture({ id: 'b2', name: '业务 Bot', role: '研究', sessionId: 'session-b2' })
+    const other = botFixture({ id: 'b3', name: '复核 Bot', role: '复核', sessionId: 'session-b3' })
+    const snapshot = snapshotFixture({
+      bots: [main, waitingBot, other],
+      mainBotId: 'b1',
+      work: {
+        bots: {},
+        approvals: [],
+        waiting: {
+          b2: { bots: ['b3'], rooms: [], for: [], waits: [{ id: 'w1', to: 'b3', name: '复核 Bot', at: 10 }] }
+        }
+      },
+      state: {
+        inbox: {
+          items: [
+            { id: 'blocked:b1:1', kind: 'blocked', group: 'fix', ref: '1', botId: 'b1', at: 1, text: '上一步失败了' }
+          ]
+        }
+      }
+    })
+    await renderPage(pageProps({ store: createFakeStore(snapshot) }))
+
+    const mainCard = container.querySelector('[data-bot-card="b1"]')
+    expect(mainCard.querySelector('[data-bot-status]').getAttribute('data-bot-status')).toBe('needs_you')
+    expect(mainCard.textContent).toContain('等你决定')
+    expect(mainCard.textContent).not.toContain('空闲')
+
+    const waitingCard = container.querySelector('[data-bot-card="b2"]')
+    expect(waitingCard.querySelector('[data-bot-status]').getAttribute('data-bot-status')).toBe('waiting')
+    expect(waitingCard.textContent).toContain('等待外部')
+    expect(waitingCard.textContent).not.toContain('空闲')
+
+    const idleCard = container.querySelector('[data-bot-card="b3"]')
+    expect(idleCard.querySelector('[data-bot-status]').getAttribute('data-bot-status')).toBe('idle')
   })
 
   it('bot_glyph_draws_a_decorative_svg', async () => {

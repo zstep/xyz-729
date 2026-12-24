@@ -21,6 +21,10 @@ function zhT(key, params) {
   return resolveMessage('zh', key, params)
 }
 
+function enT(key, params) {
+  return resolveMessage('en', key, params)
+}
+
 function fakeLocale(active = 'zh') {
   let snapshot = { active, revision: 0 }
   const listeners = new Set()
@@ -493,6 +497,212 @@ describe('CollabPanel and DecisionCard', () => {
     const collab = container.querySelector('[data-dsh-bots="collab"]')
     expect(collab).toBeTruthy()
     expect(collab.textContent).toContain('协作工作')
+  })
+
+  it('question_recommended_suffix_renders_badge_and_submits_raw_label', async () => {
+    const bot = { id: 'b1', name: '鹏宝' }
+    const snapshot = collabSnapshot({
+      bots: [bot],
+      state: {
+        questions: {
+          's-b1': {
+            id: 'q3',
+            question: '选哪个？',
+            detail: '',
+            options: [{ label: 'A' }, { label: 'B (Recommended)' }],
+            multiSelect: false
+          }
+        },
+        inbox: {
+          items: [
+            {
+              id: 'question:q3',
+              kind: 'question',
+              group: 'decide',
+              ref: 'q3',
+              botId: 'b1',
+              sessionId: 's-b1',
+              text: '选哪个？'
+            }
+          ]
+        }
+      }
+    })
+    const store = createFakeStore(snapshot)
+    const runtime = { answerQuestion: vi.fn(async () => true) }
+    await renderCollab({ store, runtime, bots: [bot], rooms: [] })
+
+    const card = container.querySelector('[data-decision-card="question:q3"]')
+    const options = [...card.querySelectorAll('[data-decision-option]')]
+    expect(options).toHaveLength(2)
+    expect(options[0].textContent).toContain('A')
+    expect(options[0].getAttribute('data-recommended')).toBe('false')
+    expect(options[0].textContent).not.toContain('推荐')
+    expect(options[1].textContent).toContain('B')
+    expect(options[1].textContent).not.toContain('(Recommended)')
+    expect(options[1].getAttribute('data-recommended')).toBe('true')
+    expect(options[1].textContent).toContain('推荐')
+
+    await click(options[1])
+    expect(runtime.answerQuestion).toHaveBeenCalledWith({
+      sessionId: 's-b1',
+      questionId: 'q3',
+      answer: { selected: ['B (Recommended)'] }
+    })
+  })
+
+  it('decision_card_english_labels_for_approval_blocked_and_room_paused', async () => {
+    const approvalCard = {
+      id: 'approval:a1',
+      ref: 'a1',
+      kind: 'approval',
+      sessionId: 's-b1',
+      botId: 'b1',
+      title: 'shell',
+      background: 'run ls',
+      question: '',
+      tool: 'shell',
+      options: [
+        { id: 'allow', label: '允许一次', recommended: true, value: 'allow' },
+        { id: 'always', label: '总是允许', recommended: true, value: 'always' },
+        { id: 'reject', label: '拒绝', recommended: false, value: 'reject' }
+      ]
+    }
+    const onAnswer = vi.fn(async () => true)
+    await act(async () => {
+      root.render(h(DecisionCard, { card: approvalCard, onAnswer, t: enT }))
+    })
+    expect(findButton(container, 'Allow once')).toBeTruthy()
+    expect(findButton(container, 'Always allow')).toBeTruthy()
+    expect(findButton(container, 'Reject')).toBeTruthy()
+    expect(container.textContent).not.toContain('允许一次')
+    expect(container.querySelector('[data-decision-background]').textContent).toContain('Background')
+    expect(container.querySelector('[data-decision-option="allow"]').textContent).toContain('Recommended')
+
+    await act(async () => {
+      root.render(h(DecisionCard, {
+        card: {
+          id: 'blocked:b1',
+          ref: 'b1',
+          kind: 'blocked',
+          botId: 'b1',
+          title: 'Pengbao',
+          background: 'failed',
+          question: '',
+          options: [{ id: 'dismiss', label: '知道了', recommended: true, value: 'dismiss' }]
+        },
+        onDismissBlocked: vi.fn(),
+        t: enT
+      }))
+    })
+    expect(findButton(container, 'Got it')).toBeTruthy()
+    expect(container.textContent).not.toContain('知道了')
+
+    await act(async () => {
+      root.render(h(DecisionCard, {
+        card: {
+          id: 'room-paused:r1',
+          ref: 'r1',
+          kind: 'room-paused',
+          roomId: 'r1',
+          title: 'Project',
+          background: 'paused',
+          question: '',
+          options: [{ id: 'resume', label: '继续', recommended: true, value: 'resume' }]
+        },
+        onResumeRoom: vi.fn(),
+        t: enT
+      }))
+    })
+    expect(findButton(container, 'Continue')).toBeTruthy()
+    expect(container.textContent).not.toContain('继续')
+  })
+
+  it('works_error_state_shows_error_and_retry', async () => {
+    const snapshot = collabSnapshot({
+      works: {
+        status: 'error',
+        items: [],
+        calls: [],
+        waiting: [],
+        error: 'Failed to fetch',
+        errorStatus: 0
+      }
+    })
+    const store = createFakeStore(snapshot)
+    await renderCollab({ store, runtime: {}, bots: [], rooms: [] })
+
+    const errorBox = container.querySelector('[data-collab-works-error]')
+    expect(errorBox).toBeTruthy()
+    expect(errorBox.textContent).toContain(zhT('error.failed'))
+    expect(container.querySelector('[data-collab-empty]')).toBeNull()
+    await click(errorBox.querySelector('[data-collab-retry]'))
+    expect(store.refreshWorks).toHaveBeenCalled()
+
+    await act(async () => {
+      store.setSnapshot(prev => ({
+        ...prev,
+        works: { status: 'ready', items: [], calls: [], waiting: [] }
+      }))
+    })
+    expect(container.querySelector('[data-collab-works-error]')).toBeNull()
+    expect(container.querySelector('[data-collab-empty]').textContent).toContain(zhT('collab.empty'))
+  })
+
+  it('multi_select_disables_empty_submit_and_single_merges_custom', async () => {
+    const bot = { id: 'b1', name: '鹏宝' }
+    const snapshot = collabSnapshot({
+      bots: [bot],
+      state: {
+        questions: {
+          's-b1': {
+            id: 'q3',
+            question: '多选',
+            detail: '',
+            options: [{ label: 'A' }, { label: 'B' }],
+            multiSelect: true,
+            allowCustom: true
+          },
+          's-b2': {
+            id: 'q4',
+            question: '单选',
+            detail: '',
+            options: [{ label: 'A' }, { label: 'B' }],
+            multiSelect: false,
+            allowCustom: true
+          }
+        },
+        inbox: {
+          items: [
+            { id: 'question:q3', kind: 'question', group: 'decide', ref: 'q3', botId: 'b1', sessionId: 's-b1', text: '多选' },
+            { id: 'question:q4', kind: 'question', group: 'decide', ref: 'q4', botId: 'b1', sessionId: 's-b2', text: '单选' }
+          ]
+        }
+      }
+    })
+    const store = createFakeStore(snapshot)
+    const runtime = { answerQuestion: vi.fn(async () => true) }
+    await renderCollab({ store, runtime, bots: [bot], rooms: [] })
+
+    const multiCard = container.querySelector('[data-decision-card="question:q3"]')
+    expect(multiCard.querySelector('[data-decision-submit]').disabled).toBe(true)
+    await changeValue(multiCard.querySelector('[data-decision-custom]'), '自定义')
+    expect(multiCard.querySelector('[data-decision-submit]').disabled).toBe(false)
+    await click(multiCard.querySelector('[data-decision-submit]'))
+    expect(runtime.answerQuestion).toHaveBeenLastCalledWith({
+      sessionId: 's-b1',
+      questionId: 'q3',
+      answer: { selected: [], custom: '自定义' }
+    })
+
+    const singleCard = container.querySelector('[data-decision-card="question:q4"]')
+    await changeValue(singleCard.querySelector('[data-decision-custom]'), '补充')
+    await click(singleCard.querySelectorAll('[data-decision-option]')[0])
+    expect(runtime.answerQuestion).toHaveBeenLastCalledWith({
+      sessionId: 's-b2',
+      questionId: 'q4',
+      answer: { selected: ['A'], custom: '补充' }
+    })
   })
 
   it('decision_card_renders_view_blocked_and_readonly_without_actions', async () => {

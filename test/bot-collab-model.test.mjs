@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 import {
   TASK_STATES,
   botCollabStatus,
@@ -269,6 +270,78 @@ describe('collab-model', () => {
     expect(capped.active[19].id).toBe('a4')
     expect(capped.recent[0].id).toBe('t23')
     expect(capped.recent[19].id).toBe('t4')
+  })
+
+  it('question_options_parse_recommended_suffix_and_keep_raw_label', () => {
+    const state = {
+      bots: [{ id: 'b1', name: '主理 Bot' }],
+      questions: {
+        's-b1': {
+          id: 'q1',
+          question: '选哪个？',
+          options: [
+            { label: 'A', description: '便宜' },
+            { label: 'B (Recommended)' },
+            { label: 'C（推荐）' }
+          ]
+        }
+      }
+    }
+    const item = { id: 'question:q1', kind: 'question', group: 'decide', ref: 'q1', botId: 'b1', sessionId: 's-b1', text: '选哪个？' }
+    const card = decisionCardOf(item, state)
+    expect(card.options).toEqual([
+      { id: 'opt-0', label: 'A', description: '便宜', recommended: false, value: { selected: ['A'] } },
+      {
+        id: 'opt-1',
+        label: 'B',
+        rawLabel: 'B (Recommended)',
+        description: undefined,
+        recommended: true,
+        value: { selected: ['B (Recommended)'] }
+      },
+      {
+        id: 'opt-2',
+        label: 'C',
+        rawLabel: 'C（推荐）',
+        description: undefined,
+        recommended: true,
+        value: { selected: ['C（推荐）'] }
+      }
+    ])
+  })
+
+  it('decision_card_labels_follow_locale_with_chinese_fallback', () => {
+    const zh = key => resolveMessage('zh', key)
+    const en = key => resolveMessage('en', key)
+    const state = {
+      bots: [],
+      rooms: [{ id: 'r1', name: '项目组' }],
+      questions: { 's-x': { id: 'q9', question: '继续吗？', options: [{ label: '是' }, { label: '否' }] } },
+      views: { 's-x': { id: 'v9' } },
+      work: { approvals: [{ id: 'a9', botId: 'b1', tool: 'shell', alwaysAllowable: false }] }
+    }
+    const questionItem = { id: 'question:q9', kind: 'question', ref: 'q9', sessionId: 's-x' }
+    expect(decisionCardOf(questionItem, state).title).toBe('需要你决定')
+    expect(decisionCardOf(questionItem, state, zh).title).toBe('需要你决定')
+    expect(decisionCardOf(questionItem, state, en).title).toBe('Needs your decision')
+
+    const viewItem = { id: 'view:v9', kind: 'view', ref: 'v9', sessionId: 's-x' }
+    expect(decisionCardOf(viewItem, state).title).toBe('查看')
+    expect(decisionCardOf(viewItem, state, en).title).toBe('View')
+
+    const approvalItem = { id: 'approval:a9', kind: 'approval', ref: 'a9', botId: 'b1' }
+    expect(decisionCardOf(approvalItem, state, zh).options.map(option => option.label))
+      .toEqual(['允许一次', '总是允许', '拒绝'])
+    expect(decisionCardOf(approvalItem, state, en).options.map(option => option.label))
+      .toEqual(['Allow once', 'Always allow', 'Reject'])
+
+    const blockedItem = { id: 'blocked:b1', kind: 'blocked', ref: 'b1', botId: 'b1', text: 'failed' }
+    expect(decisionCardOf(blockedItem, state).options[0].label).toBe('知道了')
+    expect(decisionCardOf(blockedItem, state, en).options[0].label).toBe('Got it')
+
+    const pausedItem = { id: 'room-paused:r1', kind: 'room-paused', ref: 'r1', roomId: 'r1', text: 'paused' }
+    expect(decisionCardOf(pausedItem, state).options[0].label).toBe('继续')
+    expect(decisionCardOf(pausedItem, state, en).options[0].label).toBe('Continue')
   })
 
   it('mainBotOf_prefers_mainBotId_then_main_flag', () => {

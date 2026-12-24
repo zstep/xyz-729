@@ -390,6 +390,12 @@ export const BOTS_CSS = `
 .dshBotsStatusApproval::before {
   background: color-mix(in srgb, var(--dsw-static-amber-600) 65%, var(--dsw-alias-label-primary) 35%);
 }
+.dshBotsStatusWaiting {
+  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 85%, var(--dsw-alias-label-primary) 15%);
+}
+.dshBotsStatusWaiting::before {
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 85%, var(--dsw-alias-label-primary) 15%);
+}
 .dshBotsStatusIdle {
   color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary) 20%);
 }
@@ -1484,6 +1490,12 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.dshBotsCollabWorksError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .dshBotsCollabList {
   display: flex;

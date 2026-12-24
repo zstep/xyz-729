@@ -1,5 +1,5 @@
 import React from 'react'
-import { botStatusOf, buildBotSessionMap, needsYouItems, openBotConversation } from './bot-model.js'
+import { buildBotSessionMap, needsYouItems, openBotConversation } from './bot-model.js'
 import { NeedsYouSheet, hostQuestionAnswer } from './bot-cards.jsx'
 import {
   CreateBotFromSessionDialog,
@@ -10,7 +10,7 @@ import { BotCreateWizard } from './bot-create.jsx'
 import { BotPublishDialog } from './bot-publish.jsx'
 import { BotSettingsDialog } from './bot-settings.jsx'
 import { CollabPanel } from './bot-collab.jsx'
-import { mainBotOf } from './collab-model.js'
+import { botCollabStatus, mainBotOf } from './collab-model.js'
 import { GroupChatPage } from './group-chat.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
 
@@ -329,8 +329,44 @@ function formatTime(value, active) {
   }
 }
 
+function botCardStatusOf(botId, { work, approvals, inbox, works, bots, pendingNeedsYou }) {
+  const collab = botCollabStatus(botId, { work, approvals, inbox, works, bots })
+  if (collab.state === 'approval') {
+    return { status: 'approval', ...(collab.detail !== '' ? { tool: collab.detail } : {}) }
+  }
+  if (collab.state === 'needs_you' || pendingNeedsYou === true) {
+    return { status: 'needs_you', ...(collab.detail !== '' ? { detail: collab.detail } : {}) }
+  }
+  const live = work !== null && typeof work === 'object' && work.bots !== null && typeof work.bots === 'object'
+    ? work.bots[botId]
+    : undefined
+  if (collab.state === 'running' || (live !== undefined && live !== null)) {
+    const status = { status: 'running' }
+    const tool = typeof live?.tool === 'string' && live.tool !== ''
+      ? live.tool
+      : typeof collab.detail === 'string' && collab.detail !== ''
+        ? collab.detail
+        : ''
+    const said = typeof live?.said === 'string' && live.said !== '' ? live.said : ''
+    if (tool !== '') status.tool = tool
+    if (said !== '') status.said = said
+    return status
+  }
+  if (collab.state === 'waiting') {
+    return {
+      status: 'waiting',
+      ...(Array.isArray(collab.waitingFor) && collab.waitingFor.length > 0
+        ? { waitingFor: collab.waitingFor }
+        : {})
+    }
+  }
+  return { status: 'idle' }
+}
+
 function statusText(t, status) {
   if (status?.status === 'approval') return t('status.approval')
+  if (status?.status === 'needs_you') return t('status.needsYou')
+  if (status?.status === 'waiting') return t('status.waiting')
   if (status?.status === 'running') {
     const detail = typeof status.tool === 'string' && status.tool !== ''
       ? status.tool
@@ -343,7 +379,8 @@ function statusText(t, status) {
 }
 
 function statusClassOf(status) {
-  if (status?.status === 'approval') return 'dshBotsStatus dshBotsStatusApproval'
+  if (status?.status === 'approval' || status?.status === 'needs_you') return 'dshBotsStatus dshBotsStatusApproval'
+  if (status?.status === 'waiting') return 'dshBotsStatus dshBotsStatusWaiting'
   if (status?.status === 'running') return 'dshBotsStatus dshBotsStatusRunning'
   return 'dshBotsStatus dshBotsStatusIdle'
 }
@@ -1008,11 +1045,20 @@ export function BotHomePage({
 
   let myBotsBody
   if (ordered.length > 0) {
+    const inboxForStatus = state?.inbox ?? state?.live?.inbox ?? null
+    const workItemsForStatus = Array.isArray(snapshot.works?.items) ? snapshot.works.items : []
     myBotsBody = (
       <div className="dshBotsGrid">
         {ordered.map(bot => {
           const pendingCount = needsYouForBot(bot.id)
-          const status = pendingCount > 0 ? { status: 'approval' } : botStatusOf(bot.id, work, approvals)
+          const status = botCardStatusOf(bot.id, {
+            work,
+            approvals,
+            inbox: inboxForStatus,
+            works: workItemsForStatus,
+            bots: ordered,
+            pendingNeedsYou: pendingCount > 0
+          })
           return (
             <BotCard
               key={bot.id}

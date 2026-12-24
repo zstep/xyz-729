@@ -342,6 +342,7 @@ describe('createBotRuntime', () => {
     await runtime.workDetail('W7')
     await runtime.answerQuestion({ sessionId: 's1', questionId: 'q1', answer: { selected: ['A'] } })
     await runtime.answerView({ sessionId: 's1', viewId: 'v1', action: 'approve' })
+    await runtime.answerView({ sessionId: 's1', viewId: 'v1', action: 'approve', values: null })
     await runtime.answerView({ sessionId: 's1', viewId: 'v1', action: 'submit', values: { a: 1 } })
     await runtime.cancelWork({ id: 'w1' })
     await runtime.cancelWork({ id: 'w1', reason: '不要了' })
@@ -374,7 +375,11 @@ describe('createBotRuntime', () => {
       },
       {
         endpoint: 'view-reply',
-        payload: { sessionId: 's1', viewId: 'v1', action: 'approve' }
+        payload: { sessionId: 's1', viewId: 'v1', action: 'approve', values: {} }
+      },
+      {
+        endpoint: 'view-reply',
+        payload: { sessionId: 's1', viewId: 'v1', action: 'approve', values: {} }
       },
       {
         endpoint: 'view-reply',

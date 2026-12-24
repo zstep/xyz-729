@@ -123,7 +123,7 @@ export function createBotRuntime({ fetchImpl = globalThis.fetch, baseUrl = '/api
         sessionId,
         viewId,
         action,
-        ...(values === undefined ? {} : { values })
+        values: values === undefined || values === null ? {} : values
       })
     },
     works(query = {}) {

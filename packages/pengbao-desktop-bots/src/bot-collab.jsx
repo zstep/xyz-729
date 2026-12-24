@@ -72,10 +72,31 @@ function formatRelativeTime(value, now, t) {
   return t('collab.timeDays', { count: Math.floor(diff / day) })
 }
 
+const OPTION_LABEL_KEYS = {
+  allow: 'approval.allow',
+  always: 'approval.always',
+  reject: 'approval.reject',
+  dismiss: 'decision.ack',
+  resume: 'decision.continue'
+}
+
 function optionLabel(option) {
   if (option && typeof option.label === 'string' && option.label !== '') return option.label
   if (option && typeof option.id === 'string') return option.id
   return ''
+}
+
+function optionDisplayLabel(option, t) {
+  const key = option && typeof option.id === 'string' ? OPTION_LABEL_KEYS[option.id] : undefined
+  if (key !== undefined) {
+    try {
+      const value = t(key)
+      if (typeof value === 'string' && value !== '' && value !== key) return value
+    } catch {
+      // Fall back to the card-provided label.
+    }
+  }
+  return optionLabel(option)
 }
 
 function questionOptionValue(option) {
@@ -83,6 +104,22 @@ function questionOptionValue(option) {
   if (Array.isArray(selected) && typeof selected[0] === 'string') return selected[0]
   if (typeof option?.label === 'string') return option.label
   return ''
+}
+
+function worksErrorTextOf(works, t) {
+  const bucket = works && typeof works === 'object' ? works : {}
+  const code = typeof bucket.errorCode === 'string' && bucket.errorCode !== '' ? bucket.errorCode : undefined
+  const statusNumber = Number(bucket.errorStatus)
+  const message = typeof bucket.error === 'string' ? bucket.error : ''
+  if (code !== undefined || (bucket.errorStatus !== undefined && bucket.errorStatus !== null) || message !== '') {
+    return errorMessage(t, {
+      code,
+      status: Number.isFinite(statusNumber) && statusNumber >= 0 ? statusNumber : 0,
+      message,
+      serverError: message !== '' ? message : undefined
+    })
+  }
+  return t('error.failed')
 }
 
 function outcomeLabel(rawStatus, state, t) {
@@ -121,6 +158,9 @@ export function DecisionCard({
   const allowCustom = card.allowCustom === true
   const options = Array.isArray(card.options) ? card.options : []
   const isMultiQuestion = card.kind === 'question' && multi
+  const customText = typeof custom === 'string' ? custom.trim() : ''
+  const hasPicked = selected.length > 0
+  const canSubmit = !disabled && (hasPicked || (allowCustom && customText !== ''))
 
   async function perform(run, option) {
     if (disabled) return
@@ -155,17 +195,27 @@ export function DecisionCard({
       setSelected(prev => (prev.includes(value) ? prev.filter(item => item !== value) : [...prev, value]))
       return
     }
+    if (card.kind === 'question' && allowCustom && customText !== '') {
+      const baseValue = option && option.value !== null && typeof option.value === 'object'
+        ? option.value
+        : { selected: questionOptionValue(option) !== '' ? [questionOptionValue(option)] : [] }
+      const submitted = { ...(option && typeof option === 'object' ? option : {}), value: { ...baseValue, custom: customText } }
+      void perform(async () => {
+        await onAnswer?.(card, submitted)
+        setCustom('')
+      }, submitted)
+      return
+    }
     void perform(() => onAnswer?.(card, option), option)
   }
 
   function submitSelection() {
-    if (disabled) return
+    if (!canSubmit) return
     const picked = options
       .map(option => ({ label: questionOptionValue(option) }))
       .filter(entry => entry.label !== '' && selected.includes(entry.label))
       .map(entry => entry.label)
     const answer = { selected: picked }
-    const customText = typeof custom === 'string' ? custom.trim() : ''
     if (allowCustom && customText !== '') answer.custom = customText
     const option = { id: 'submit', label: t('decision.submit'), value: answer }
     void perform(async () => {
@@ -201,7 +251,7 @@ export function DecisionCard({
           aria-label={t('decision.options')}
         >
           {options.map((option, index) => {
-            const label = optionLabel(option)
+            const label = optionDisplayLabel(option, t)
             const checked = isMultiQuestion && selected.includes(questionOptionValue(option))
             return (
               <button
@@ -247,7 +297,7 @@ export function DecisionCard({
             type="button"
             className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
             data-decision-submit
-            disabled={disabled}
+            disabled={!canSubmit}
             onClick={submitSelection}
           >
             {t('decision.submit')}
@@ -448,6 +498,13 @@ export function CollabPanel({
     return Array.isArray(works.items) ? works.items : EMPTY_LIST
   }, [snapshot.works])
   const summary = React.useMemo(() => summarizeWorks(workItems, {}), [workItems])
+  const worksBucket = snapshot.works && typeof snapshot.works === 'object' ? snapshot.works : null
+  const worksStatus = typeof worksBucket?.status === 'string' ? worksBucket.status : 'idle'
+  const worksError = worksStatus === 'error' ? worksErrorTextOf(worksBucket, t) : ''
+  const retryWorks = React.useCallback(() => {
+    if (store && typeof store.refreshWorks === 'function') return store.refreshWorks()
+    return undefined
+  }, [store])
 
   const refreshAfter = React.useCallback(async () => {
     await Promise.allSettled([
@@ -531,7 +588,7 @@ export function CollabPanel({
   const renderCard = (item, readOnly) => (
     <DecisionCard
       key={item.id ?? `${item.kind ?? 'item'}:${item.ref ?? ''}`}
-      card={decisionCardOf(item, mergedState)}
+      card={decisionCardOf(item, mergedState, t)}
       onAnswer={handleAnswer}
       onDismissBlocked={handleDismissBlocked}
       onResumeRoom={handleResumeRoom}
@@ -588,8 +645,21 @@ export function CollabPanel({
         </div>
       ) : null}
       <div className="dshBotsCollabWorks" data-collab-works>
+        {worksStatus === 'error' ? (
+          <div className="dshBotsCollabWorksError" data-collab-works-error>
+            <p className="dshBotsError" role="alert">{worksError}</p>
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-collab-retry
+              onClick={() => { void Promise.resolve(retryWorks()).catch(() => {}) }}
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        ) : null}
         {summary.active.length === 0 && summary.recent.length === 0 ? (
-          <p className="dshBotsHint" data-collab-empty>{t('collab.empty')}</p>
+          worksStatus === 'error' ? null : <p className="dshBotsHint" data-collab-empty>{t('collab.empty')}</p>
         ) : (
           <>
             {summary.active.length > 0 ? (
