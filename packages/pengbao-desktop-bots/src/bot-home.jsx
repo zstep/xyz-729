@@ -16,6 +16,7 @@ import { GroupChatPage } from './group-chat.jsx'
 import { CreateRoomDialog, RoomSettingsDialog } from './group-admin.jsx'
 import { RoomBoardDialog } from './room-board.jsx'
 import { errorMessage, resolveMessage } from './locales.js'
+import { readNoticePrefs, writeNoticePrefs } from './notice-model.js'
 
 const EMPTY_SESSION_LIST = Object.freeze({ ids: [], byId: {} })
 
@@ -896,6 +897,38 @@ export function ApprovalsSheet({ approvals, bots, onAnswer, onClose, t, locale }
   )
 }
 
+function noticePrefsStorage(explicit) {
+  if (explicit !== undefined) return explicit
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage
+  } catch {
+    // Storage access can be denied; prefs fall back to the defaults.
+  }
+  return undefined
+}
+
+export function NotificationToggle({ prefsStorage, t }) {
+  const storage = noticePrefsStorage(prefsStorage)
+  const [prefs, setPrefs] = React.useState(() => readNoticePrefs(storage))
+  const label = prefs.enabled ? t('notify.toggleOn') : t('notify.toggleOff')
+  const toggle = () => {
+    const next = { ...prefs, enabled: !prefs.enabled }
+    writeNoticePrefs(storage, next)
+    setPrefs(next)
+  }
+  return (
+    <button
+      type="button"
+      className="dshBotsBtn"
+      data-action="toggle-notifications"
+      aria-pressed={prefs.enabled}
+      onClick={toggle}
+    >
+      {label}
+    </button>
+  )
+}
+
 /**
  * Bot home panel.
  *
@@ -924,6 +957,7 @@ export function BotHomePage({
   onLinkSession,
   onOpenSession,
   onOpenRoom,
+  prefsStorage,
   notice
 }) {
   void pendingMenuAction
@@ -1181,6 +1215,7 @@ export function BotHomePage({
           <button type="button" className="dshBotsBtn" onClick={() => onOpenMarket?.()}>
             {t('home.market')}
           </button>
+          <NotificationToggle prefsStorage={prefsStorage} t={t} />
         </div>
       </header>
       {!mainBotReady ? (

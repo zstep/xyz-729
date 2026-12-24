@@ -6,6 +6,7 @@ import { dictionaries, LOCALE_NS, resolveMessage } from './locales.js'
 import { createBotsStore } from './store.js'
 import { createBotGroupNav } from './bot-group-nav.js'
 import { createBotNotifier } from './bot-notifications.js'
+import { createNoticeController } from './notice-model.js'
 import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
 import { BotGlyph, BotsShell } from './bot-home.jsx'
 import { BotCreateWizard } from './bot-create.jsx'
@@ -60,6 +61,7 @@ export function apply(ctx) {
   hostLocale = ctx.locale
   layoutService = ctx.layout ?? null
   workspaceUi = ctx.uiWorkspace ?? null
+  const t = ctx.locale.bind(LOCALE_NS)
 
   ctx.effect(() => ctx.locale.register(LOCALE_NS, dictionaries))
   ctx.effect(() => mountStyles())
@@ -105,12 +107,116 @@ export function apply(ctx) {
       // The bots panel is already selected or unavailable.
     }
   }
+  const desktopNotify = ({ title, body, tag, onClick } = {}) => {
+    let ctor = null
+    try {
+      if (typeof window !== 'undefined' && window && typeof window.Notification === 'function') {
+        ctor = window.Notification
+      } else if (typeof globalThis !== 'undefined' && typeof globalThis.Notification === 'function') {
+        ctor = globalThis.Notification
+      }
+    } catch {
+      ctor = null
+    }
+    if (typeof ctor !== 'function') return null
+    try {
+      const permission = ctor.permission
+      if (typeof permission === 'string' && permission !== '' && permission !== 'granted') return null
+      const instance = new ctor(typeof title === 'string' ? title : '', {
+        body: typeof body === 'string' ? body : '',
+        tag: typeof tag === 'string' ? tag : ''
+      })
+      if (instance && typeof instance === 'object') {
+        instance.onclick = () => {
+          try {
+            if (typeof instance.close === 'function') instance.close()
+          } catch {
+            // Closing is best-effort.
+          }
+          try {
+            if (typeof onClick === 'function') onClick()
+          } catch {
+            // Click handling must never break the notification bridge.
+          }
+        }
+      }
+      return instance
+    } catch {
+      return null
+    }
+  }
+  let prefsStorage
+  try {
+    prefsStorage = typeof globalThis === 'undefined' ? undefined : globalThis.localStorage
+  } catch {
+    prefsStorage = undefined
+  }
+  const noticeController = createNoticeController({
+    notify: desktopNotify,
+    prefsStorage,
+    t: (key, params) => {
+      try {
+        const value = t(key, params)
+        if (typeof value === 'string' && value !== '' && value !== key) return value
+      } catch {
+        // Fall through to the bundled dictionaries.
+      }
+      return resolveMessage(localeTagOf(ctx.locale) || 'en', key, params)
+    },
+    getState: () => botsStore?.getSnapshot()?.bots?.value ?? {},
+    onOpenTarget: target => {
+      if (target === null || typeof target !== 'object') return
+      if (target.kind === 'room' && typeof target.roomId === 'string' && target.roomId !== '') {
+        try {
+          groupNav.open(target.roomId)
+        } catch {
+          // Navigation is best-effort from a notification click.
+        }
+        try {
+          if (layoutService && typeof layoutService.selectPanel === 'function') layoutService.selectPanel('bots')
+        } catch {
+          // The bots panel is already selected or unavailable.
+        }
+        return
+      }
+      if (target.kind !== 'bot' || typeof target.botId !== 'string' || target.botId === '') return
+      let bot = null
+      try {
+        const snapshot = botsStore?.getSnapshot?.()
+        const list = Array.isArray(snapshot?.bots?.value?.bots) ? snapshot.bots.value.bots : []
+        const match = list.find(candidate => candidate && candidate.id === target.botId)
+        if (match) bot = match
+      } catch {
+        bot = null
+      }
+      if (bot === null) return
+      try {
+        const opening = openBotConversation({ bot, ui: workspaceUi, sessions: ctx.sessions })
+        if (opening && typeof opening.catch === 'function') opening.catch(() => {})
+      } catch {
+        // Opening the conversation from a notification is best-effort.
+      }
+    }
+  })
   botsRuntime = runtime
   botsApi = api
   botsStore = store
   botsNotifier = notifier
   botsMenuAction = menuActionStore
   botsGroupNav = groupNav
+
+  ctx.effect(() => {
+    const offNoticeFeed = store.onFeedEvent((event, data) => {
+      try {
+        noticeController.handle(event, data)
+      } catch {
+        // Notice handling must never break the store.
+      }
+    })
+    return () => {
+      if (typeof offNoticeFeed === 'function') offNoticeFeed()
+    }
+  })
 
   ctx.effect(() => {
     store.start()
@@ -123,7 +229,6 @@ export function apply(ctx) {
     }
   })
 
-  const t = ctx.locale.bind(LOCALE_NS)
   const sessionsService = ctx.sessions
   let navReady = false
   let mainReady = false
