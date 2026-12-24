@@ -36,11 +36,11 @@ on:
         required: false
         type: string
       source_run_id:
-        description: 来源任务 ID（仅继续正式发布或重签需要）
+        description: 来源任务 ID（仅继续正式发布需要）
         required: false
         type: string
       checks:
-        description: 验证级别（standard 常规 / extended 增加 Windows 全量测试、恢复界面、启动与归档检查）
+        description: 验证级别（standard 常规 / extended 增加 Windows 全量测试、恢复界面与启动检查）
         required: true
         default: standard
         type: choice

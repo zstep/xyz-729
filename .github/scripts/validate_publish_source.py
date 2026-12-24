@@ -1,4 +1,4 @@
-"""Fail closed before reusing signed artifacts from an official tag run."""
+"""Fail closed before reusing artifacts from an official tag run."""
 import json
 import os
 import re
