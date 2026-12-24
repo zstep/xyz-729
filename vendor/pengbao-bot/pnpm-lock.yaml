@@ -77,7 +77,7 @@ packages:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
   ds-bot@file:../../../vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz:
-    resolution: {integrity: sha512-/GaMtEvIGJAKuEw5RqvygZlQvzqOh1S6yjGu/C6AzYThI/tConWIVRuM55MvtIiYreWPjAM/EcY7qBjd1hh5nQ==, tarball: file:../../../vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz}
+    resolution: {integrity: sha512-iJ+w+3XKmmTQ1e4Q2M2vMTzcq6c2lRaS4G14l054byP1jdAqVFsVwC25fLsCt5aOzaJs0dosXBYZ0q56s+A53w==, tarball: file:../../../vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz}
     version: 0.4.15
     hasBin: true
     peerDependencies:
