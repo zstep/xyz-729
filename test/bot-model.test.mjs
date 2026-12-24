@@ -10,6 +10,7 @@ import {
   questionCardsOf,
   searchResultGroups
 } from '../packages/pengbao-desktop-bots/src/bot-model.js'
+import { roomSessionIds } from '../packages/pengbao-desktop-bots/src/group-model.js'
 
 describe('buildBotSessionMap', () => {
   it('maps mappings first and lets each bot own its current and earlier sessions', () => {
@@ -556,5 +557,117 @@ describe('needsYouItems and needsYouCount', () => {
       { id: 'pick', label: '提交选择', primary: false, type: 'options', multi: false, options: ['甲', '乙'] },
       { id: 'odd', label: '未知', primary: false, type: 'slider' }
     ])
+  })
+})
+
+describe('room session exclusion', () => {
+  const now = new Date(2026, 11, 24, 12, 0, 0).getTime()
+
+  it('excludes_room_sessions_from_history_and_search', () => {
+    const bots = Array.from({ length: 20 }, (_, index) => ({
+      id: `b${index}`,
+      name: `Bot ${index}`,
+      sessionId: `own-${index}`,
+      parts: [`own-${index}-old`]
+    }))
+    const mappings = {}
+    for (let index = 0; index < 100; index += 1) {
+      mappings[`mapped-${index}`] = { botId: `b${index % 20}` }
+    }
+    const botSessionMap = buildBotSessionMap({ bots, mappings })
+    const day = 24 * 60 * 60 * 1000
+    const items = []
+    let nonBlank = 0
+    for (let index = 0; index < 5000; index += 1) {
+      const blank = index >= 140 && index % 11 === 0
+      if (!blank) nonBlank += 1
+      const id = index < 100
+        ? `mapped-${index}`
+        : index < 140
+          ? index < 120 ? `own-${index - 100}` : `own-${index - 120}-old`
+          : `history-${index}`
+      items.push({
+        id,
+        updatedAt: now - (index % 30) * day,
+        ...(blank ? { blank: true } : {}),
+        render: () => id
+      })
+    }
+    const rooms = [
+      {
+        id: 'room-1',
+        sessionId: 'history-500',
+        ownParts: ['history-501', 'history-501'],
+        parts: ['history-502'],
+        memberSessions: { b1: 'history-503', b2: 'mapped-0' }
+      },
+      {
+        id: 'room-2',
+        sessionId: 'history-504',
+        ownParts: [],
+        parts: [],
+        memberSessions: { b3: 'own-0' }
+      },
+      {
+        id: 'room-3',
+        sessionId: 'room-3',
+        ownParts: ['history-505', 'history-505'],
+        parts: ['history-507', '', 'history-506'],
+        memberSessions: { b1: 'history-508' }
+      }
+    ]
+    const allRoomIds = new Set(rooms.flatMap(room => roomSessionIds(room)))
+    const itemById = new Map(items.map(item => [item.id, item]))
+    let nonBlankRoomSessions = 0
+    for (const id of allRoomIds) {
+      const item = itemById.get(id)
+      if (item !== undefined && item.blank !== true) nonBlankRoomSessions += 1
+    }
+    expect(nonBlankRoomSessions).toBeGreaterThan(0)
+    expect(allRoomIds.has('history-506')).toBe(true)
+    expect(itemById.get('history-506').blank).toBe(true)
+
+    const result = groupSessionsByBot({ items, botSessionMap, bots, rooms, now, t: key => key })
+    const rows = [
+      ...result.botGroups.flatMap(group => group.items),
+      ...result.history.flatMap(group => group.items)
+    ]
+    expect(result.roomGroups).toEqual([])
+    expect(rows.length).toBe(nonBlank - nonBlankRoomSessions)
+    const ids = rows.map(item => item.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.some(id => allRoomIds.has(id))).toBe(false)
+    expect(rows.some(item => item.blank === true)).toBe(false)
+
+    const nonBlankItems = items.filter(item => item.blank !== true)
+    const searched = searchResultGroups({ items: nonBlankItems, sessionsById: {}, botSessionMap, bots, rooms })
+    const searchRows = [
+      ...searched.botGroups.flatMap(group => group.items),
+      ...searched.history.flatMap(group => group.items)
+    ]
+    expect(searched.roomGroups).toEqual([])
+    expect(searchRows.length).toBe(nonBlankItems.length - nonBlankRoomSessions)
+    const searchIds = searchRows.map(item => item.id)
+    expect(new Set(searchIds).size).toBe(searchIds.length)
+    expect(searchIds.some(id => allRoomIds.has(id))).toBe(false)
+
+    // Without `rooms` the old behavior is unchanged: room sessions show up.
+    const legacy = groupSessionsByBot({ items, botSessionMap, bots, now, t: key => key })
+    const legacyRows = [
+      ...legacy.botGroups.flatMap(group => group.items),
+      ...legacy.history.flatMap(group => group.items)
+    ]
+    expect(legacyRows.length).toBe(nonBlank)
+    expect(legacyRows.some(item => allRoomIds.has(item.id))).toBe(true)
+    const legacySearched = searchResultGroups({ items: nonBlankItems, sessionsById: {}, botSessionMap, bots })
+    const legacySearchRows = [
+      ...legacySearched.botGroups.flatMap(group => group.items),
+      ...legacySearched.history.flatMap(group => group.items)
+    ]
+    expect(legacySearchRows.length).toBe(nonBlankItems.length)
+    expect(legacySearchRows.some(item => allRoomIds.has(item.id))).toBe(true)
+    const emptyRooms = groupSessionsByBot({ items, botSessionMap, bots, rooms: [], now, t: key => key })
+    expect(emptyRooms.botGroups).toEqual(legacy.botGroups)
+    expect(emptyRooms.history).toEqual(legacy.history)
   })
 })

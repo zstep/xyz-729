@@ -1,3 +1,5 @@
+import { buildRoomSessionMap } from './group-model.js'
+
 const HISTORY_BUCKETS = ['today', 'yesterday', 'week', 'earlier']
 
 function stringId(value) {
@@ -134,9 +136,10 @@ function createBotGroups(bots, mainBotId) {
   return { order, byId }
 }
 
-export function groupSessionsByBot({ items, botSessionMap, bots, now, t, mainBotId } = {}) {
+export function groupSessionsByBot({ items, botSessionMap, bots, rooms = [], now, t, mainBotId } = {}) {
   void t
   const lookup = createBotLookup(botSessionMap)
+  const roomMap = buildRoomSessionMap({ rooms }).map
   const { order, byId } = createBotGroups(bots, mainBotId)
   const nowMs = resolveNow(now)
   const current = new Date(nowMs)
@@ -157,6 +160,7 @@ export function groupSessionsByBot({ items, botSessionMap, bots, now, t, mainBot
   const sorted = []
   for (const item of Array.isArray(items) ? items : []) {
     if (item === null || typeof item !== 'object' || item.blank === true) continue
+    if (roomMap.has(item.id) || roomMap.has(item.sessionId)) continue
     sorted.push(item)
   }
   sorted.sort((left, right) => {
@@ -176,20 +180,23 @@ export function groupSessionsByBot({ items, botSessionMap, bots, now, t, mainBot
   }
   return {
     botGroups: order.filter(group => group.items.length > 0),
+    roomGroups: [],
     history: HISTORY_BUCKETS
       .map(bucket => ({ bucket, items: buckets[bucket] }))
       .filter(group => group.items.length > 0)
   }
 }
 
-export function searchResultGroups({ items, sessionsById, botSessionMap, bots, mainBotId } = {}) {
+export function searchResultGroups({ items, sessionsById, botSessionMap, bots, rooms = [], mainBotId } = {}) {
   void sessionsById
   const lookup = createBotLookup(botSessionMap)
+  const roomMap = buildRoomSessionMap({ rooms }).map
   const { order, byId } = createBotGroups(bots, mainBotId)
   const historyItems = []
   for (const item of Array.isArray(items) ? items : []) {
     if (item === null || typeof item !== 'object') continue
     const sessionId = stringId(item.sessionId) ?? stringId(item.id)
+    if (roomMap.has(sessionId) || roomMap.has(item.id)) continue
     const output = sessionId !== undefined && item.id === undefined ? { ...item, id: sessionId } : { ...item }
     const botId = sessionId === undefined ? undefined : lookup(sessionId)
     const group = botId === undefined ? undefined : byId.get(botId)
@@ -198,6 +205,7 @@ export function searchResultGroups({ items, sessionsById, botSessionMap, bots, m
   }
   return {
     botGroups: order.filter(group => group.items.length > 0),
+    roomGroups: [],
     history: historyItems.length > 0 ? [{ items: historyItems }] : []
   }
 }
