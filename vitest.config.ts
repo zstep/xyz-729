@@ -8,6 +8,13 @@ export const WINDOWS_COMPLETE_EXCLUDES = [
   '**/test/ppt-windows-font-layout*'
 ]
 
+// Native desktop Electron UI suites stay in the macOS shared run until their
+// Windows workspace/imagegen fixture handoff is fixed.
+export const WINDOWS_EXCLUDED_ELECTRON_UI = [
+  'test/shell/private-auth-ui-electron.test.ts',
+  'test/shell/bot-mode-integration.test.ts'
+]
+
 export const WINDOWS_SERIAL_SUITES = [
   'test/windows-*.test.{ts,js,mjs}',
   'test/archive-windows-release.test.mjs',
@@ -82,7 +89,7 @@ export function resolveVitestConfig(mode = resolveCliMode()) {
     return {
       test: {
         include: WINDOWS_SERIAL_SUITES,
-        exclude: [...configDefaults.exclude, ...WINDOWS_COMPLETE_EXCLUDES],
+        exclude: [...configDefaults.exclude, ...WINDOWS_COMPLETE_EXCLUDES, ...WINDOWS_EXCLUDED_ELECTRON_UI],
         fileParallelism: false,
         testTimeout: 60_000
       }
