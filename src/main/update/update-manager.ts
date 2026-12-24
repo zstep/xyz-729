@@ -10,6 +10,7 @@ import { checkWebsiteUpdate, PENGBAO_DOWNLOAD_URL } from './website-update'
 import { readPackageUpdateConfig } from './package-update-config'
 import { stableFeedUrl, type DesktopUpdateConfig } from './update-config'
 import electronUpdater from 'electron-updater'
+import { ElectronAppAdapter } from 'electron-updater/out/ElectronAppAdapter.js'
 import type { AvailableRelease, UpdateStatus } from '../../shared/contracts'
 import {
   AUTO_INSTALL_ON_APP_QUIT,
@@ -42,7 +43,20 @@ import { parseUpdaterVersion, setUpdateCurrentVersion, setUpdateHttpExecutor } f
 import { hasDesktopUpdateConfig, isDevelopmentChannel, isDownloadChannel } from './development-channel'
 import { displayFeedVersion, isPengbaoPublicVersion, updaterVersionForApp } from './pengbao-feed-version'
 
-const { autoUpdater } = electronUpdater
+// Public Pengbao versions use four numeric parts, which electron-updater's
+// SemVer constructor rejects. Build the platform updater with an adapter that
+// reports the encoded SemVer form (X.Y.Z-pengbao.N) instead.
+function loadAutoUpdater() {
+  const version = app.getVersion()
+  if (parseUpdaterVersion(version) !== null || !isPengbaoPublicVersion(version)) return electronUpdater.autoUpdater
+  const adapter = new ElectronAppAdapter(app)
+  Object.defineProperty(adapter, 'version', { configurable: true, value: updaterVersionForApp(version) })
+  if (process.platform === 'darwin') return new electronUpdater.MacUpdater(undefined, adapter)
+  if (process.platform === 'win32') return new electronUpdater.NsisUpdater(undefined, adapter)
+  return electronUpdater.autoUpdater
+}
+
+const autoUpdater = loadAutoUpdater()
 
 // Default-session Chromium fetch follows that session's proxy configuration.
 const requestVersionIndex: VersionIndexRequest = (url, init) => net.fetch(url, init)
