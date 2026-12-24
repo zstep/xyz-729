@@ -23,11 +23,11 @@
 
 ---
 
-[中文](#cn-0.16.0+pengbao.16) | [English](#en-0.16.0+pengbao.16)
+[中文](#cn-0.16.0+pengbao.13) | [English](#en-0.16.0+pengbao.13)
 
-本版本为鹏宝 Bot Phase 3（协作）：主理 Bot 可分派与汇总工作，多个 Bot 可在群聊中协作并使用群记忆、目录、任务板与 Goal，同时新增手机远程、审计时间线、桌面通知与定时唤醒以及外部入口只读状态。
+本版本为鹏宝 Bot Phase 3（协作）：主理 Bot 可分派与汇总工作，多个 Bot 可在群聊中协作并使用群记忆、目录、任务板与 Goal，同时新增手机远程、审计时间线、桌面通知与定时唤醒以及外部入口只读状态。本构建为小范围验证构建，版本号沿用 `0.16.0+pengbao.13`，不启用自动更新与下载页发布。
 
-<h3 id="cn-0.16.0+pengbao.16">新增功能</h3>
+<h3 id="cn-0.16.0+pengbao.13">新增功能</h3>
 
 - **主理 Bot 分派与汇总 / 协作面板与决策卡**：主理 Bot 可把工作分派给其他 Bot 并汇总进度与结果；首页与侧栏提供协作面板，集中展示委派工作、等待用户决定的决策卡与状态流转。
 - **多 Bot 群聊与群记忆 / 目录**：支持创建群聊、邀请多个 Bot 与用户 `@` 提及协作；群聊拥有独立的群记忆、成员目录与文件夹视图，群会话不混入普通历史对话。
@@ -47,14 +47,14 @@
 
 ### 其他变更
 
-- **版本与运行时**：版本号递增至 `0.16.0+pengbao.16`；重新 vendor 的 `pengbao-bot` 运行时包含 Phase 3 协作与手机远程端点及文档。
-- **发布状态**：`pengbao-desktop`、`pengbao-bot`、`open-webui` 三仓库的本地提交尚未 push，发布前需按流程推送并触发打包。
+- **版本与运行时**：本小范围验证构建沿用 `0.16.0+pengbao.13`（不启用自动更新与下载页发布，待验证通过后再确定正式版本号）；重新 vendor 的 `pengbao-bot` 运行时包含 Phase 3 协作与手机远程端点及文档。
+- **发布状态**：`pengbao-desktop`、`pengbao-bot`、`open-webui` 三仓库 prod 已推送；本次通过 GitHub 工作流构建开发包用于小范围验证，不发布正式版本、不更新下载页。
 
 ---
 
-This release is PengBao Bot Phase 3 (collaboration): the main Bot can delegate and summarize work, multiple Bots can collaborate in group chats with group memory, a member directory, task boards and Goals, and desktop adds phone remote, an audit timeline, desktop notifications with scheduled wake-ups, and read-only external channel status.
+This release is PengBao Bot Phase 3 (collaboration): the main Bot can delegate and summarize work, multiple Bots can collaborate in group chats with group memory, a member directory, task boards and Goals, and desktop adds phone remote, an audit timeline, desktop notifications with scheduled wake-ups, and read-only external channel status. This build is a small-scope verification build that keeps version `0.16.0+pengbao.13` and does not enable auto-update or download-page publication.
 
-<h3 id="en-0.16.0+pengbao.16">Features</h3>
+<h3 id="en-0.16.0+pengbao.13">Features</h3>
 
 - **Main Bot delegation & summaries / collaboration panel & decision cards**: The main Bot can delegate work to other Bots and summarize progress and results. Home and sidebar expose a collaboration panel showing delegated work, decision cards awaiting the user, and state transitions.
 - **Multi-Bot group chat with group memory / directory**: Create group chats, invite multiple Bots, and collaborate with `@` mentions; each group has its own group memory, member directory and folder view, and group conversations stay out of ordinary chat history.
@@ -74,8 +74,8 @@ This release is PengBao Bot Phase 3 (collaboration): the main Bot can delegate a
 
 ### Chores
 
-- **Version & runtime**: Version bumped to `0.16.0+pengbao.16`; the re-vendored `pengbao-bot` runtime includes Phase 3 collaboration and phone remote endpoints and documentation.
-- **Release state**: Local commits in the `pengbao-desktop`, `pengbao-bot`, and `open-webui` repositories have not been pushed yet; they must be pushed before triggering packaging.
+- **Version & runtime**: This small-scope verification build keeps version `0.16.0+pengbao.13` (auto-update and download-page publication stay disabled until verification succeeds and a final version is chosen); the re-vendored `pengbao-bot` runtime includes Phase 3 collaboration and phone remote endpoints and documentation.
+- **Release state**: `prod` in `pengbao-desktop`, `pengbao-bot`, and `open-webui` has been pushed; this build is produced as a development package through GitHub Actions for small-scope verification, without publishing a formal release or updating the download page.
 
 ---
 
