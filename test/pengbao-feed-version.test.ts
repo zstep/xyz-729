@@ -37,6 +37,7 @@ it('encodes Pengbao revisions into electron-updater SemVer precedence order', ()
 })
 
 it('writes the product generic feed into app-update.yml', () => {
+  expect(DEFAULT_UPDATE_FEED).toBe('https://pengbao.ecombus.net/api/desktop/downloads/')
   const root = mkdtempSync(join(tmpdir(), 'pengbao-app-update-config-'))
   try {
     const feed = 'https://pengbao.ecombus.net/api/desktop/downloads/'

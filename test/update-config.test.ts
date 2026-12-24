@@ -8,8 +8,14 @@ import { fetchAvailableReleases } from '../src/main/update/version-catalog'
 import { DesktopService } from '../src/main/desktop-service/service'
 
 describe('product update configuration', () => {
-  it('preserves upstream defaults only when metadata is absent and normalizes the root directory', () => {
+  it('uses the Pengbao OSS feed defaults when metadata is absent and normalizes the root directory', () => {
     expect(parseDesktopUpdateConfig(undefined)).toBe(DEFAULT_UPDATE_CONFIG)
+    expect(DEFAULT_UPDATE_CONFIG).toMatchObject({
+      updatesBaseUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
+      feedUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
+      strategy: 'feed'
+    })
+    expect(stableFeedUrl()).toBe('https://pengbao.ecombus.net/api/desktop/downloads/')
     const config = parseDesktopUpdateConfig({ updatesBaseUrl: 'https://updates.example/product' })
     expect(config.strategy).toBe('policy')
     expect(config.policyUrl).toBe(DEFAULT_UPDATE_CONFIG.policyUrl)

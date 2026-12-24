@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { DEFAULT_UPDATE_CONFIG, parseDesktopUpdateConfig } from '../src/main/update/update-config'
+import { parseDesktopUpdateConfig } from '../src/main/update/update-config'
+const POLICY_CONFIG = parseDesktopUpdateConfig({ updatesBaseUrl: 'https://dshdesktop.com/updates/', strategy: 'policy' })
 const mocks = vi.hoisted(() => ({
   config: vi.fn(), skipped: vi.fn(), catalog: vi.fn(), send: vi.fn(), policy: vi.fn(), netFetch: vi.fn(),
   handlers: new Map<string, (...args: any[]) => void>(),
@@ -28,7 +29,7 @@ let manager: typeof import('../src/main/update/update-manager')
 beforeEach(async () => {
   vi.resetModules(); vi.clearAllMocks(); mocks.handlers.clear(); mocks.ipcHandlers.clear()
   mocks.updater.on.mockImplementation((event, callback) => { mocks.handlers.set(event, callback) })
-  mocks.config.mockReturnValue(DEFAULT_UPDATE_CONFIG)
+  mocks.config.mockReturnValue(POLICY_CONFIG)
   mocks.skipped.mockReturnValue(undefined)
   mocks.catalog.mockResolvedValue([{ version: '0.7.0', tag: 'v0.7.0', archiveUrl: 'https://dshdesktop.com/updates/archive/0.7.0/' }])
   mocks.updater.downloadUpdate.mockResolvedValue([])
@@ -74,7 +75,7 @@ it('fails closed before contacting any source for invalid package configuration'
   expect(manager.getUpdateStatus().phase).toBe('error')
   expect(mocks.policy).not.toHaveBeenCalled()
   expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled()
-  mocks.config.mockReturnValue(DEFAULT_UPDATE_CONFIG)
+  mocks.config.mockReturnValue(POLICY_CONFIG)
   mocks.policy.mockResolvedValue({ updateAvailable: false })
   await manager.checkForUpdates(true)
   expect(mocks.policy).toHaveBeenCalledTimes(1)
@@ -150,7 +151,7 @@ it('preserves explicitly selected history installs and validates version input',
   expect(mocks.updater.downloadUpdate).toHaveBeenCalledTimes(1)
   expect(mocks.updater.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'https://dshdesktop.com/updates/archive/0.7.0/' })
   expect(mocks.updater.allowDowngrade).toBe(false)
-  expect(mocks.catalog).toHaveBeenCalledWith('0.8.0', expect.any(Function), DEFAULT_UPDATE_CONFIG)
+  expect(mocks.catalog).toHaveBeenCalledWith('0.8.0', expect.any(Function), POLICY_CONFIG)
   await expectDesktopSessionRequest(mocks.catalog.mock.calls.at(-1)?.[1])
 })
 
@@ -167,7 +168,7 @@ it('lists versions through the same default-session request as a history install
   await listVersions()
   const listed = mocks.catalog.mock.calls.at(-1)?.[1]
   expect(listed).toBe(installed)
-  expect(mocks.catalog).toHaveBeenCalledWith('0.8.0', listed, DEFAULT_UPDATE_CONFIG)
+  expect(mocks.catalog).toHaveBeenCalledWith('0.8.0', listed, POLICY_CONFIG)
   await expectDesktopSessionRequest(listed)
 })
 

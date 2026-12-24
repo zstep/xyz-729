@@ -46,7 +46,7 @@ function compare(a, b) {
 
 /**
  * Turn a list of `releases/archive/<name>` directory names into the version
- * index the desktop client reads from `dshdesktop.com/updates/versions.json`.
+ * index the desktop client reads from the configured update base.
  * Non-semver names are dropped; the rest sort newest first.
  */
 export function buildVersionIndex(archiveDirNames, previous = { versions: [] }) {
@@ -60,7 +60,7 @@ export function buildVersionIndex(archiveDirNames, previous = { versions: [] }) 
     .map((version) => existing.get(version) ?? ({
       version,
       tag: `v${version}`,
-      archiveUrl: `https://dshdesktop.com/updates/archive/${version}/`
+      archiveUrl: `https://pengbao.ecombus.net/api/desktop/downloads/archive/${version}/`
     }))
   return { ...previous, generatedAt: new Date().toISOString(), versions }
 }

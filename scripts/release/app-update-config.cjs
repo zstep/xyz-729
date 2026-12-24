@@ -1,7 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const DEFAULT_UPDATE_FEED = 'https://dshdesktop.com/updates/latest/'
+const DEFAULT_UPDATE_FEED = 'https://pengbao.ecombus.net/api/desktop/downloads/'
 
 function httpsDirectory(value) {
   if (typeof value !== 'string' || !value.trim()) return undefined

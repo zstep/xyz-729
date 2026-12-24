@@ -7,8 +7,9 @@ export interface DesktopUpdateConfig {
 }
 
 export const DEFAULT_UPDATE_CONFIG: Readonly<DesktopUpdateConfig> = Object.freeze({
-  updatesBaseUrl: 'https://dshdesktop.com/updates/',
-  strategy: 'policy',
+  updatesBaseUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
+  strategy: 'feed',
+  feedUrl: 'https://pengbao.ecombus.net/api/desktop/downloads/',
   policyUrl: 'https://dshdesktop.com/crash/v1/updates/check'
 })
 
