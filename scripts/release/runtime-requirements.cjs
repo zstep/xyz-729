@@ -5,7 +5,7 @@ const { runtimePath } = require('./runtime-manifest.cjs')
 const { buildPackageGraph } = require('./runtime-package-graph.cjs')
 
 /** Independent acceptance policy: checkout lock versions and explicit installed entry/native files. */
-function runtimeRequirements(projectDir, platform, arch) {
+function runtimeRequirements(projectDir, platform, arch, releaseVersion) {
   if (!['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64'].includes(platform + '-' + arch)) throw new Error('Unsupported runtime target')
   const root = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'))
   const lock = JSON.parse(fs.readFileSync(path.join(projectDir, 'package-lock.json'), 'utf8'))
@@ -84,7 +84,9 @@ function runtimeRequirements(projectDir, platform, arch) {
   if (platform !== 'linux') native('@deepseek-ai/libreoffice-kit-' + target, 'bin/' + (platform === 'win32' ? 'dsoffice.exe' : 'dsoffice'), true)
   for (const name of ['packaged-pnpm-invocation.mjs', 'office-cli.mjs', 'office-engine-resolution.mjs',
     'pengbao-desktop.patch.yml', 'pengbao-desktop-safe.patch.yml', 'safe-mode.html', 'office-runtime/primary-runtime/runtime.json',
-    'pengbao-bot/generation/manifest.json', 'pengbao-bot/generation/node_modules/ds-bot/package.json']) files.push({ path: name })
+    'pengbao-bot/generation/manifest.json', 'pengbao-bot/generation/node_modules/ds-bot/package.json',
+    'pengbao-bot/ui/manifest.json', 'pengbao-bot/ui/pengbao-bot-ui-client.js',
+    'pengbao-bot/ui/LICENSE', 'pengbao-bot/ui/NOTICE']) files.push({ path: name })
   files.push({ path: platform === 'win32' ? 'office-runtime/primary-runtime/dependencies/python/python.exe'
     : 'office-runtime/primary-runtime/dependencies/python/bin/python3', executable: true })
   // Python standalone intentionally ships these relative aliases. No other link is accepted.
@@ -148,7 +150,7 @@ function runtimeRequirements(projectDir, platform, arch) {
   }
   visitBundled(bundled)
   const packageGraph = buildPackageGraph(packageEntries, requiredPackagePaths)
-  return { release: root.version, packageVersions, requiredPackagePaths, requiredPackages, files, allowedLinks, packageAliases, packageGraph }
+  return { release: releaseVersion ?? root.version, packageVersions, requiredPackagePaths, requiredPackages, files, allowedLinks, packageAliases, packageGraph }
 }
 
 module.exports = { runtimeRequirements }

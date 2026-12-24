@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -40,6 +41,14 @@ describe('GitHub release contract', () => {
     const requirements = runtimeRequirements(projectRoot, 'darwin', 'arm64')
     expect(requirements.files).toContainEqual({ path: 'pengbao-bot/generation/manifest.json' })
     expect(requirements.files).toContainEqual({ path: 'pengbao-bot/generation/node_modules/ds-bot/package.json' })
+    for (const path of [
+      'pengbao-bot/ui/manifest.json',
+      'pengbao-bot/ui/pengbao-bot-ui-client.js',
+      'pengbao-bot/ui/LICENSE',
+      'pengbao-bot/ui/NOTICE'
+    ]) {
+      expect(requirements.files).toContainEqual({ path })
+    }
   })
 
   it('verifies the packaged bot runtime during afterPack using the project lock', async () => {
@@ -76,12 +85,45 @@ describe('GitHub release contract', () => {
       await mkdir(projectDir, { recursive: true })
       await writeFile(path.join(projectDir, 'pengbao-bot.lock.json'), JSON.stringify(lock))
 
+      const uiClient = '// fixture\nwindow.__ModuleLoader__.load({ id: \'pengbao-desktop-bot-ui\', factory: () => ({}) })\n'
+      const uiSha = createHash('sha256').update(uiClient).digest('hex')
+      const uiDir = path.join(resourcesDir, 'pengbao-bot', 'ui')
+      await mkdir(uiDir, { recursive: true })
+      await writeFile(path.join(uiDir, 'pengbao-bot-ui-client.js'), uiClient)
+      await writeFile(path.join(uiDir, 'manifest.json'), JSON.stringify({
+        schema: 1,
+        pluginName: 'pengbao-desktop-bot-ui',
+        version: '0.4.15',
+        sourceRef: ref,
+        bytes: Buffer.byteLength(uiClient),
+        sha256: uiSha,
+        externals: ['react']
+      }))
+      await writeFile(path.join(uiDir, 'LICENSE'), 'Apache License 2.0\n')
+      await writeFile(path.join(uiDir, 'NOTICE'), 'DS Bot\n')
+      const uiLock = {
+        pluginName: 'pengbao-bot-ui',
+        version: '0.4.15',
+        ref,
+        hostRef: ref,
+        tarball: 'vendor/pengbao-bot/pengbao-bot-ui-0.4.15.tgz',
+        sha256: 'd'.repeat(64),
+        artifact: 'pengbao-bot-ui-client.js',
+        artifactSha256: uiSha,
+        manifest: 'manifest.json'
+      }
+      await writeFile(path.join(projectDir, 'pengbao-bot-ui.lock.json'), JSON.stringify(uiLock))
+
       const realVerify = createRequire(import.meta.url)('../scripts/verify/verify-packaged-bot-runtime.cjs') as {
         verifyPackagedBotRuntime: (resourcesDir: string, lock: Record<string, unknown>) => void
+        verifyPackagedBotUi: (resourcesDir: string, lock: Record<string, unknown>) => unknown
       }
       const writeRuntimeManifest = vi.fn()
       const verifyBotRuntime = vi.fn((resources: string, projectLock: Record<string, unknown>) => (
         realVerify.verifyPackagedBotRuntime(resources, projectLock)
+      ))
+      const verifyBotUi = vi.fn((resources: string, uiProjectLock: Record<string, unknown>) => (
+        realVerify.verifyPackagedBotUi(resources, uiProjectLock)
       ))
       const stubs: Record<string, unknown> = {
         './runtime-manifest.cjs': { writeRuntimeManifest },
@@ -92,7 +134,10 @@ describe('GitHub release contract', () => {
         '../verify/verify-office-runtime.cjs': { afterPack: vi.fn(async () => {}) },
         '../verify/verify-asar-unpack.cjs': { verifyAsarUnpack: vi.fn() },
         '../verify/verify-packaged-harness.cjs': { verifyPackagedHarness: vi.fn(async () => {}) },
-        '../verify/verify-packaged-bot-runtime.cjs': { verifyPackagedBotRuntime: verifyBotRuntime }
+        '../verify/verify-packaged-bot-runtime.cjs': {
+          verifyPackagedBotRuntime: verifyBotRuntime,
+          verifyPackagedBotUi: verifyBotUi
+        }
       }
       const filename = path.join(projectRoot, 'scripts', 'release', 'after-pack.cjs')
       const localRequire = createRequire(filename)
@@ -123,6 +168,7 @@ describe('GitHub release contract', () => {
         { platform: 'linux', arch: 'x64', stage: 'assembled' }
       )
       expect(verifyBotRuntime).toHaveBeenCalledWith(resourcesDir, lock)
+      expect(verifyBotUi).toHaveBeenCalledWith(resourcesDir, uiLock)
 
       await writeFile(path.join(projectDir, 'pengbao-bot.lock.json'), JSON.stringify({
         ...lock,
@@ -130,6 +176,21 @@ describe('GitHub release contract', () => {
       }))
       await expect(module.exports(context)).rejects.toThrow(/version/u)
       expect(verifyBotRuntime).toHaveBeenCalledTimes(2)
+
+      await writeFile(path.join(projectDir, 'pengbao-bot.lock.json'), JSON.stringify(lock))
+      await writeFile(path.join(projectDir, 'pengbao-bot-ui.lock.json'), JSON.stringify({
+        ...uiLock,
+        version: '0.4.16'
+      }))
+      await expect(module.exports(context)).rejects.toThrow(/UI version/u)
+      expect(verifyBotUi).toHaveBeenCalledTimes(2)
+
+      await writeFile(path.join(projectDir, 'pengbao-bot-ui.lock.json'), JSON.stringify({
+        ...uiLock,
+        artifactSha256: 'e'.repeat(64)
+      }))
+      await expect(module.exports(context)).rejects.toThrow(/sha256/u)
+      expect(verifyBotUi).toHaveBeenCalledTimes(3)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -729,6 +790,7 @@ describe('release workflow modes', () => {
     expect(yml).toContain('  - development')
     expect(yml).toContain('  - download')
     expect(yml).toContain('  - signed')
+    expect(yml).toContain('  - release')
     expect(yml).toContain('  - publish')
     expect(yml).not.toContain('  - prerelease')
     expect(yml).not.toContain('  - resign')
@@ -736,6 +798,7 @@ describe('release workflow modes', () => {
     expect(yml).not.toContain('windows_prerelease_tag')
     expect(yml).toContain('normalize-release-version.mjs')
     expect(yml).toContain('vX.Y.Z[.N]')
+    expect(yml).toContain('release requires target=all')
     expect(yml).not.toContain('npm version --no-git-tag-version --allow-same-version "${{ inputs.version }}"')
   })
 

@@ -14,7 +14,7 @@ The `Release desktop installers` Run workflow form has five inputs:
 
 | Input | Use |
 | --- | --- |
-| `mode` | `development` (default), `download`, `signed`, or `publish` |
+| `mode` | `development` (default), `download`, `signed`, `release`, or `publish` |
 | `target` | `all` (default), `macos`, or `windows`; recovery publication requires `all` |
 | `version` | Leave empty for development/download. Use non-`v` semver for signed; public revisions use `X.Y.Z.N` (for example `0.13.3.1`) and map to npm `X.Y.Z+pengbao.N`; use the existing `vX.Y.Z[.N]` tag for publish |
 | `source_run_id` | Original workflow run ID, required only for publish |
@@ -23,6 +23,7 @@ The `Release desktop installers` Run workflow form has five inputs:
 - `development`: unsigned Dev packages, no signing or publication; uses the checked-out package version. Leave version and source empty.
 - `download`: unsigned public download-page packages; publishes the three installers, catalog and Windows `latest.yml` to OSS via `publish-downloads`. Leave version and source empty.
 - `signed`: production-identity signed macOS packages and unsigned Windows packages, e.g. `version=0.13.0-test.4` or `version=0.13.3.1`. Artifacts remain in GitHub Actions for manual testing; nothing is uploaded to ModelScope, GitHub Releases, Feishu or OSS. These builds use the production app id/update feed, so installed copies may later see the live `latest` channel.
+- `release`: build the same signed macOS + unsigned Windows packages from the selected branch and publish them to OSS as a formal version, e.g. `target=all`, `version=0.16.0.13`. No tag or `source_run_id` is required; the release version is normalized like a tag release. Windows packages remain unsigned.
 - `publish`: recover official OSS publication after all native builds succeed on a tag run. For example, from reviewed tooling on `main`:
 
   ```bash

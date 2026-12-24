@@ -205,7 +205,7 @@ describe('release CI scheduling', () => {
   })
 
   it('has no Windows resign mode or signing job', () => {
-    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual(['development', 'download', 'signed', 'publish'])
+    expect(workflow.on.workflow_dispatch.inputs.mode.options).toEqual(['development', 'download', 'signed', 'release', 'publish'])
     expect(jobs['sign-windows']).toBeUndefined()
     expect(jobs['publish-signed-test']).toBeUndefined()
     expect(jobs['publish-prerelease']).toBeUndefined()

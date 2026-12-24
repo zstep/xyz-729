@@ -8,7 +8,7 @@ const verifyPackagedPptRuntime = require('../verify/verify-packaged-ppt-runtime.
 const { afterPack: verifyOfficeRuntime } = require('../verify/verify-office-runtime.cjs')
 const { verifyAsarUnpack } = require('../verify/verify-asar-unpack.cjs')
 const { verifyPackagedHarness } = require('../verify/verify-packaged-harness.cjs')
-const { verifyPackagedBotRuntime } = require('../verify/verify-packaged-bot-runtime.cjs')
+const { verifyPackagedBotRuntime, verifyPackagedBotUi } = require('../verify/verify-packaged-bot-runtime.cjs')
 
 /** electron-builder afterPack: package-content gates run before signing. */
 module.exports = async function afterPack(context) {
@@ -22,7 +22,7 @@ module.exports = async function afterPack(context) {
     await packOfficeWasm(context.packager.projectDir, resourcesDir)
   }
   // Signed native files may change later. This embedded descriptor records assembly only.
-  writeRuntimeManifest(resourcesDir, runtimeRequirements(context.packager.projectDir, target.platform, target.arch), target)
+  writeRuntimeManifest(resourcesDir, runtimeRequirements(context.packager.projectDir, target.platform, target.arch, context.packager.appInfo.version), target)
   verifyAsarUnpack(resourcesDir)
   await verifyPackagedHarness(context)
   await verifyPackagedPptRuntime(context)
@@ -30,6 +30,10 @@ module.exports = async function afterPack(context) {
   verifyPackagedBotRuntime(
     resourcesDir,
     JSON.parse(fs.readFileSync(path.join(context.packager.projectDir, 'pengbao-bot.lock.json'), 'utf8'))
+  )
+  verifyPackagedBotUi(
+    resourcesDir,
+    JSON.parse(fs.readFileSync(path.join(context.packager.projectDir, 'pengbao-bot-ui.lock.json'), 'utf8'))
   )
   writeAppUpdateConfig(context, resourcesDir)
 }

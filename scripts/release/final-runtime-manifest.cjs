@@ -4,7 +4,7 @@ const { createRuntimeManifest, verifyRuntimeManifest } = require('./runtime-mani
 const { runtimeRequirements } = require('./runtime-requirements.cjs')
 
 /** Final signed Resources inventory stays outside the sealed application. Does not attest code signing. */
-function finalRuntimeManifest(operation, resources, output, platform, arch, projectDir = process.cwd()) {
+function finalRuntimeManifest(operation, resources, output, platform, arch, projectDir = process.cwd(), releaseVersion) {
   resources = fs.realpathSync(resources)
   const parent = fs.realpathSync(path.dirname(path.resolve(output)))
   output = path.join(parent, path.basename(output))
@@ -14,7 +14,7 @@ function finalRuntimeManifest(operation, resources, output, platform, arch, proj
   }
   if (!['create', 'verify'].includes(operation)) throw new Error('Expected create or verify')
   if (fs.existsSync(output) && !fs.lstatSync(output).isFile()) throw new Error('Final runtime sidecar is not a regular file')
-  const requirements = runtimeRequirements(projectDir, platform, arch)
+  const requirements = runtimeRequirements(projectDir, platform, arch, releaseVersion)
   const target = { platform, arch, stage: 'signed' }
   if (operation === 'create') {
     // Refuse stale output rather than replacing the evidence of an earlier build.
@@ -29,9 +29,9 @@ function finalRuntimeManifest(operation, resources, output, platform, arch, proj
 module.exports = { finalRuntimeManifest }
 if (require.main === module) {
   try {
-    const [operation, resources, output, platform, arch, projectDir] = process.argv.slice(2)
+    const [operation, resources, output, platform, arch, projectDir, releaseVersion] = process.argv.slice(2)
     if (!operation || !resources || !output || !platform || !arch) throw new Error('Usage: node final-runtime-manifest.cjs <create|verify> <Resources> <external-output.json> <platform> <arch> [projectDir]')
-    finalRuntimeManifest(operation, resources, output, platform, arch, projectDir)
+    finalRuntimeManifest(operation, resources, output, platform, arch, projectDir, releaseVersion)
   } catch (error) {
     console.error(error)
     process.exitCode = 1

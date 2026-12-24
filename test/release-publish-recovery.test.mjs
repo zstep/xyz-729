@@ -42,6 +42,20 @@ describe('official release publication recovery', () => {
       .every(item => item.if === "inputs.mode != 'publish'")).toBe(true)
   })
 
+  it('builds and publishes a dispatched formal release from a branch', () => {
+    const input = { mode: 'release', target: 'all', version: '0.16.0.13' }
+    expect(enabled('macos', input, {}, 'refs/heads/prod')).toBe(true)
+    expect(enabled('windows-x64', input, {}, 'refs/heads/prod')).toBe(true)
+    expect(enabled('publish', input, {}, 'refs/heads/prod')).toBe(true)
+    expect(enabled('publish', input, { macos: 'failure' }, 'refs/heads/prod')).toBe(false)
+    expect(enabled('publish', input, { 'windows-x64': 'failure' }, 'refs/heads/prod')).toBe(false)
+    expect(enabled('publish', { ...input, target: 'macos' }, {}, 'refs/heads/prod')).toBe(false)
+    expect(enabled('publish', { ...input, version: '' }, {}, 'refs/heads/prod')).toBe(false)
+    expect(enabled('macos', { ...input, target: 'windows' }, {}, 'refs/heads/prod')).toBe(false)
+    expect(enabled('windows-x64', { ...input, target: 'macos' }, {}, 'refs/heads/prod')).toBe(false)
+    expect(enabled('publish', { mode: 'publish', target: 'all', version: 'v0.16.0.13' }, {}, 'refs/heads/prod')).toBe(true)
+  })
+
   it.each(['development', 'signed'])('preserves native scheduling for %s', mode => {
     for (const target of ['all', 'macos', 'windows']) {
       expect(enabled('macos', { mode, target })).toBe(target !== 'windows')
@@ -84,6 +98,10 @@ describe('official release publication recovery', () => {
       expect(validate({ MODE: mode, VERSION: '1.2.3' })).toBe(1)
       expect(validate({ MODE: mode, VERSION: '1.2.3-test.1', SOURCE_RUN_ID: '42' })).toBe(1)
     }
+    expect(validate({ MODE: 'release', VERSION: '0.16.0.13', TARGET: 'all', SOURCE_RUN_ID: '' })).toBe(0)
+    expect(validate({ MODE: 'release', VERSION: 'v0.16.0.13', TARGET: 'all', SOURCE_RUN_ID: '' })).toBe(1)
+    expect(validate({ MODE: 'release', VERSION: '0.16.0.13', TARGET: 'windows', SOURCE_RUN_ID: '' })).toBe(1)
+    expect(validate({ MODE: 'release', VERSION: '0.16.0.13', TARGET: 'all', SOURCE_RUN_ID: '42' })).toBe(1)
     expect(validate({ CHECKS: 'extended' })).toBe(0)
   })
 

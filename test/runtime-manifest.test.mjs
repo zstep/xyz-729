@@ -259,6 +259,12 @@ it('inventories a controlled ASAR containing a real shipped ripgrep executable',
   expect(result.stdout).toContain('ripgrep')
   expect(descriptor.packages.some(pkg => pkg.name === name && pkg.version === metadata.version)).toBe(true)
 })
+it('uses the packaged public release version when electron-builder overrides metadata', async () => {
+  const rootVersion = JSON.parse(await readFile(join(process.cwd(), 'package.json'), 'utf8')).version
+  expect(runtimeRequirements(process.cwd(), target.platform, target.arch).release).toBe(rootVersion)
+  expect(runtimeRequirements(process.cwd(), target.platform, target.arch, '0.16.0.13').release).toBe('0.16.0.13')
+})
+
 it('runs the product policy and final external create/verify without changing Resources', async () => {
   const requirements = runtimeRequirements(process.cwd(), target.platform, target.arch)
   await rm(source, { recursive: true }); await rm(join(resources, 'app.asar.unpacked'), { recursive: true })
@@ -279,7 +285,8 @@ it('runs the product policy and final external create/verify without changing Re
   writeRuntimeManifest(resources, requirements, target)
   const embedded = await readFile(join(resources, 'desktop-runtime.json'))
   const output = join(root, 'final.json')
-  expect(finalRuntimeManifest('create', resources, output, target.platform, target.arch).stage).toBe('signed')
+  expect(() => finalRuntimeManifest('create', resources, join(root, 'mismatch.json'), target.platform, target.arch, process.cwd(), '0.0.0')).toThrow('Runtime shell release version mismatch')
+  expect(finalRuntimeManifest('create', resources, output, target.platform, target.arch, process.cwd(), requirements.release).stage).toBe('signed')
   expect(finalRuntimeManifest('verify', resources, output, target.platform, target.arch).requirementsSha256).toMatch(/^[a-f0-9]{64}$/u)
   expect(await readFile(join(resources, 'desktop-runtime.json'))).toEqual(embedded)
   const result = await exec(process.execPath, [join(process.cwd(), 'scripts/release/final-runtime-manifest.cjs'), 'verify', resources, output, target.platform, target.arch], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
