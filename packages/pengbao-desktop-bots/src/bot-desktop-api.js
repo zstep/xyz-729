@@ -152,6 +152,12 @@ export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
     },
     unbindBot(botId) {
       return request('/bindings/unbind', { method: 'POST', body: { botId } })
+    },
+    runtimeConfig() {
+      return request('/runtime-config')
+    },
+    setRuntimeConfig({ browser } = {}) {
+      return request('/runtime-config', { method: 'POST', body: { browser } })
     }
   }
 }

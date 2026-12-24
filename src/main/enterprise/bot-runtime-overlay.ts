@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { Scalar, stringify } from 'yaml'
 import { PENGBAO_PRODUCT } from './config'
 
@@ -9,11 +9,22 @@ const ROW_ID = 'bot'
 const SETTINGS_RELATIVE_PATH = ['desktop-bots', 'settings.json'] as const
 const UNSAFE_TEXT = /[\s\u0000-\u001f\u007f]/u
 const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u
+const MAX_BROWSER_EXECUTABLE_PATH = 1024
+
+export interface PengbaoBotBrowserSettings {
+  executablePath: string
+  headless: boolean | null
+}
 
 export interface PengbaoBotRuntimeSettings {
   connectors: boolean
   oauthClientId: string
-  browser?: { executablePath?: string; headless?: boolean | null }
+  browser?: PengbaoBotBrowserSettings
+}
+
+/** Default browser settings: auto-detect a system browser and follow the platform headless default. */
+export function defaultBotBrowserSettings(): PengbaoBotBrowserSettings {
+  return { executablePath: '', headless: null }
 }
 
 function singleQuoted(value: string): Scalar<string> {
@@ -29,19 +40,27 @@ export function defaultBotRuntimeSettings(env: NodeJS.ProcessEnv = process.env):
     : ''
   return {
     connectors: true,
-    oauthClientId: configured || `${PENGBAO_PRODUCT.serverUrl.replace(/\/$/u, '')}/oauth/client.json`
+    oauthClientId: configured || `${PENGBAO_PRODUCT.serverUrl.replace(/\/$/u, '')}/oauth/client.json`,
+    browser: defaultBotBrowserSettings()
   }
 }
 
-function browserSetting(value: unknown): PengbaoBotRuntimeSettings['browser'] | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+function isValidBrowserExecutablePath(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  if (value === '') return true
+  if (value.length > MAX_BROWSER_EXECUTABLE_PATH) return false
+  if (CONTROL_CHAR.test(value)) return false
+  if (!isAbsolute(value)) return false
+  return !value.split(/[\\/]/u).includes('..')
+}
+
+function browserSetting(value: unknown): PengbaoBotBrowserSettings {
+  const browser = defaultBotBrowserSettings()
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return browser
   const raw = value as Record<string, unknown>
-  const browser: { executablePath?: string; headless?: boolean | null } = {}
-  if (typeof raw.executablePath === 'string' && !CONTROL_CHAR.test(raw.executablePath)) {
-    browser.executablePath = raw.executablePath
-  }
-  if (typeof raw.headless === 'boolean' || raw.headless === null) browser.headless = raw.headless
-  return Object.keys(browser).length > 0 ? browser : undefined
+  if (isValidBrowserExecutablePath(raw.executablePath)) browser.executablePath = raw.executablePath
+  if (raw.headless === null || typeof raw.headless === 'boolean') browser.headless = raw.headless
+  return browser
 }
 
 /**
@@ -64,7 +83,7 @@ export async function readBotRuntimeSettings(
   }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaults
   const browser = browserSetting((raw as Record<string, unknown>).browser)
-  return browser === undefined ? defaults : { ...defaults, browser }
+  return { ...defaults, browser }
 }
 
 function validOAuthClientId(value: unknown): string {
@@ -98,17 +117,20 @@ export function pengbaoBotRuntimeOverlayText(settings: PengbaoBotRuntimeSettings
     throw new Error('Invalid Pengbao bot runtime connector setting')
   }
   const oauthClientId = validOAuthClientId(settings.oauthClientId)
-  const patches = [{
-    id: ROW_ID,
-    config: {
-      codeMode: { enabled: false },
-      pengbao: {
-        enabled: true,
-        connectors: settings.connectors,
-        oauthClientId: singleQuoted(oauthClientId)
-      }
-    }
-  }]
+  const browser = browserSetting(settings.browser)
+  const config: Record<string, unknown> = {
+    codeMode: { enabled: false },
+    browser: false,
+    browserPlugin: singleQuoted('bot-browser')
+  }
+  if (browser.headless !== null) config.browserHeadless = browser.headless
+  if (browser.executablePath !== '') config.browserExecutablePath = singleQuoted(browser.executablePath)
+  config.pengbao = {
+    enabled: true,
+    connectors: settings.connectors,
+    oauthClientId: singleQuoted(oauthClientId)
+  }
+  const patches = [{ id: ROW_ID, config }]
   const body = stringify(patches, { lineWidth: 0 })
   const text = body.endsWith('\n') ? body : `${body}\n`
   return `# Managed by Pengbao Desktop. Do not edit.\n${text}`

@@ -27,12 +27,17 @@ describe('Pengbao bot runtime overlay', () => {
     const settings = defaultBotRuntimeSettings({})
     expect(settings).toEqual({
       connectors: true,
-      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json'
+      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+      browser: { executablePath: '', headless: null }
     })
     const text = pengbaoBotRuntimeOverlayText(settings)
     expect(text.startsWith('# Managed by Pengbao Desktop. Do not edit.\n')).toBe(true)
     expect(text).toContain('id: bot')
     expect(text).toContain('codeMode:\n      enabled: false')
+    expect(text).toContain('browser: false')
+    expect(text).toContain('browserPlugin: \'bot-browser\'')
+    expect(text).not.toContain('browserHeadless')
+    expect(text).not.toContain('browserExecutablePath')
     expect(text).toContain('enabled: true')
     expect(text).toContain('connectors: true')
     expect(text).toContain("oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json'")
@@ -44,6 +49,8 @@ describe('Pengbao bot runtime overlay', () => {
       id: 'bot',
       config: {
         codeMode: { enabled: false },
+        browser: false,
+        browserPlugin: 'bot-browser',
         pengbao: {
           enabled: true,
           connectors: true,
@@ -151,6 +158,83 @@ describe('Pengbao bot runtime overlay', () => {
     await writeFile(settingsPath, '{ not json', 'utf8')
     expect(await readBotRuntimeSettings(home, { PENGBAO_OAUTH_CIMD_CLIENT_ID: 'https://login.example/client.json' }))
       .toEqual(defaultBotRuntimeSettings({ PENGBAO_OAUTH_CIMD_CLIENT_ID: 'https://login.example/client.json' }))
+  })
+
+  it('emits browser runtime settings and omits headless when it follows the platform default', () => {
+    const text = pengbaoBotRuntimeOverlayText({
+      connectors: true,
+      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+      browser: { executablePath: '/opt/chrome', headless: false }
+    })
+    expect(text).toContain('browser: false')
+    expect(text).toContain("browserPlugin: 'bot-browser'")
+    expect(text).toContain('browserHeadless: false')
+    expect(text).toContain("browserExecutablePath: '/opt/chrome'")
+
+    const patches = parse(text, { logLevel: 'silent' }) as any[]
+    expect(patches[0].config).toMatchObject({
+      browser: false,
+      browserPlugin: 'bot-browser',
+      browserHeadless: false,
+      browserExecutablePath: '/opt/chrome'
+    })
+
+    const headlessTrue = pengbaoBotRuntimeOverlayText({
+      connectors: true,
+      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+      browser: { executablePath: '', headless: true }
+    })
+    expect(headlessTrue).toContain('browserHeadless: true')
+    expect(headlessTrue).not.toContain('browserExecutablePath')
+
+    const platformDefault = pengbaoBotRuntimeOverlayText({
+      connectors: true,
+      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+      browser: { executablePath: '', headless: null }
+    })
+    expect(platformDefault).not.toContain('browserHeadless')
+    expect(platformDefault).not.toContain('browserExecutablePath')
+  })
+
+  it('falls back to default browser settings for unsafe executable paths and headless values', async () => {
+    const home = await tempHome()
+    const botsDir = join(home, 'desktop-bots')
+    await mkdir(botsDir, { recursive: true })
+    const settingsPath = join(botsDir, 'settings.json')
+
+    for (const executablePath of [
+      'chrome',
+      '/opt/chrome\n- id: evil',
+      '/opt/chrome\r\n',
+      '/opt/chrome\u0000',
+      '/opt/../chrome',
+      `/opt/${'a'.repeat(1024)}`
+    ]) {
+      await writeFile(settingsPath, JSON.stringify({
+        browser: { executablePath, headless: false }
+      }), 'utf8')
+      const loaded = await readBotRuntimeSettings(home, {})
+      expect(loaded.browser).toEqual({ executablePath: '', headless: false })
+      const text = pengbaoBotRuntimeOverlayText(loaded)
+      expect(text).not.toContain('browserExecutablePath')
+      expect(text).toContain('browserHeadless: false')
+    }
+
+    await writeFile(settingsPath, JSON.stringify({
+      browser: { executablePath: '/opt/chrome', headless: 'yes' }
+    }), 'utf8')
+    expect((await readBotRuntimeSettings(home, {})).browser).toEqual({
+      executablePath: '/opt/chrome',
+      headless: null
+    })
+
+    await writeFile(settingsPath, JSON.stringify({
+      browser: { executablePath: '/opt/chrome', headless: false }
+    }), 'utf8')
+    expect((await readBotRuntimeSettings(home, {})).browser).toEqual({
+      executablePath: '/opt/chrome',
+      headless: false
+    })
   })
 
   it('wires the overlay into app.ts preparation and cleanup', async () => {

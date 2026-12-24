@@ -1,7 +1,7 @@
 import Schema from '@deepseek-ai/schemastery'
-import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import semver from 'semver'
 import { BotPackageError, readBotPackage } from './bot-package.mjs'
 import { CatalogError, createBotCatalogReader } from './catalog.mjs'
@@ -30,6 +30,64 @@ export const Config = Schema.object({
 
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
 const ICON_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+const DEFAULT_OAUTH_CLIENT_ID = 'https://pengbao.ecombus.net/oauth/client.json'
+const RUNTIME_SETTINGS_FILE = 'settings.json'
+const MAX_BROWSER_EXECUTABLE_PATH = 1024
+const BROWSER_PATH_CONTROL_CHAR = /[\u0000-\u001f\u007f]/u
+
+function defaultRuntimeSettings(env = process.env) {
+  const configured = typeof env.PENGBAO_OAUTH_CIMD_CLIENT_ID === 'string'
+    ? env.PENGBAO_OAUTH_CIMD_CLIENT_ID
+    : ''
+  return {
+    connectors: true,
+    oauthClientId: configured || DEFAULT_OAUTH_CLIENT_ID,
+    browser: { executablePath: '', headless: null }
+  }
+}
+
+function isValidBrowserExecutablePath(value) {
+  if (typeof value !== 'string') return false
+  if (value === '') return true
+  if (value.length > MAX_BROWSER_EXECUTABLE_PATH) return false
+  if (BROWSER_PATH_CONTROL_CHAR.test(value)) return false
+  if (!isAbsolute(value)) return false
+  return !value.split(/[\\/]/u).includes('..')
+}
+
+function sanitizeBrowserSettings(value) {
+  const browser = { executablePath: '', headless: null }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return browser
+  if (isValidBrowserExecutablePath(value.executablePath)) browser.executablePath = value.executablePath
+  if (value.headless === null || typeof value.headless === 'boolean') browser.headless = value.headless
+  return browser
+}
+
+/** Read the desktop-owned runtime settings; only the non-sensitive browser choice is adopted. */
+async function readRuntimeSettings(root) {
+  const defaults = defaultRuntimeSettings()
+  let raw
+  try {
+    raw = JSON.parse(await readFile(join(root, RUNTIME_SETTINGS_FILE), 'utf8'))
+  } catch {
+    return defaults
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaults
+  return { ...defaults, browser: sanitizeBrowserSettings(raw.browser) }
+}
+
+/** Atomically write settings.json with mode 0600 using a same-directory temp file. */
+async function writeRuntimeSettings(root, settings) {
+  await mkdir(root, { recursive: true })
+  const target = join(root, RUNTIME_SETTINGS_FILE)
+  const temporary = `${target}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temporary, `${JSON.stringify(settings, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+    await rename(temporary, target)
+  } finally {
+    await rm(temporary, { force: true })
+  }
+}
 
 function catalogReadOptions(request) {
   const params = new URL(request.url).searchParams
@@ -557,6 +615,52 @@ export function createBotsHost(config, deps = {}) {
       } catch (error) {
         return failure(error, 'Could not delete the Bot version.')
       }
+    },
+    async runtimeConfig() {
+      try {
+        return respond(await readRuntimeSettings(config.root))
+      } catch (error) {
+        return failure(error, 'Could not read the Bot runtime config.')
+      }
+    },
+    async setRuntimeConfig(request) {
+      try {
+        const raw = request.body === null ? {} : await readPayload(request)
+        const payload = requireObject(raw, 'Runtime config request is invalid.')
+        const current = await readRuntimeSettings(config.root)
+        let browser = current.browser
+        if (payload.browser !== undefined && payload.browser !== null) {
+          if (typeof payload.browser !== 'object' || Array.isArray(payload.browser)) {
+            throw new DesktopBotsError('browser must be an object.', 400, 'bot/invalid')
+          }
+          const patch = payload.browser
+          const next = { ...browser }
+          if (patch.executablePath !== undefined) {
+            if (!isValidBrowserExecutablePath(patch.executablePath)) {
+              throw new DesktopBotsError(
+                'browser.executablePath must be empty or an absolute path.',
+                400,
+                'bot/invalid'
+              )
+            }
+            next.executablePath = patch.executablePath
+          }
+          if (patch.headless !== undefined) {
+            if (patch.headless !== null && typeof patch.headless !== 'boolean') {
+              throw new DesktopBotsError('browser.headless must be a boolean or null.', 400, 'bot/invalid')
+            }
+            next.headless = patch.headless
+          }
+          browser = next
+        }
+        await writeRuntimeSettings(config.root, { version: 1, browser })
+        return respond({
+          settings: { ...defaultRuntimeSettings(), browser },
+          restartRequired: true
+        })
+      } catch (error) {
+        return failure(error, 'Could not update the Bot runtime config.')
+      }
     }
   }
 
@@ -607,4 +711,7 @@ export function apply(ctx, config) {
   register('/api/desktop-bots/withdraw', ['POST'], 'withdraw')
   register('/api/desktop-bots/status', ['POST'], 'setStatus')
   register('/api/desktop-bots/delete-version', ['POST'], 'deleteVersion')
+  register('/api/desktop-bots/runtime-config', ['GET', 'POST'], request => (
+    request.method === 'GET' ? host.handlers.runtimeConfig(request) : host.handlers.setRuntimeConfig(request)
+  ))
 }
