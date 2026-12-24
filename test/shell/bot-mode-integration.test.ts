@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -29,7 +30,17 @@ it('integrates the Bot mode shell, vendored DS-Bot UI and host-only runtime in t
   await ensureHostBundle()
   const electron: unknown = createRequire(import.meta.url)('electron')
   if (typeof electron !== 'string') throw new Error('Electron executable required')
-  const temporary = await mkdtemp(join(tmpdir(), 'dsh-bot-mode-integration-'))
+  // Windows runners expose Temp as an 8.3 short path (RUNNER~1). dsh-app-boot's
+  // profile resolution matches native real paths with startsWith, so every
+  // directory handed to the Host must be the long spelling from the start.
+  const root = realpathSync.native(resolve('.'))
+  const temporary = realpathSync.native(await mkdtemp(join(tmpdir(), 'dsh-bot-mode-integration-')))
+  expect(root).toBe(realpathSync.native(root))
+  expect(temporary).toBe(realpathSync.native(temporary))
+  if (process.platform === 'win32') {
+    expect(root).not.toMatch(/~\d/u)
+    expect(temporary).not.toMatch(/~\d/u)
+  }
   let passed = false
   try {
     await build({
@@ -42,7 +53,7 @@ it('integrates the Bot mode shell, vendored DS-Bot UI and host-only runtime in t
       logLevel: 'silent',
     })
     const reportPath = join(temporary, 'report.json')
-    const env: NodeJS.ProcessEnv = { ...process.env, DSH_E2E_ROOT: resolve('.'), DSH_E2E_TEMP: temporary, DSH_E2E_REPORT: reportPath }
+    const env: NodeJS.ProcessEnv = { ...process.env, DSH_E2E_ROOT: root, DSH_E2E_TEMP: temporary, DSH_E2E_REPORT: reportPath }
     delete env.ELECTRON_RUN_AS_NODE
     const result = spawnSync(electron, [join(temporary, 'fixture.cjs')], {
       cwd: temporary,

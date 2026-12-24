@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, protocol, session } from 'electron'
-import { DesktopHostProcess } from '../../src/main/shell/backend/host-process'
+import { DesktopHostProcess, redactHostOutput } from '../../src/main/shell/backend/host-process'
 import { DesktopBootSession } from '../../src/main/shell/backend/boot-session'
 import { dispatchAppDocument } from '../../src/main/shell/window/web-document'
 import { assertDesktopSender, DESKTOP_IPC, SCHEME } from '../../src/main/shell/window/ipc'
@@ -14,9 +14,14 @@ import { savedDesktopLocaleValue } from '../../src/main/shell/desktop-locale-pre
 import { installDesktopShortcuts } from '../../src/main/shell/keyboard'
 import { LOOPBACK_SOCKET_FILTER, loopbackSocketHeaderPatch } from '../../src/main/shell/window/loopback-socket-headers'
 
-const root = process.env.DSH_AUTH_UI_ROOT
-const temporary = process.env.DSH_AUTH_UI_TEMP
-if (root === undefined || temporary === undefined) throw new Error('Native fixture directories required')
+const configuredRoot = process.env.DSH_AUTH_UI_ROOT
+const configuredTemporary = process.env.DSH_AUTH_UI_TEMP
+if (configuredRoot === undefined || configuredTemporary === undefined) throw new Error('Native fixture directories required')
+// DSH_HOME, the profile directory and product patch files must use the long
+// spelling of Windows Temp so dsh-app-boot's profile prefixes match Node's
+// native real paths.
+const root = realpathSync.native(configuredRoot)
+const temporary = realpathSync.native(configuredTemporary)
 for (const name of ['userData', 'logs', 'crashDumps'] as const) {
   const path = join(temporary, name)
   mkdirSync(path, { recursive: true })
@@ -32,6 +37,7 @@ const errors: string[] = []
 let window: BrowserWindow | undefined
 let host: DesktopHostProcess | undefined
 let safeMode = false
+const hostOutput: string[] = []
 const watchdog = setTimeout(() => { console.error('Native authentication UI deadline exceeded'); app.exit(2) }, 140_000)
 ipcMain.on('dsh:storage-load-sync', event => { event.returnValue = {} })
 ipcMain.on('dsh:storage-sync', () => undefined)
@@ -142,7 +148,11 @@ async function start(safe: boolean): Promise<void> {
   }
   const current = new DesktopHostProcess({ node: process.execPath, entry: join(root ?? '', 'out/main/host.js'), runtimeDir: root ?? '', projectDir: profile,
     dshHome: home, profile: safe ? SAFE_MODE_PROFILE : 'desktop', primaryRuntime: join(temporary ?? '', 'unused-runtime'),
-    environment: { DSH_DESKTOP_PATCH_FILE: await writeDesktopProductPatch(home, safe ? 'safe' : 'desktop') }
+    environment: { DSH_DESKTOP_PATCH_FILE: await writeDesktopProductPatch(home, safe ? 'safe' : 'desktop') },
+    onOutput: (_source, chunk) => {
+      hostOutput.push(redactHostOutput(chunk))
+      if (hostOutput.length > 200) hostOutput.shift()
+    }
   })
   host = current
   const attempt = (async () => {
@@ -199,6 +209,7 @@ void run().then(async () => {
   window?.destroy(); boot.suspend(); await host?.stop(); clearTimeout(watchdog); app.exit(0)
 }).catch(async (error: unknown) => {
   console.error(error, JSON.stringify(errors))
+  if (hostOutput.length > 0) console.error(hostOutput.join('').slice(-8_000))
   if (window && !window.isDestroyed()) console.error(await window.webContents.executeJavaScript("JSON.stringify({loader:window.__ModuleLoader__?.mode,scripts:[...document.scripts].map(s=>s.src),boot:typeof dshDesktopBoot,bridge:typeof dshDesktop})"))
   window?.destroy(); boot.suspend(); await host?.stop(); clearTimeout(watchdog); app.exit(1)
 })

@@ -17,7 +17,7 @@
  *   - Bot settings form: BotCapabilitiesCard mode toggle
  */
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, protocol, session } from 'electron'
@@ -34,9 +34,13 @@ import { savedDesktopLocaleValue } from '../../src/main/shell/desktop-locale-pre
 import { installDesktopShortcuts } from '../../src/main/shell/keyboard'
 import { LOOPBACK_SOCKET_FILTER, loopbackSocketHeaderPatch } from '../../src/main/shell/window/loopback-socket-headers'
 
-const root = process.env.DSH_E2E_ROOT
-const temporary = process.env.DSH_E2E_TEMP
-if (root === undefined || temporary === undefined) throw new Error('Bot mode fixture directories required')
+const configuredRoot = process.env.DSH_E2E_ROOT
+const configuredTemporary = process.env.DSH_E2E_TEMP
+if (configuredRoot === undefined || configuredTemporary === undefined) throw new Error('Bot mode fixture directories required')
+// DSH_HOME, the profile directory, patch files and the Host's profile
+// resolution must all use one long spelling, never a Windows 8.3 short name.
+const root = realpathSync.native(configuredRoot)
+const temporary = realpathSync.native(configuredTemporary)
 for (const name of ['userData', 'logs', 'crashDumps'] as const) {
   const path = join(temporary, name)
   mkdirSync(path, { recursive: true })
