@@ -10,7 +10,7 @@ globalThis.document = bootstrapDom.window.document
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { createRoot } = await import('react-dom/client')
 
-import { GroupChatPage } from '../packages/pengbao-desktop-bots/src/group-chat.jsx'
+import { GroupChatPage, RoomComposer } from '../packages/pengbao-desktop-bots/src/group-chat.jsx'
 import { BotRpcError } from '../packages/pengbao-desktop-bots/src/bot-runtime.js'
 import { draftKey } from '../packages/pengbao-desktop-bots/src/group-model.js'
 import { resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
@@ -345,6 +345,164 @@ describe('GroupChatPage', () => {
     expect(runtime.send.mock.calls[0][0].text).toBe('@业务 Bot')
     expect(runtime.delegateWork).not.toHaveBeenCalled()
     expect(runtime.delegate_work).not.toHaveBeenCalled()
+  })
+
+  it('mention_with_query_replaces_typed_query', async () => {
+    const memberRoom = { ...room, members: ['b1', 'b2'], admin: 'b1' }
+    const runtime = createFakeRuntime({
+      roomChat: vi.fn(async () => ({ items: [], cursor: null, running: false, speaking: null }))
+    })
+    const store = createFakeStore(snapshotOf({ rooms: [memberRoom] }))
+    await renderGroup({ runtime, store, room: memberRoom })
+
+    const textarea = container.querySelector('[data-role="room-composer"]')
+    await typeInto(textarea, '请 @业', 4)
+    const menu = container.querySelector('[data-mention-menu]')
+    expect(menu).toBeTruthy()
+    await click(menu.querySelector('[data-mention-id="b2"]'))
+    expect(textarea.value).toBe('请 @业务 Bot ')
+
+    await typeInto(textarea, '@业', 2)
+    const menuAfter = container.querySelector('[data-mention-menu]')
+    expect(menuAfter).toBeTruthy()
+    await click(menuAfter.querySelector('[data-mention-id="b2"]'))
+    expect(textarea.value).toBe('@业务 Bot ')
+  })
+
+  it('mention_menu_enter_selects_first_candidate', async () => {
+    const memberRoom = { ...room, members: ['b1', 'b2'], admin: 'b1' }
+    const runtime = createFakeRuntime({
+      roomChat: vi.fn(async () => ({ items: [], cursor: null, running: false, speaking: null }))
+    })
+    const store = createFakeStore(snapshotOf({ rooms: [memberRoom] }))
+    await renderGroup({ runtime, store, room: memberRoom })
+
+    const textarea = container.querySelector('[data-role="room-composer"]')
+    await typeInto(textarea, '@业', 2)
+    await pressEnter(textarea)
+    expect(textarea.value).toBe('@业务 Bot ')
+    expect(runtime.send).not.toHaveBeenCalled()
+  })
+
+  it('user_attachment_names_from_file_and_image_refs', async () => {
+    const runtime = createFakeRuntime({
+      roomChat: vi.fn(async () => ({
+        items: [
+          {
+            id: 'u1',
+            kind: 'user',
+            text: '',
+            time: 1,
+            fileRefs: [{ name: '会议纪要.pdf' }, 'plain.txt'],
+            imageRefs: [{ name: '现场.png' }]
+          },
+          { id: 'u2', kind: 'user', text: '看看', time: 2, files: [{ name: 'bot-style.doc' }] }
+        ],
+        cursor: null,
+        running: false,
+        speaking: null
+      }))
+    })
+    await renderGroup({ runtime })
+    const names = [...container.querySelectorAll('[data-msg-file]')].map(el => el.textContent)
+    expect(names).toEqual(['会议纪要.pdf', 'plain.txt', '现场.png', 'bot-style.doc'])
+  })
+
+  it('cross_part_messages_with_same_id_stay_distinct', async () => {
+    const roomChat = vi.fn()
+      .mockImplementationOnce(async () => ({
+        items: [{ id: '1', sessionId: 's-a', kind: 'user', text: 'A1', time: 1 }],
+        cursor: { part: 1 },
+        running: false,
+        speaking: null
+      }))
+      .mockImplementationOnce(async () => ({
+        items: [{ id: '1', sessionId: 's-b', kind: 'user', text: 'B1', time: 0 }],
+        cursor: null,
+        running: false,
+        speaking: null
+      }))
+      .mockImplementationOnce(async () => ({
+        items: [{ id: '1', sessionId: 's-a', kind: 'user', text: 'A1', time: 1 }],
+        cursor: { part: 1 },
+        running: false,
+        speaking: null
+      }))
+    const runtime = createFakeRuntime({ roomChat })
+    const store = createFakeStore(snapshotOf())
+    await renderGroup({ runtime, store })
+
+    await click(container.querySelector('[data-action="load-earlier"]'))
+    let rows = [...container.querySelectorAll('[data-msg-kind="user"]')]
+    expect(rows).toHaveLength(2)
+    expect(rows.map(row => row.getAttribute('data-msg-key'))).toEqual(['s-b:1', 's-a:1'])
+    expect(container.textContent).toContain('B1')
+    expect(container.textContent).toContain('A1')
+
+    store.emitFeed('room', { roomId: 'r1' })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 240)) })
+    rows = [...container.querySelectorAll('[data-msg-kind="user"]')]
+    expect(rows).toHaveLength(2)
+    expect(rows.map(row => row.getAttribute('data-msg-key'))).toEqual(['s-b:1', 's-a:1'])
+  })
+
+  it('resend_keeps_newer_draft_text', async () => {
+    vi.stubGlobal('crypto', { randomUUID: vi.fn(() => 'retry-id') })
+    const storage = createMemoryStorage()
+    let serverItems = []
+    let attempt = 0
+    const send = vi.fn(async args => {
+      attempt += 1
+      if (attempt === 1) throw new BotRpcError('bot/refused', 'refused', 403)
+      serverItems = [{ id: args.requestId, kind: 'user', text: args.text, requestId: args.requestId, time: 5 }]
+      return { ok: true }
+    })
+    const runtime = createFakeRuntime({
+      roomChat: vi.fn(async () => ({ items: serverItems, cursor: null, running: false, speaking: null })),
+      send
+    })
+    await renderGroup({ runtime, store: createFakeStore(snapshotOf()), draftStorage: storage })
+
+    let textarea = container.querySelector('[data-role="room-composer"]')
+    await typeInto(textarea, '旧消息')
+    await pressEnter(textarea)
+    const retryButton = container.querySelector('[data-action="retry-send"]')
+    expect(retryButton).toBeTruthy()
+
+    textarea = container.querySelector('[data-role="room-composer"]')
+    await typeInto(textarea, '新草稿')
+    await click(retryButton)
+    expect(runtime.send).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-role="room-composer"]').value).toBe('新草稿')
+  })
+
+  it('draft_is_flushed_when_switching_rooms', async () => {
+    const storage = createMemoryStorage()
+    const roomTwo = { ...room, id: 'r2', name: '第二群' }
+    await act(async () => {
+      root.render(h(RoomComposer, {
+        room,
+        bots,
+        t: zhT,
+        onSend: vi.fn(async () => {}),
+        draftStorage: storage
+      }))
+    })
+    await flush()
+    const textarea = container.querySelector('[data-role="room-composer"]')
+    await typeInto(textarea, '未发送草稿')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    await act(async () => {
+      root.render(h(RoomComposer, {
+        room: roomTwo,
+        bots,
+        t: zhT,
+        onSend: vi.fn(async () => {}),
+        draftStorage: storage
+      }))
+    })
+    await flush()
+    expect(storage.getItem(draftKey('r1'))).toBe('未发送草稿')
   })
 
   it('shows_progress_and_stop_controls', async () => {

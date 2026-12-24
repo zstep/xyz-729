@@ -456,6 +456,93 @@ describe('home new group entry', () => {
     expect(container.querySelector('[data-dialog="create-room"]')).toBeNull()
   })
 
+  function createRoomRuntime(overrides = {}) {
+    return {
+      avatar: vi.fn(async () => null),
+      createRoom: vi.fn(async () => ({ id: 'r-new' })),
+      updateRoom: vi.fn(async () => ({ ok: true })),
+      roomChat: vi.fn(async () => ({ items: [], cursor: null, running: false, speaking: null })),
+      send: vi.fn(async () => ({ ok: true })),
+      stopRoomWork: vi.fn(async () => ({ ok: true })),
+      stopMemberWork: vi.fn(async () => ({ ok: true })),
+      ...overrides
+    }
+  }
+
+  async function fillCreateRoomForm(botList, runtime) {
+    const groupNav = createBotGroupNav()
+    await renderElement(h(BotsShell, shellProps(botList, { runtime, groupNav })))
+    await flush()
+    await click(container.querySelector('[data-action="new-group"]'))
+    await flush()
+    await click(memberBox('b1'))
+    await click(memberBox('b2'))
+    await setValue(container.querySelector('[data-field="name"]'), '项目组')
+    await setValue(container.querySelector('[data-field="mode"]'), 'everyone', 'change')
+    await setValue(container.querySelector('[data-field="notice"]'), '欢迎加入')
+    await click(container.querySelector('[data-action="submit-room"]'))
+    await flush()
+    return groupNav
+  }
+
+  it('create_room_applies_mode_and_notice_after_create', async () => {
+    const two = [botFixture({ id: 'b1' }), botFixture({ id: 'b2', name: '业务 Bot' })]
+    const runtime = createRoomRuntime()
+    const groupNav = await fillCreateRoomForm(two, runtime)
+
+    expect(runtime.createRoom).toHaveBeenCalledTimes(1)
+    expect(runtime.createRoom).toHaveBeenCalledWith({
+      members: ['b1', 'b2'],
+      name: '项目组',
+      admin: 'b1',
+      mode: 'everyone',
+      notice: '欢迎加入',
+      greet: true
+    })
+    expect(runtime.updateRoom).toHaveBeenCalledTimes(1)
+    expect(runtime.updateRoom).toHaveBeenCalledWith({
+      id: 'r-new',
+      mode: 'everyone',
+      notice: '欢迎加入'
+    })
+    expect(runtime.updateRoom.mock.invocationCallOrder[0])
+      .toBeGreaterThan(runtime.createRoom.mock.invocationCallOrder[0])
+    expect(groupNav.getSnapshot().roomId).toBe('r-new')
+  })
+
+  it('create_room_update_failure_shows_error', async () => {
+    const two = [botFixture({ id: 'b1' }), botFixture({ id: 'b2', name: '业务 Bot' })]
+    const runtime = createRoomRuntime({
+      updateRoom: vi.fn(async () => {
+        throw new BotRpcError('bot/refused', 'refused', 403)
+      })
+    })
+    const groupNav = await fillCreateRoomForm(two, runtime)
+
+    const dialog = container.querySelector('[data-dialog="create-room"]')
+    expect(dialog).toBeTruthy()
+    expect(dialog.textContent).toContain('模式或公告保存失败')
+    expect(dialog.textContent).toContain(zhT('error.refused'))
+    expect(groupNav.getSnapshot().roomId).toBeNull()
+  })
+
+  it('create_room_without_mode_or_notice_skips_update_room', async () => {
+    const two = [botFixture({ id: 'b1' }), botFixture({ id: 'b2', name: '业务 Bot' })]
+    const runtime = createRoomRuntime()
+    const groupNav = createBotGroupNav()
+    await renderElement(h(BotsShell, shellProps(two, { runtime, groupNav })))
+    await flush()
+    await click(container.querySelector('[data-action="new-group"]'))
+    await flush()
+    await click(memberBox('b1'))
+    await click(memberBox('b2'))
+    await click(container.querySelector('[data-action="submit-room"]'))
+    await flush()
+    expect(runtime.createRoom).toHaveBeenCalledTimes(1)
+    expect(runtime.updateRoom).not.toHaveBeenCalled()
+    expect(groupNav.getSnapshot().roomId).toBe('r-new')
+  })
+
   it('create_dialog_focuses_name_and_escape_closes', async () => {
     const onClose = vi.fn()
     await renderElement(h(CreateRoomDialog, {

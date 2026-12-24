@@ -78,7 +78,8 @@ export function roomPatchOf({ room, name, notice, mode, admin, members, bots } =
   if (typeof notice === 'string' && notice !== baseNotice) patch.notice = notice
   const baseMode = typeof base.mode === 'string' ? base.mode : ''
   if (typeof mode === 'string' && mode !== baseMode) patch.mode = mode
-  const currentAdmin = base.admin ?? null
+  const rawAdmin = typeof base.admin === 'string' ? base.admin.trim() : ''
+  const currentAdmin = rawAdmin !== '' ? rawAdmin : null
   const nextAdmin = admin === undefined || admin === null || admin === ''
     ? null
     : nonEmptyString(admin) || null
@@ -322,7 +323,7 @@ export function CreateRoomDialog({ bots, mainBotId, t, onClose, onCreate, busy }
                 disabled={locked}
                 onChange={event => setAdminChoice(event.target.value)}
               >
-                <option value="">{tr('group.adminNone')}</option>
+                <option value="">{tr('group.adminDefault')}</option>
                 {adminOptions.map(option => (
                   <option key={option.id} value={option.id}>{option.name}</option>
                 ))}
@@ -428,17 +429,23 @@ export function RoomSettingsDialog({ room, bots, t, onClose, onSave, onDelete, b
     event.preventDefault()
     if (!valid || locked) return
     setError('')
+    const patch = roomPatchOf({
+      room: base,
+      name: name.trim(),
+      notice: notice.trim(),
+      mode,
+      admin: admin === '' ? null : admin,
+      members,
+      bots
+    })
+    const changed = Object.keys(patch).some(key => key !== 'id')
+    if (!changed) {
+      if (typeof onClose === 'function') onClose()
+      return
+    }
     setSaving(true)
     try {
-      await onSave?.(roomPatchOf({
-        room: base,
-        name: name.trim(),
-        notice: notice.trim(),
-        mode,
-        admin: admin === '' ? null : admin,
-        members,
-        bots
-      }))
+      await onSave?.(patch)
       if (typeof onClose === 'function') onClose()
     } catch (failure) {
       setError(dialogErrorText(tr, failure))

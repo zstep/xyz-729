@@ -53,24 +53,40 @@ function formatTime(value) {
 function attachmentNames(item) {
   const names = []
   if (!item || typeof item !== 'object') return names
-  const raw = Array.isArray(item.files) ? item.files : []
-  for (const file of raw) {
-    if (typeof file === 'string' && file !== '') names.push(file)
-    else if (file && typeof file === 'object' && typeof file.name === 'string' && file.name !== '') {
-      names.push(file.name)
+  for (const field of ['files', 'fileRefs', 'imageRefs']) {
+    const raw = Array.isArray(item[field]) ? item[field] : []
+    for (const file of raw) {
+      if (typeof file === 'string' && file !== '') names.push(file)
+      else if (file && typeof file === 'object' && typeof file.name === 'string' && file.name !== '') {
+        names.push(file.name)
+      }
     }
   }
   return names
 }
 
-function dedupeById(items) {
+// Message ids are per-session sequence numbers; across parts (sessions) the
+// same seq can appear twice, so identity is the (sessionId, id) pair.
+function itemKey(item) {
+  if (!item || typeof item !== 'object') return ''
+  if (item.outbox === true) {
+    const requestId = item.requestId ?? item.id ?? ''
+    return `outbox:${requestId}`
+  }
+  if (item.id === undefined || item.id === null) return ''
+  const sessionId = typeof item.sessionId === 'string' ? item.sessionId : ''
+  return `${sessionId}:${item.id}`
+}
+
+function dedupeByKey(items) {
   const seen = new Set()
   const out = []
   for (const item of items) {
     if (!item || typeof item !== 'object') continue
-    if (item.id !== undefined && item.id !== null) {
-      if (seen.has(item.id)) continue
-      seen.add(item.id)
+    const key = itemKey(item)
+    if (key !== '') {
+      if (seen.has(key)) continue
+      seen.add(key)
     }
     out.push(item)
   }
@@ -117,6 +133,7 @@ function UserRow({ item, t, onRetry }) {
       className="dshBotsMsgRow dshBotsMsgRowUser"
       data-msg-kind="user"
       data-msg-id={messageId}
+      data-msg-key={itemKey(item)}
     >
       <div className="dshBotsMsgBubble dshBotsMsgBubbleUser">
         {typeof item.text === 'string' && item.text !== ''
@@ -156,10 +173,13 @@ function UserRow({ item, t, onRetry }) {
 function BotRow({ item, bots, t }) {
   const list = Array.isArray(bots) ? bots : []
   const bot = list.find(candidate => candidate && typeof candidate === 'object' && candidate.id === item.botId)
+    ?? list.find(candidate => candidate && typeof candidate === 'object' && candidate.sessionId === item.botId)
   const botName = bot && typeof bot.name === 'string' && bot.name.trim() !== '' ? bot.name.trim() : ''
   const itemName = typeof item.name === 'string' && item.name.trim() !== '' ? item.name.trim() : ''
   const name = botName || itemName || t('group.unknownMember')
-  const color = bot && typeof bot.color === 'string' && bot.color.trim() !== '' ? bot.color : undefined
+  const itemColor = typeof item.color === 'string' && item.color.trim() !== '' ? item.color.trim() : ''
+  const botColor = bot && typeof bot.color === 'string' && bot.color.trim() !== '' ? bot.color.trim() : ''
+  const color = itemColor || botColor || undefined
   const files = attachmentNames(item)
   const messageId = item.id !== undefined && item.id !== null ? String(item.id) : String(item.botId ?? '')
   return (
@@ -167,7 +187,9 @@ function BotRow({ item, bots, t }) {
       className="dshBotsMsgRow dshBotsMsgRowBot"
       data-msg-kind="bot"
       data-msg-id={messageId}
+      data-msg-key={itemKey(item)}
       data-bot-id={typeof item.botId === 'string' ? item.botId : ''}
+      data-bot-name={name}
     >
       <span
         className="dshBotsMsgAvatar"
@@ -204,6 +226,7 @@ function EventRow({ item }) {
       data-msg-kind="event"
       data-event={typeof item.event === 'string' ? item.event : ''}
       data-msg-id={messageId}
+      data-msg-key={itemKey(item)}
     >
       {typeof item.text === 'string' && item.text !== ''
         ? <span className="dshBotsMsgEventText">{item.text}</span>
@@ -219,21 +242,22 @@ export function RoomMessageList({ items, bots, t, onRetry }) {
     if (item.outbox === true) continue
     if (typeof item.requestId === 'string' && item.requestId !== '') serverRequestIds.add(item.requestId)
   }
-  const seenIds = new Set()
+  const seenKeys = new Set()
   const rows = []
   for (const item of list) {
     if (item.outbox === true && typeof item.requestId === 'string' && serverRequestIds.has(item.requestId)) continue
-    if (item.id !== undefined && item.id !== null) {
-      if (seenIds.has(item.id)) continue
-      seenIds.add(item.id)
+    const key = itemKey(item)
+    if (key !== '') {
+      if (seenKeys.has(key)) continue
+      seenKeys.add(key)
     }
     rows.push(item)
   }
   return (
     <ul className="dshBotsRoomMessages" data-role="room-messages">
       {rows.map((item, index) => {
-        const key = item.id !== undefined && item.id !== null
-          ? String(item.id)
+        const key = itemKey(item) !== ''
+          ? itemKey(item)
           : `${item.kind ?? 'row'}-${item.requestId ?? index}`
         if (item.kind === 'user') return <UserRow key={key} item={item} t={t} onRetry={onRetry} />
         if (item.kind === 'event') return <EventRow key={key} item={item} />
@@ -248,36 +272,53 @@ export function RoomComposer({ room, bots, t, disabled, onSend, draftStorage, re
   const roomId = room && typeof room.id === 'string' ? room.id : ''
   const [text, setText] = React.useState(() => loadRoomDraft(draftStorage, roomId))
   const [mention, setMention] = React.useState(null)
+  const [mentionIndex, setMentionIndex] = React.useState(0)
   const [sending, setSending] = React.useState(false)
   const textareaRef = React.useRef(null)
   const draftTimerRef = React.useRef(null)
   const pendingCaretRef = React.useRef(null)
-  const lastResetRef = React.useRef(resetToken)
+  const roomIdRef = React.useRef(roomId)
+  const draftStorageRef = React.useRef(draftStorage)
+  const textRef = React.useRef(text)
+  const initialToken = resetToken && typeof resetToken === 'object' ? resetToken.token : resetToken
+  const lastResetRef = React.useRef(initialToken)
+
+  textRef.current = text
+
+  function flushPendingDraft() {
+    if (draftTimerRef.current === null) return
+    clearTimeout(draftTimerRef.current)
+    draftTimerRef.current = null
+    if (roomIdRef.current !== '') {
+      saveRoomDraft(draftStorageRef.current, roomIdRef.current, textRef.current)
+    }
+  }
 
   React.useEffect(() => {
-    if (draftTimerRef.current !== null) {
-      clearTimeout(draftTimerRef.current)
-      draftTimerRef.current = null
-    }
+    roomIdRef.current = roomId
+    draftStorageRef.current = draftStorage
     setText(loadRoomDraft(draftStorage, roomId))
     setMention(null)
+    setMentionIndex(0)
+    return () => {
+      flushPendingDraft()
+    }
   }, [roomId, draftStorage])
 
   React.useEffect(() => {
-    if (resetToken === undefined) return
-    if (lastResetRef.current === resetToken) return
-    lastResetRef.current = resetToken
+    if (resetToken === undefined || resetToken === null) return
+    const token = typeof resetToken === 'object' ? resetToken.token : resetToken
+    const sentText = resetToken && typeof resetToken === 'object' && typeof resetToken.text === 'string'
+      ? resetToken.text.trim()
+      : null
+    if (lastResetRef.current === token) return
+    lastResetRef.current = token
+    if (sentText !== null && sentText !== '' && textRef.current.trim() !== sentText) return
+    textRef.current = ''
     setText('')
     setMention(null)
     saveRoomDraft(draftStorage, roomId, '')
   }, [resetToken, draftStorage, roomId])
-
-  React.useEffect(() => () => {
-    if (draftTimerRef.current !== null) {
-      clearTimeout(draftTimerRef.current)
-      draftTimerRef.current = null
-    }
-  }, [])
 
   React.useEffect(() => {
     if (pendingCaretRef.current === null || textareaRef.current === null) return
@@ -294,7 +335,7 @@ export function RoomComposer({ room, bots, t, disabled, onSend, draftStorage, re
     if (draftTimerRef.current !== null) clearTimeout(draftTimerRef.current)
     draftTimerRef.current = setTimeout(() => {
       draftTimerRef.current = null
-      saveRoomDraft(draftStorage, roomId, value)
+      saveRoomDraft(draftStorageRef.current, roomIdRef.current, value)
     }, 200)
   }
 
@@ -304,8 +345,10 @@ export function RoomComposer({ room, bots, t, disabled, onSend, draftStorage, re
     const caret = typeof rawCaret === 'number' && rawCaret >= 0 && rawCaret <= next.length
       ? rawCaret
       : next.length
+    textRef.current = next
     setText(next)
     setMention(mentionStateOf(next, caret))
+    setMentionIndex(0)
     scheduleDraftSave(next)
   }
 
@@ -314,11 +357,19 @@ export function RoomComposer({ room, bots, t, disabled, onSend, draftStorage, re
     if (target === null) return
     const name = typeof target.name === 'string' && target.name.trim() !== '' ? target.name.trim() : target.id
     if (typeof name !== 'string' || name === '') return
-    const caret = mention !== null ? mention.end : text.length
-    const result = applyMention(text, caret, name)
+    const start = mention !== null && typeof mention.start === 'number'
+      ? Math.max(0, Math.min(text.length, mention.start))
+      : text.length
+    const end = mention !== null && typeof mention.end === 'number'
+      ? Math.max(start, Math.min(text.length, mention.end))
+      : start
+    const base = text.slice(0, start) + text.slice(end)
+    const result = applyMention(base, start, name)
     pendingCaretRef.current = result.caret
+    textRef.current = result.text
     setText(result.text)
     setMention(null)
+    setMentionIndex(0)
     scheduleDraftSave(result.text)
   }
 
@@ -335,9 +386,10 @@ export function RoomComposer({ room, bots, t, disabled, onSend, draftStorage, re
     setSending(true)
     try {
       await onSend({ text: value, requestId })
+      textRef.current = ''
       setText('')
       setMention(null)
-      saveRoomDraft(draftStorage, roomId, '')
+      saveRoomDraft(draftStorageRef.current, roomIdRef.current, '')
     } catch {
       // Keep the draft so the user can retry or edit the message.
     } finally {
@@ -345,24 +397,49 @@ export function RoomComposer({ room, bots, t, disabled, onSend, draftStorage, re
     }
   }
 
+  const candidates = mention !== null ? mentionCandidates(room, bots, mention.query) : []
+  const showMentions = mention !== null && candidates.length > 0
+  const activeMentionIndex = candidates.length > 0 ? Math.min(mentionIndex, candidates.length - 1) : 0
+  const isDisabled = disabled === true || sending
+
   function handleKeyDown(event) {
-    if (event.key !== 'Enter' || event.shiftKey) return
     const native = event.nativeEvent
-    if (event.isComposing === true || (native && native.isComposing === true)) return
-    if (native && native.keyCode === 229) return
+    const composing = event.isComposing === true
+      || (native && native.isComposing === true)
+      || (native && native.keyCode === 229)
+    if (showMentions && !composing) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMention(null)
+        return
+      }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        setMentionIndex(index => (index + 1) % candidates.length)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        setMentionIndex(index => (index - 1 + candidates.length) % candidates.length)
+        return
+      }
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault()
+        selectMention(candidates[activeMentionIndex] ?? candidates[0])
+        return
+      }
+    }
+    if (event.key !== 'Enter' || event.shiftKey) return
+    if (composing) return
     event.preventDefault()
     void submit()
   }
-
-  const candidates = mention !== null ? mentionCandidates(room, bots, mention.query) : []
-  const showMentions = mention !== null && candidates.length > 0
-  const isDisabled = disabled === true || sending
 
   return (
     <div className="dshBotsRoomComposer" data-role="room-composer-area">
       {showMentions ? (
         <div className="dshBotsMentionMenu" role="listbox" data-mention-menu aria-label={t('group.mentionLabel')}>
-          {candidates.map(bot => {
+          {candidates.map((bot, index) => {
             const botName = typeof bot.name === 'string' && bot.name.trim() !== '' ? bot.name.trim() : bot.id
             return (
               <button
@@ -370,7 +447,9 @@ export function RoomComposer({ room, bots, t, disabled, onSend, draftStorage, re
                 type="button"
                 className="dshBotsMentionItem"
                 role="option"
+                aria-selected={index === activeMentionIndex}
                 data-mention-id={bot.id}
+                data-mention-active={index === activeMentionIndex ? 'true' : undefined}
                 onClick={() => selectMention(bot)}
               >
                 {botName}
@@ -461,7 +540,7 @@ export function GroupChatPage({
   const [loadingEarlier, setLoadingEarlier] = React.useState(false)
   const [outbox, setOutbox] = React.useState([])
   const [actionError, setActionError] = React.useState(null)
-  const [resetToken, setResetToken] = React.useState(0)
+  const [resetToken, setResetToken] = React.useState({ token: 0, text: '' })
   const [infoOpen, setInfoOpen] = React.useState(false)
   const mountedRef = React.useRef(false)
   const refreshTimerRef = React.useRef(null)
@@ -479,10 +558,13 @@ export function GroupChatPage({
 
   const applyHead = React.useCallback((page, updateCursor) => {
     const incoming = Array.isArray(page?.items) ? page.items.filter(item => item && typeof item === 'object') : []
-    const incomingIds = new Set(incoming.map(item => item.id).filter(id => id !== undefined && id !== null))
+    const incomingKeys = new Set(incoming.map(item => itemKey(item)).filter(key => key !== ''))
     setItems(prev => {
-      const older = prev.filter(item => !incomingIds.has(item?.id))
-      return dedupeById([...older, ...incoming])
+      const older = prev.filter(item => {
+        const key = itemKey(item)
+        return key === '' || !incomingKeys.has(key)
+      })
+      return dedupeByKey([...older, ...incoming])
     })
     if (updateCursor) {
       setCursor(page && page.cursor !== undefined && page.cursor !== null ? page.cursor : null)
@@ -590,7 +672,7 @@ export function GroupChatPage({
       const page = await runtime.roomChat({ roomId, cursor })
       if (!mountedRef.current) return
       const incoming = Array.isArray(page?.items) ? page.items.filter(item => item && typeof item === 'object') : []
-      setItems(prev => dedupeById([...incoming, ...prev]))
+      setItems(prev => dedupeByKey([...incoming, ...prev]))
       setCursor(page && page.cursor !== undefined && page.cursor !== null && page.cursor !== '' ? page.cursor : null)
       if (page && Object.prototype.hasOwnProperty.call(page, 'running')) setRunning(page.running === true)
       if (page && Object.prototype.hasOwnProperty.call(page, 'speaking')) {
@@ -627,11 +709,10 @@ export function GroupChatPage({
     }
     setOutbox(prev => prev.filter(item => item.requestId !== requestId))
     if (mountedRef.current) {
-      saveRoomDraft(draftStorage, roomId, '')
-      setResetToken(token => token + 1)
+      setResetToken(prev => ({ token: prev.token + 1, text }))
       await refreshHead()
     }
-  }, [runtime, room?.sessionId, roomId, draftStorage, refreshHead])
+  }, [runtime, room?.sessionId, roomId, refreshHead])
 
   const retrySend = React.useCallback(item => {
     const requestId = typeof item?.requestId === 'string' && item.requestId !== ''

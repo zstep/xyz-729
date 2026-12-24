@@ -923,7 +923,6 @@ export function BotHomePage({
   onLinkSession,
   onOpenSession,
   onOpenRoom,
-  onNewGroup,
   notice
 }) {
   void pendingMenuAction
@@ -1053,17 +1052,42 @@ export function BotHomePage({
   const handleCreateRoom = React.useCallback(async draft => {
     if (!runtime || typeof runtime.createRoom !== 'function') throw new Error(t('error.failed'))
     const created = await runtime.createRoom(draft)
+    const roomId = typeof created?.id === 'string'
+      ? created.id
+      : typeof created?.roomId === 'string'
+        ? created.roomId
+        : ''
+    // The host's create-room endpoint currently forwards only members/name/
+    // admin/avatar; apply mode and notice afterwards via update-room.
+    const mode = draft && typeof draft.mode === 'string' && draft.mode !== '' && draft.mode !== 'admin'
+      ? draft.mode
+      : ''
+    const notice = draft && typeof draft.notice === 'string' ? draft.notice.trim() : ''
+    if (roomId !== '' && (mode !== '' || notice !== '')) {
+      if (typeof runtime.updateRoom !== 'function') {
+        throw new Error(t('group.createSettingsFailed', { message: t('error.failed') }))
+      }
+      try {
+        await runtime.updateRoom({
+          id: roomId,
+          ...(mode !== '' ? { mode } : {}),
+          ...(notice !== '' ? { notice } : {})
+        })
+      } catch (failure) {
+        try {
+          if (store && typeof store.refreshBots === 'function') await store.refreshBots()
+        } catch {
+          // The room already exists; refreshing the list is best-effort.
+        }
+        throw new Error(t('group.createSettingsFailed', { message: errorMessage(t, failure) }))
+      }
+    }
     try {
       if (store && typeof store.refreshBots === 'function') await store.refreshBots()
     } catch {
       // The room already exists; refreshing the list is best-effort.
     }
     setCreateRoomOpen(false)
-    const roomId = typeof created?.id === 'string'
-      ? created.id
-      : typeof created?.roomId === 'string'
-        ? created.roomId
-        : ''
     if (roomId !== '' && typeof onOpenRoom === 'function') onOpenRoom(roomId)
     return created
   }, [runtime, store, onOpenRoom, t])
@@ -1305,7 +1329,6 @@ export function BotsShell(props = {}) {
     historySlot,
     menuActionStore,
     onOpenRoom,
-    onOpenRoomSettings,
     onOpenRoomBoard,
     groupNav,
     now

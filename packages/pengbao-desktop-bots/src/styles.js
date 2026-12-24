@@ -871,6 +871,8 @@ body[data-ds-dark-theme] .dshBotsRoomStatus_needs_you {
 .dshBotsSidebarTempBtn:focus-visible,
 .dshBotsSidebarBotHead:focus-visible,
 .dshBotsRoomRow:focus-visible,
+.dshBotsMentionItem:focus-visible,
+.dshBotsRoomInfoTab:focus-visible,
 .dshBotsMenuItem:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
