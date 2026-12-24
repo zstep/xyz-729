@@ -37,6 +37,7 @@ const ACTIVE_WORK_STATUSES = new Set([
   'needs_verification',
   'stopping'
 ])
+const TERMINAL_WORK_STATUSES = new Set(['done', 'failed', 'stopped'])
 
 const OVERVIEW_LIMIT = 50
 
@@ -107,13 +108,15 @@ function normalizeStageTask(task, index) {
   const botId = typeof task.botId === 'string' ? task.botId : ''
   const text = typeof task.task === 'string' ? task.task : ''
   const status = textStatus(task.status) || 'pending'
-  const result = typeof task.result === 'string' && task.result !== '' ? task.result : undefined
+  // The host writes its progress / failure text to `note`; `result` is kept for
+  // older data and hand-built goals.
+  const result = firstText(task.note, task.result)
   return {
     id,
     botId,
     task: text,
     status,
-    ...(result === undefined ? {} : { result })
+    ...(result === '' ? {} : { result })
   }
 }
 
@@ -148,10 +151,15 @@ function normalizeEvent(event) {
   return out
 }
 
+const GOAL_FIELDS = ['id', 'title', 'brief', 'objective', 'acceptance', 'constraints', 'stages', 'current', 'events']
+
 function normalizeGoal(goal) {
   if (!isObject(goal) || Object.keys(goal).length === 0) return null
   const rawStatus = textStatus(goal.status)
-  const status = GOAL_STATUSES.has(rawStatus) ? rawStatus : 'drafting'
+  const validStatus = GOAL_STATUSES.has(rawStatus)
+  const hasFields = GOAL_FIELDS.some(key => goal[key] !== undefined && goal[key] !== null)
+  if (!validStatus && !hasFields) return null
+  const status = validStatus ? rawStatus : 'drafting'
   const current = optionalStamp(goal.current)
   const stages = Array.isArray(goal.stages)
     ? goal.stages.filter(isObject).map(normalizeStage)
@@ -231,7 +239,11 @@ function isActiveWork(work) {
   if (!isObject(work)) return false
   if (work.state === 'active') return true
   if (work.state === 'terminal') return false
-  return ACTIVE_WORK_STATUSES.has(textStatus(work.status))
+  const status = textStatus(work.status)
+  if (ACTIVE_WORK_STATUSES.has(status)) return true
+  // Unknown / missing status (e.g. legacy rows) stays open rather than
+  // disappearing into the finished list.
+  return !TERMINAL_WORK_STATUSES.has(status)
 }
 
 export function buildRoomBoard({ room, works = [], inbox = null, bots = [] } = {}) {
@@ -347,9 +359,13 @@ export function buildTaskOverview({ rooms = [], works = [], bots = [], inbox = n
   }
 
   const candidates = []
-  const add = (item, open, ref) => {
-    candidates.push({ item, open, ref })
+  const add = (item, open, keys = []) => {
+    candidates.push({ item, open, keys: keys.filter(key => typeof key === 'string' && key !== '') })
   }
+  const workKeysOf = (ref, workId) => [
+    ...(ref === undefined ? [] : [`ref:${ref}`]),
+    ...(workId === undefined ? [] : [`work:${workId}`])
+  ]
 
   for (const room of roomList) {
     const roomId = idOf(room.id)
@@ -370,7 +386,7 @@ export function buildTaskOverview({ rooms = [], works = [], bots = [], inbox = n
         ...roomFields,
         source: 'goal',
         updatedAt: goal.updatedAt || stampOf(room.updatedAt)
-      }, !GOAL_TERMINAL_STATUSES.has(goal.status), undefined)
+      }, !GOAL_TERMINAL_STATUSES.has(goal.status))
     }
 
     for (const [key, raw] of taskEntriesOf(room.tasks)) {
@@ -378,6 +394,9 @@ export function buildTaskOverview({ rooms = [], works = [], bots = [], inbox = n
       const taskId = idOf(raw.id) ?? key
       const botId = idOf(raw.botId)
       const ref = normalizeWorkRef(raw.workRef ?? raw.ref)
+      // The host does not write workRef on room tasks yet; only tasks that
+      // carry an explicit workRef / workId are linked back to their work.
+      const linkedWorkId = idOf(raw.workId)
       const status = textStatus(raw.status)
       add({
         key: `task:${roomId ?? ''}:${taskId}`,
@@ -388,7 +407,7 @@ export function buildTaskOverview({ rooms = [], works = [], bots = [], inbox = n
         ...(ref === undefined ? {} : { workRef: ref }),
         source: 'task',
         updatedAt: stampOf(raw.updatedAt ?? raw.startedAt)
-      }, !TERMINAL_GROUP_TASK_STATUSES.has(status), ref)
+      }, !TERMINAL_GROUP_TASK_STATUSES.has(status), workKeysOf(ref, linkedWorkId))
     }
 
     if (Array.isArray(room.todos)) {
@@ -402,7 +421,7 @@ export function buildTaskOverview({ rooms = [], works = [], bots = [], inbox = n
           ...roomFields,
           source: 'todo',
           updatedAt: stampOf(raw.updatedAt ?? raw.createdAt)
-        }, true, undefined)
+        }, true)
       })
     }
   }
@@ -428,27 +447,36 @@ export function buildTaskOverview({ rooms = [], works = [], bots = [], inbox = n
       ...(ref === undefined ? {} : { workRef: ref }),
       source: 'work',
       updatedAt: stampOf(raw.updatedAt ?? raw.finishedAt ?? raw.createdAt)
-    }, isActiveWork(raw), ref)
+    }, isActiveWork(raw), workKeysOf(ref, idOf(raw.id) ?? idOf(raw.workId)))
   })
 
-  // A workRef identifies the same piece of work across sources: keep one row,
-  // preferring the work projection over group tasks / goals and the newest row
-  // otherwise.
+  // Only explicit links (workRef / workId) identify the same piece of work
+  // across sources: keep one row, preferring the work projection over group
+  // tasks and the newest row otherwise. Tasks without a link stay separate rows.
   const kept = []
-  const indexByRef = new Map()
+  const indexByKey = new Map()
   for (const candidate of candidates) {
-    const ref = candidate.ref
-    if (ref === undefined) {
+    let existing = -1
+    for (const key of candidate.keys) {
+      const index = indexByKey.get(key)
+      if (index !== undefined) {
+        existing = index
+        break
+      }
+    }
+    if (existing === -1) {
+      const index = kept.length
       kept.push(candidate)
+      for (const key of candidate.keys) {
+        if (!indexByKey.has(key)) indexByKey.set(key, index)
+      }
       continue
     }
-    const existing = indexByRef.get(ref)
-    if (existing === undefined) {
-      indexByRef.set(ref, kept.length)
-      kept.push(candidate)
-      continue
+    const chosen = pickCandidate(kept[existing], candidate)
+    kept[existing] = chosen
+    for (const key of candidate.keys) {
+      if (!indexByKey.has(key)) indexByKey.set(key, existing)
     }
-    kept[existing] = pickCandidate(kept[existing], candidate)
   }
 
   const open = []
@@ -473,6 +501,23 @@ export function overviewCounts(overview) {
     for (const item of list) {
       if (!isObject(item)) continue
       if (Object.prototype.hasOwnProperty.call(counts, item.state)) counts[item.state] += 1
+    }
+  }
+  return counts
+}
+
+// Six-state counts split by origin: `tasks` (goals, group tasks and to-dos)
+// and `works` (delegated work). The two stay separate because room tasks do
+// not always carry a workRef to link them to a work yet.
+export function overviewSourceCounts(overview) {
+  const counts = { tasks: emptyCounts(), works: emptyCounts() }
+  if (!isObject(overview)) return counts
+  for (const list of [overview.open, overview.recent]) {
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      if (!isObject(item)) continue
+      const bucket = item.source === 'work' ? counts.works : counts.tasks
+      if (Object.prototype.hasOwnProperty.call(bucket, item.state)) bucket[item.state] += 1
     }
   }
   return counts

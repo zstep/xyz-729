@@ -132,6 +132,15 @@ function eventLabel(t, event) {
   return text || nonEmptyString(event?.kind)
 }
 
+function formatClock(value) {
+  const stamp = Number(value)
+  if (!Number.isFinite(stamp) || stamp <= 0) return ''
+  const date = new Date(stamp)
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
+
 function boardErrorText(t, error) {
   if (error !== null && typeof error === 'object') {
     const message = typeof error.message === 'string' ? error.message.trim() : ''
@@ -500,7 +509,12 @@ export function RoomTasksPanel({ room, board, bots, t, runtime, onChanged, busy 
         <div className="dshBotsBoardTaskHead">
           <span className="dshBotsBoardTaskId">{`#${id}`}</span>
           <span className="dshBotsBoardTaskOwner">{ownerNameOf(task, bots, tr)}</span>
-          <span className="dshBotsBadge dshBotsBoardState" data-task-state-badge={state}>{stateLabel(tr, state)}</span>
+          <span
+            className={`dshBotsBadge dshBotsBoardState dshBotsCollabState dshBotsCollabState-${state}`}
+            data-task-state-badge={state}
+          >
+            {stateLabel(tr, state)}
+          </span>
         </div>
         {nonEmptyString(task.goal) !== '' ? (
           <p className="dshBotsBoardTaskGoal">{task.goal}</p>
@@ -674,7 +688,9 @@ export function RoomTasksPanel({ room, board, bots, t, runtime, onChanged, busy 
                   <span className="dshBotsBoardTaskId">{ref !== '' ? `#${ref}` : ''}</span>
                   <span className="dshBotsBoardTaskOwner">{owner}</span>
                   <span className="dshBotsBoardWorkTitle">{title}</span>
-                  <span className="dshBotsBadge dshBotsBoardState">{stateLabel(tr, state)}</span>
+                  <span className={`dshBotsBadge dshBotsBoardState dshBotsCollabState dshBotsCollabState-${state}`}>
+                    {stateLabel(tr, state)}
+                  </span>
                 </li>
               )
             })}
@@ -685,7 +701,7 @@ export function RoomTasksPanel({ room, board, bots, t, runtime, onChanged, busy 
   )
 }
 
-export function RoomGoalPanel({ room, board, t, runtime, onChanged, busy, bots }) {
+export function RoomGoalPanel({ room, board, t, runtime, onChanged, busy, bots, mainBotIds }) {
   const tr = typeof t === 'function' ? t : (key, params) => resolveMessage('zh', key, params)
   const base = React.useMemo(() => (isObject(room) ? room : {}), [room])
   const roomId = nonEmptyString(base.id)
@@ -783,11 +799,15 @@ export function RoomGoalPanel({ room, board, t, runtime, onChanged, busy, bots }
       ? botList.some(bot => bot.id === adminId)
       : memberIds.has(adminId)
   )
+  const mainIdSet = new Set(Array.isArray(mainBotIds) ? mainBotIds.filter(id => typeof id === 'string' && id !== '') : [])
   const mainPresent = botList.some(bot => (
-    (bot.main === true || bot.isMain === true || bot.role === '主理 Bot')
+    (mainIdSet.has(bot.id) || bot.main === true || bot.isMain === true || bot.role === '主理 Bot')
     && (memberIds.size === 0 || memberIds.has(bot.id))
   ))
-  const showOperatorHint = !adminPresent && !mainPresent
+  // Only drafting (goal-draft) and resume need an admin Bot; pause, stop and
+  // clear are allowed for the user without one.
+  const needsOperator = goalStatus === null || goalStatus === 'drafting' || goalStatus === 'paused'
+  const showOperatorHint = needsOperator && !adminPresent && !mainPresent
 
   const statusBadge = goalStatus !== null
     ? (
@@ -903,7 +923,7 @@ export function RoomGoalPanel({ room, board, t, runtime, onChanged, busy, bots }
                       <ul className="dshBotsBoardStageTasks">
                         {stageTasks.map((task, taskIndex) => {
                           const taskStatus = nonEmptyString(task.status) || 'pending'
-                          const taskResult = nonEmptyString(task.result)
+                          const taskResult = nonEmptyString(task.result) || nonEmptyString(task.note)
                           const botName = nonEmptyString(task.botName)
                             || botNameOf(bots, task.botId)
                             || nonEmptyString(task.botId)
@@ -941,18 +961,35 @@ export function RoomGoalPanel({ room, board, t, runtime, onChanged, busy, bots }
           <div className="dshBotsBoardGoalSection" data-goal-timeline>
             <h5 className="dshBotsBoardGoalLabel">{tr('board.goal.events')}</h5>
             <ul className="dshBotsBoardEvents">
-              {events.map((event, index) => (
-                <li
-                  key={`${event.at ?? index}-${index}`}
-                  className="dshBotsBoardEvent"
-                  data-goal-event={event.kind}
-                >
-                  <span>{eventLabel(tr, event)}</span>
-                  {nonEmptyString(event.by) !== '' ? (
-                    <span className="dshBotsBoardEventBy">{` · ${event.by}`}</span>
-                  ) : null}
-                </li>
-              ))}
+              {events.map((event, index) => {
+                const label = eventLabel(tr, event)
+                const eventText = nonEmptyString(event.text)
+                const at = formatClock(event.at)
+                return (
+                  <li
+                    key={`${event.at ?? index}-${index}`}
+                    className="dshBotsBoardEvent"
+                    data-goal-event={event.kind}
+                  >
+                    <span>{label}</span>
+                    {eventText !== '' && eventText !== label ? (
+                      <span className="dshBotsBoardEventText" data-goal-event-text>{` · ${eventText}`}</span>
+                    ) : null}
+                    {nonEmptyString(event.by) !== '' ? (
+                      <span className="dshBotsBoardEventBy">{` · ${event.by}`}</span>
+                    ) : null}
+                    {at !== '' ? (
+                      <time
+                        className="dshBotsBoardEventTime"
+                        dateTime={new Date(Number(event.at)).toISOString()}
+                        data-goal-event-time
+                      >
+                        {` · ${at}`}
+                      </time>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
           </div>
         ) : null}
@@ -1069,7 +1106,20 @@ export function RoomBoardDialog({ room, bots, works, state, runtime, t, onClose,
     if (Array.isArray(works?.items)) return works.items
     return []
   }, [works])
-  const inbox = isObject(state) ? state.inbox : null
+  const inbox = isObject(state) ? (state.inbox ?? state.live?.inbox ?? null) : null
+  const mainBotIds = React.useMemo(() => {
+    if (!isObject(state)) return []
+    const ids = []
+    if (Array.isArray(state.mainBotIds)) {
+      for (const id of state.mainBotIds) {
+        if (typeof id === 'string' && id !== '' && !ids.includes(id)) ids.push(id)
+      }
+    }
+    if (typeof state.mainBotId === 'string' && state.mainBotId !== '' && !ids.includes(state.mainBotId)) {
+      ids.push(state.mainBotId)
+    }
+    return ids
+  }, [state])
   const board = React.useMemo(
     () => buildRoomBoard({ room: base, works: worksList, inbox, bots }),
     [base, worksList, inbox, bots]
@@ -1130,6 +1180,7 @@ export function RoomBoardDialog({ room, bots, works, state, runtime, t, onClose,
               room={base}
               board={board}
               bots={bots}
+              mainBotIds={mainBotIds}
               t={tr}
               runtime={runtime}
               onChanged={onChanged}

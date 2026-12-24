@@ -113,7 +113,7 @@ function activeGoal() {
         status: 'active',
         tasks: [
           { id: 'gt1', botId: 'b2', task: '收集数据', status: 'working' },
-          { id: 'gt2', botId: 'b1', task: '写脚本', status: 'reported', result: '脚本已就绪' }
+          { id: 'gt2', botId: 'b1', task: '写脚本', status: 'reported', note: '脚本已就绪' }
         ]
       },
       {
@@ -122,7 +122,7 @@ function activeGoal() {
         acceptance: '上线运行',
         status: 'pending',
         tasks: [
-          { id: 'gt3', botId: 'b2', task: '部署', status: 'pending' }
+          { id: 'gt3', botId: 'b2', task: '部署', status: 'pending', result: '旧字段结果' }
         ]
       }
     ],
@@ -299,6 +299,60 @@ describe('RoomTasksPanel', () => {
   })
 })
 
+describe('RoomTasksPanel view responses and errors', () => {
+  it('task_actions_parse_view_rooms_and_show_errors', async () => {
+    const room = tasksRoomOf()
+    const board = buildRoomBoard({ room, works: [], bots })
+    const updatedRoom = {
+      ...room,
+      tasks: {
+        ...room.tasks,
+        t_1: {
+          ...room.tasks.t_1,
+          notes: [{ at: 9, by: 'user', text: '服务端备注' }]
+        }
+      }
+    }
+    const runtime = createFakeRuntime({
+      taskNote: vi.fn(async () => ({ rooms: [updatedRoom] })),
+      taskCancel: vi.fn(async () => {
+        throw new BotRpcError('bot/read-only', 'read only')
+      })
+    })
+    const onChanged = vi.fn(async () => {})
+    await renderElement(h(RoomTasksPanel, {
+      room,
+      board,
+      bots,
+      t: zhT,
+      runtime,
+      onChanged
+    }))
+    await flush()
+
+    const row = id => container.querySelector(`[data-task-id="${id}"]`)
+    await click(row('t_1').querySelector('[data-action="task-note-open"]'))
+    await typeInto(row('t_1').querySelector('[data-field="task-note"]'), '本地备注')
+    await click(row('t_1').querySelector('[data-action="task-note-submit"]'))
+    await flush()
+    expect(runtime.taskNote).toHaveBeenCalledWith({ roomId: 'r1', id: 't_1', text: '本地备注' })
+    // The returned view room replaces the local task list.
+    expect(row('t_1').textContent).toContain('服务端备注')
+    expect(row('t_1').textContent).not.toContain('本地备注')
+
+    await click(row('t_1').querySelector('[data-action="task-cancel"]'))
+    await click(row('t_1').querySelector('[data-action="task-cancel-confirm"]'))
+    await flush()
+    expect(runtime.taskCancel).toHaveBeenCalledWith({ roomId: 'r1', id: 't_1' })
+    const error = container.querySelector('[data-board-error]')
+    expect(error).toBeTruthy()
+    expect(error.textContent.trim()).not.toBe('')
+    // A failed cancel leaves the task open.
+    expect(row('t_1').getAttribute('data-task-state')).toBe('running')
+    expect(row('t_1').querySelector('[data-action="task-cancel"]')).toBeTruthy()
+  })
+})
+
 describe('RoomTodosPanel', () => {
   it('todos_toggle_remove_clear', async () => {
     const room = tasksRoomOf()
@@ -412,6 +466,7 @@ describe('RoomGoalPanel', () => {
     expect(stage2.textContent).toContain('阶段二')
     expect(stage2.textContent).toContain('上线运行')
     expect(stage2.textContent).toContain('部署')
+    expect(stage2.textContent).toContain('旧字段结果')
 
     // Timeline shows only the most recent 10 events.
     const events = container.querySelectorAll('[data-goal-event]')
@@ -497,6 +552,30 @@ describe('RoomGoalPanel', () => {
     const alert = container.querySelector('[role="alert"]')
     expect(alert).toBeTruthy()
     expect(alert.textContent).toContain('Only the user, a Main Bot, or the admin')
+  })
+
+  it('goal_control_uses_returned_view_room', async () => {
+    const room = { ...baseRoom, goal: activeGoal() }
+    const pausedRoom = { ...room, goal: { ...activeGoal(), status: 'paused' } }
+    const runtime = createFakeRuntime({
+      goalControl: vi.fn(async () => ({ rooms: [pausedRoom] }))
+    })
+    const onChanged = vi.fn(async () => {})
+    await renderElement(h(RoomGoalPanel, {
+      room,
+      board: buildRoomBoard({ room, works: [], bots }),
+      bots,
+      t: zhT,
+      runtime,
+      onChanged
+    }))
+    await flush()
+    await click(container.querySelector('[data-action="goal-pause"]'))
+    await flush()
+    expect(runtime.goalControl).toHaveBeenCalledWith({ roomId: 'r1', goalId: 'g1', action: 'pause' })
+    expect(container.querySelector('[data-goal-status="paused"]').textContent).toContain('已暂停')
+    expect(container.querySelector('[data-action="goal-resume"]')).toBeTruthy()
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('goal_error_does_not_optimistically_overwrite', async () => {

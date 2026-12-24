@@ -6,6 +6,7 @@ import {
   buildTaskOverview,
   goalSummary,
   overviewCounts,
+  overviewSourceCounts,
   taskStateOfGroupTask
 } from '../packages/pengbao-desktop-bots/src/task-board-model.js'
 
@@ -139,6 +140,8 @@ describe('task-board-model', () => {
     expect(goalSummary({ goal: [] })).toBeNull()
     expect(goalSummary({ goal: {} })).toBeNull()
     expect(goalSummary({ goal: 'bad' })).toBeNull()
+    expect(goalSummary({ goal: { foo: 1 } })).toBeNull()
+    expect(goalSummary({ goal: { status: 'bogus' } })).toBeNull()
 
     // An old goal without stages must not throw and gets every default field.
     const old = goalSummary({ goal: { id: 'g0', status: 'drafting' } })
@@ -174,8 +177,9 @@ describe('task-board-model', () => {
             acceptance: '能跑通',
             status: 'passed',
             tasks: [
-              { id: 't1', botId: 'b2', task: '写脚本', status: 'done', result: '已跑通' },
-              { id: 't2', botId: 'b1', task: '验收', status: 'working' }
+              { id: 't1', botId: 'b2', task: '写脚本', status: 'done', note: '已跑通' },
+              { id: 't2', botId: 'b1', task: '验收', status: 'working', result: '旧字段兼容' },
+              { id: 't3', botId: 'b2', task: '汇报', status: 'reported', note: '宿主备注', result: '旧结果' }
             ]
           },
           { title: '阶段二', acceptance: '正式上线', status: 'pending', tasks: [] }
@@ -190,7 +194,8 @@ describe('task-board-model', () => {
     expect(summary.stages[0].status).toBe('done')
     expect(summary.stages[0].tasks).toEqual([
       { id: 't1', botId: 'b2', task: '写脚本', status: 'done', result: '已跑通' },
-      { id: 't2', botId: 'b1', task: '验收', status: 'working' }
+      { id: 't2', botId: 'b1', task: '验收', status: 'working', result: '旧字段兼容' },
+      { id: 't3', botId: 'b2', task: '汇报', status: 'reported', result: '宿主备注' }
     ])
     expect(summary.stages[1]).toEqual({
       id: 'stage-2',
@@ -337,6 +342,24 @@ describe('task-board-model', () => {
     })
     expect(overview.recent[2]).toMatchObject({ title: '目标二', roomId: 'r2', roomName: '运营组' })
 
+    const sourceCounts = overviewSourceCounts(overview)
+    expect(sourceCounts.tasks).toEqual({
+      planned: 2,
+      running: 2,
+      needs_you: 0,
+      waiting_external: 0,
+      done: 2,
+      cancelled: 0
+    })
+    expect(sourceCounts.works).toEqual({
+      planned: 0,
+      running: 2,
+      needs_you: 0,
+      waiting_external: 0,
+      done: 1,
+      cancelled: 0
+    })
+
     const counts = overviewCounts(overview)
     expect(Object.keys(counts)).toEqual(TASK_STATES)
     expect(counts).toEqual({
@@ -371,6 +394,54 @@ describe('task-board-model', () => {
     expect(big.recent).toHaveLength(50)
     expect(big.open[0].updatedAt).toBe(59)
     expect(big.recent[0].updatedAt).toBe(59)
+  })
+
+  it('overview_links_tasks_by_work_id_and_keeps_unlinked_tasks_separate', () => {
+    const bots = [{ id: 'b2', name: '业务 Bot' }]
+    const room = {
+      id: 'r1',
+      name: '项目组',
+      // Host room tasks carry neither workRef nor workId by default; only the
+      // explicitly linked one is deduplicated against its work.
+      tasks: {
+        tLinked: { id: 'tLinked', botId: 'b2', goal: '按 workId 关联', status: 'active', workId: 'w10', startedAt: 1, updatedAt: 50 },
+        tFree: { id: 'tFree', botId: 'b2', goal: '宿主真实任务', status: 'active', startedAt: 2, updatedAt: 60 }
+      }
+    }
+    const works = [
+      { id: 'w10', ref: 'W10', botId: 'b2', title: '关联工作', status: 'running', state: 'active', roomId: 'r1', updatedAt: 40 },
+      { id: 'w11', ref: 'W11', botId: 'b2', title: '同群同 Bot 委派', status: 'running', state: 'active', roomId: 'r1', updatedAt: 70 }
+    ]
+    const overview = buildTaskOverview({ rooms: [room], works, bots })
+    expect(overview.open.map(item => item.updatedAt)).toEqual([70, 60, 40])
+    expect(overview.open.map(item => item.source)).toEqual(['work', 'task', 'work'])
+    expect(overview.open.map(item => item.title)).toEqual(['同群同 Bot 委派', '宿主真实任务', '关联工作'])
+    expect(overview.open.some(item => item.title === '按 workId 关联')).toBe(false)
+    expect(overview.open[2]).toMatchObject({ workRef: 'W10', source: 'work' })
+
+    const sourceCounts = overviewSourceCounts(overview)
+    expect(sourceCounts.tasks.running).toBe(1)
+    expect(sourceCounts.works.running).toBe(2)
+    expect(overviewCounts(overview).running).toBe(3)
+  })
+
+  it('unknown_work_status_stays_open', () => {
+    const overview = buildTaskOverview({
+      works: [{ id: 'w1', ref: 'W1', botId: 'b1', status: 'overdue', updatedAt: 5 }]
+    })
+    expect(overview.open).toHaveLength(1)
+    expect(overview.open[0]).toMatchObject({ state: 'waiting_external', source: 'work' })
+    expect(overview.recent).toEqual([])
+
+    const board = buildRoomBoard({
+      room: { id: 'r1', tasks: { t1: { id: 't1', botId: 'b1', goal: '未知状态', status: 'mystery' } } },
+      works: [{ id: 'w1', ref: 'W1', botId: 'b1', status: 'overdue', roomId: 'r1' }],
+      bots: []
+    })
+    expect(board.openTasks.map(task => task.id)).toEqual(['t1'])
+    expect(board.tasks[0].state).toBe('waiting_external')
+    expect(board.summary.waiting_external).toBe(2)
+    expect(board.summary.planned).toBe(0)
   })
 
   it('empty_and_old_inputs_are_safe', () => {
@@ -416,5 +487,7 @@ describe('task-board-model', () => {
     }
     expect(overviewCounts({ open: [], recent: [] })).toEqual(zeroCounts)
     expect(overviewCounts(null)).toEqual(zeroCounts)
+    expect(overviewSourceCounts({ open: [], recent: [] })).toEqual({ tasks: zeroCounts, works: zeroCounts })
+    expect(overviewSourceCounts(null)).toEqual({ tasks: zeroCounts, works: zeroCounts })
   })
 })

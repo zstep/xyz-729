@@ -224,6 +224,18 @@ describe('TaskOverview', () => {
     expect(container.querySelector('[data-task-count="cancelled"]')).toBeNull()
     expect(container.querySelector('[data-task-count="waiting_external"]')).toBeNull()
 
+    const taskGroup = container.querySelector('[data-task-source-group="tasks"]')
+    expect(taskGroup).toBeTruthy()
+    expect(taskGroup.textContent).toContain('任务')
+    expect(taskGroup.querySelector('[data-task-source-count="tasks:running"]')?.textContent).toContain('进行中 1')
+    expect(taskGroup.querySelector('[data-task-source-count="tasks:needs_you"]')?.textContent).toContain('等你决定 1')
+    expect(taskGroup.querySelector('[data-task-source-count="tasks:planned"]')?.textContent).toContain('计划中 1')
+    const workGroup = container.querySelector('[data-task-source-group="works"]')
+    expect(workGroup).toBeTruthy()
+    expect(workGroup.textContent).toContain('委派')
+    expect(workGroup.querySelector('[data-task-source-count="works:running"]')?.textContent).toContain('进行中 1')
+    expect(workGroup.querySelector('[data-task-source-count="works:needs_you"]')).toBeNull()
+
     const goalRow = rowFor('季度目标')
     expect(goalRow.textContent).toContain('项目组 · 鹏宝')
     await click(goalRow.querySelector('button'))
@@ -232,6 +244,44 @@ describe('TaskOverview', () => {
     const workRow = rowFor('#W7')
     await click(workRow.querySelector('button'))
     expect(onOpenBot).toHaveBeenCalledWith('b2')
+  })
+
+  it('unlinked_task_and_work_stay_separate_rows', async () => {
+    const bots = [
+      { id: 'b1', name: '鹏宝' },
+      { id: 'b2', name: '业务 Bot' }
+    ]
+    // Real host tasks carry no workRef, so a group task and a work for the same
+    // room/bot are both shown and counted in their own source groups.
+    const room = {
+      id: 'r1',
+      name: '项目组',
+      tasks: {
+        t1: { id: 't1', botId: 'b2', status: 'active', goal: '写简报', updatedAt: 2000 }
+      }
+    }
+    const works = {
+      status: 'ready',
+      items: [
+        { id: 'w1', ref: 'W7', botId: 'b2', title: '调研', status: 'running', state: 'active', roomId: 'r1', updatedAt: 3000 }
+      ],
+      calls: [],
+      waiting: []
+    }
+    const store = createFakeStore(overviewSnapshot({ bots, rooms: [room], works }))
+    await renderOverview({ store, bots, rooms: [room] })
+
+    const rows = openRows()
+    expect(rows).toHaveLength(2)
+    const text = rows.map(row => row.textContent).join('\n')
+    expect(text).toContain('写简报')
+    expect(text).toContain('#W7')
+    expect(text).toContain('调研')
+    const taskGroup = container.querySelector('[data-task-source-group="tasks"]')
+    expect(taskGroup.querySelector('[data-task-source-count="tasks:running"]')?.textContent).toContain('进行中 1')
+    const workGroup = container.querySelector('[data-task-source-group="works"]')
+    expect(workGroup.querySelector('[data-task-source-count="works:running"]')?.textContent).toContain('进行中 1')
+    expect(container.querySelector('[data-task-count="running"]')?.textContent).toContain('进行中 2')
   })
 
   it('recent_collapsed_by_default_and_toggles', async () => {
@@ -319,6 +369,7 @@ describe('TaskOverview', () => {
     expect(errorBox.querySelector('[role="alert"]').textContent.trim()).not.toBe('')
     const retry = errorBox.querySelector('[data-task-overview-retry]')
     expect(retry.textContent).toContain('重试')
+    expect(container.querySelector('[data-task-overview-empty]')).toBeNull()
     await click(retry)
     expect(store.refreshWorks).toHaveBeenCalledTimes(1)
   })

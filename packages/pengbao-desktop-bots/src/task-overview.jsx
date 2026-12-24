@@ -3,7 +3,7 @@
 
 import React from 'react'
 import { TASK_STATES } from './collab-model.js'
-import { buildTaskOverview, overviewCounts } from './task-board-model.js'
+import { buildTaskOverview, overviewCounts, overviewSourceCounts } from './task-board-model.js'
 import { errorMessage, resolveMessage } from './locales.js'
 
 const STATE_LABEL_KEYS = {
@@ -174,6 +174,14 @@ export function TaskOverview({
   )
   const counts = React.useMemo(() => overviewCounts(overview), [overview])
   const countsList = TASK_STATES.filter(taskState => counts[taskState] > 0)
+  const sourceCounts = React.useMemo(() => overviewSourceCounts(overview), [overview])
+  const sourceGroups = [
+    { id: 'tasks', labelKey: 'tasks.sourceTasks', bucket: sourceCounts.tasks },
+    { id: 'works', labelKey: 'tasks.sourceWorks', bucket: sourceCounts.works }
+  ].map(group => ({
+    ...group,
+    states: TASK_STATES.filter(taskState => group.bucket[taskState] > 0)
+  })).filter(group => group.states.length > 0)
 
   const worksStatus = typeof worksBucket?.status === 'string' ? worksBucket.status : 'idle'
   const worksError = worksStatus === 'error' ? worksErrorTextOf(worksBucket, t) : ''
@@ -188,7 +196,7 @@ export function TaskOverview({
     if (typeof onNewGroup === 'function') onNewGroup()
   }, [tooFewBots, onNewGroup])
 
-  const isEmpty = overview.open.length === 0 && overview.recent.length === 0
+  const isEmpty = overview.open.length === 0 && overview.recent.length === 0 && worksStatus !== 'error'
 
   return (
     <section className="dshBotsSection dshBotsTasks" data-dsh-bots="tasks">
@@ -208,6 +216,28 @@ export function TaskOverview({
           </div>
         ) : null}
       </div>
+      {sourceGroups.length > 0 ? (
+        <div className="dshBotsTaskOverviewSourceCounts" data-task-source-counts>
+          {sourceGroups.map(group => (
+            <div
+              key={group.id}
+              className="dshBotsTaskOverviewSourceGroup"
+              data-task-source-group={group.id}
+            >
+              <span className="dshBotsTaskOverviewSourceLabel">{t(group.labelKey)}</span>
+              {group.states.map(taskState => (
+                <span
+                  key={taskState}
+                  className={`dshBotsBadge dshBotsCollabState dshBotsCollabState-${taskState}`}
+                  data-task-source-count={`${group.id}:${taskState}`}
+                >
+                  {`${t(STATE_LABEL_KEYS[taskState])} ${group.bucket[taskState]}`}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {worksStatus === 'error' ? (
         <div className="dshBotsTaskOverviewError" data-task-overview-error>
           <p className="dshBotsError" role="alert">{worksError}</p>

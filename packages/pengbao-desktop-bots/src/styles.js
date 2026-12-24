@@ -2221,6 +2221,21 @@ body[data-ds-dark-theme] .dshBotsBadgeApproval {
   gap: 6px;
   flex-wrap: wrap;
 }
+.dshBotsTaskOverviewSourceCounts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dshBotsTaskOverviewSourceGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dshBotsTaskOverviewSourceLabel {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
 .dshBotsTaskOverviewError {
   display: flex;
   align-items: center;
