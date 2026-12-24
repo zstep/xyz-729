@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, writeFile } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import * as botRuntimeValidation from '../../build/bot-runtime-validation.mjs'
 import {
   BUNDLED_BOT_MARKER,
   ensureFixedBotGeneration,
@@ -18,7 +19,10 @@ import {
   writeDesired
 } from '../../packages/pengbao-desktop-market-installer/generations/registry'
 
-const REQUIRED_DEPENDENCIES = ['@dagrejs/dagre', 'jpeg-js', 'jsonrepair', 'ws', 'semver']
+// The shared list is the single source of truth validated at install time.
+const REQUIRED_DEPENDENCIES = (botRuntimeValidation as unknown as {
+  REQUIRED_GENERATION_DEPENDENCIES: readonly string[]
+}).REQUIRED_GENERATION_DEPENDENCIES
 
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex')
