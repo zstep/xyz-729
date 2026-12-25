@@ -419,9 +419,11 @@ describe('BotCreateWizard', () => {
     await uploadFile(avatarInput, smallFile)
     const ready = await waitFor(() => {
       const current = container.querySelector('[data-bot-dialog="create"] [data-create-submit]')
-      return current !== null && current.disabled === false
+      const preview = container.querySelector('[data-bot-dialog="create"] [data-create-avatar-preview] img')
+      return current !== null && current.disabled === false && preview !== null
     })
     expect(ready).toBe(true)
+    expect(container.querySelector('[data-create-avatar-preview]')).toBeTruthy()
     expect(container.querySelector('[data-create-avatar-error]')).toBeNull()
 
     await submitForm(container.querySelector('[data-bot-dialog="create"] form'))
@@ -431,6 +433,60 @@ describe('BotCreateWizard', () => {
     expect(payload.avatar).toBeTruthy()
     expect(payload.avatar.image.startsWith('data:image/png;base64,')).toBe(true)
     expect(onCreated).toHaveBeenCalledWith(created)
+  })
+
+  it('avatar_reading_blocks_submit_until_preview_ready', async () => {
+    const created = { id: 'b-avatar-read', name: '头像 Bot', sessionId: 's-avatar-read' }
+    const runtime = { createBot: vi.fn(async () => created) }
+    const onCreated = vi.fn()
+    await renderElement(React.createElement(BotCreateWizard, wizardProps({ runtime, onCreated })))
+
+    const dialog = container.querySelector('[data-bot-dialog="create"]')
+    await changeValue(dialog.querySelector('[data-create-field="name"]'), '头像 Bot')
+    const avatarInput = dialog.querySelector('[data-create-field="avatar"]')
+
+    const originalReader = dom.window.FileReader
+    const pendingReads = []
+    class DeferredFileReader {
+      readAsDataURL() {
+        pendingReads.push(this)
+      }
+      finish(dataUrl) {
+        this.result = dataUrl
+        this.onload?.()
+      }
+    }
+    dom.window.FileReader = DeferredFileReader
+    try {
+      const png = new dom.window.File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'avatar.png', { type: 'image/png' })
+      await uploadFile(avatarInput, png)
+      await flush()
+      expect(pendingReads).toHaveLength(1)
+      expect(dialog.querySelector('[data-create-avatar-preview]')).toBeNull()
+      const submit = dialog.querySelector('[data-create-submit]')
+      expect(submit.disabled).toBe(true)
+      await submitForm(dialog.querySelector('form'))
+      await flush()
+      expect(runtime.createBot).not.toHaveBeenCalled()
+
+      await act(async () => {
+        pendingReads[0].finish('data:image/png;base64,AAAA')
+        await Promise.resolve()
+      })
+      const ready = await waitFor(() => {
+        const current = container.querySelector('[data-create-submit]')
+        return current !== null && current.disabled === false
+          && container.querySelector('[data-create-avatar-preview] img') !== null
+      })
+      expect(ready).toBe(true)
+
+      await submitForm(container.querySelector('form'))
+      await flush()
+      expect(runtime.createBot).toHaveBeenCalledTimes(1)
+      expect(runtime.createBot.mock.calls[0][0].avatar).toEqual({ image: 'data:image/png;base64,AAAA' })
+    } finally {
+      dom.window.FileReader = originalReader
+    }
   })
 
   it('avatar_backend_rejection_shows_readable_error', async () => {
@@ -449,7 +505,12 @@ describe('BotCreateWizard', () => {
     await changeValue(dialog.querySelector('[data-create-field="name"]'), '头像 Bot')
     const png = new dom.window.File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'avatar.png', { type: 'image/png' })
     await uploadFile(dialog.querySelector('[data-create-field="avatar"]'), png)
-    await flush()
+    const ready = await waitFor(() => {
+      const current = container.querySelector('[data-create-submit]')
+      return current !== null && current.disabled === false
+        && container.querySelector('[data-create-avatar-preview] img') !== null
+    })
+    expect(ready).toBe(true)
     await submitForm(dialog.querySelector('form'))
     await waitFor(() => container.querySelector('[data-create-error]'))
     expect(container.querySelector('[data-create-error]').textContent).toContain(

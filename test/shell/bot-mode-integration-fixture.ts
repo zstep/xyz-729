@@ -195,7 +195,12 @@ async function seedSecondBot(): Promise<{ id: string; name: string }> {
   return { id: created.id as string, name: created.name as string }
 }
 async function mount(): Promise<Record<string, unknown>> {
-  window = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: {
+  const requestedWidth = Number.parseInt(process.env.DSH_E2E_WINDOW_WIDTH ?? '', 10)
+  const requestedHeight = Number.parseInt(process.env.DSH_E2E_WINDOW_HEIGHT ?? '', 10)
+  const windowWidth = Number.isFinite(requestedWidth) && requestedWidth > 0 ? requestedWidth : 1280
+  const windowHeight = Number.isFinite(requestedHeight) && requestedHeight > 0 ? requestedHeight : 900
+  console.log('E2E_WINDOW_REQUESTED ' + JSON.stringify({ width: windowWidth, height: windowHeight }))
+  window = new BrowserWindow({ show: false, width: windowWidth, height: windowHeight, enableLargerThanScreen: true, webPreferences: {
     preload: join(root ?? '', 'out', 'preload', 'app.cjs'),
     contextIsolation: true, nodeIntegration: false, sandbox: true,
   } })
@@ -251,6 +256,8 @@ async function mount(): Promise<Record<string, unknown>> {
       return { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height), right: Math.round(box.right), bottom: Math.round(box.bottom) }
     }
     const near = (value, expected, tolerance = 2) => Math.abs(value - expected) <= tolerance
+    const rightbarWidthOf = snapshot => (snapshot.rightbar ? snapshot.rightbar.w : 0)
+    const expectedCenterWidth = snapshot => snapshot.viewport.w - snapshot.sidebar.w - (rightbarWidthOf(snapshot) > 1 ? rightbarWidthOf(snapshot) : 0)
     const frameElement = () => [...document.querySelectorAll('[class*="_frame"]')].find(element => element.querySelector('[class*="_sidebarCol"]') && element.querySelector('[data-pengbao-mode-content]')) ?? null
     const layoutSnapshot = () => {
       const frame = frameElement()
@@ -269,7 +276,7 @@ async function mount(): Promise<Record<string, unknown>> {
       const tabs = [...document.querySelectorAll('[data-pb-mode-tab]')]
       return {
         viewport: { w: innerWidth, h: innerHeight },
-        frame: { rect: rect(frame), columns, template: frameStyle?.gridTemplateColumns ?? '' },
+        frame: { rect: rect(frame), columns, template: frameStyle?.gridTemplateColumns ?? '', animating: Boolean(frame?.hasAttribute('data-animating')) },
         sidebar: rect(sidebar),
         center: rect(center),
         rightbar: rect(rightbar),
@@ -328,7 +335,9 @@ async function mount(): Promise<Record<string, unknown>> {
       const sessionLayout = await waitFor('session layout geometry', () => {
         const snapshot = layoutSnapshot()
         if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.modeContent || !snapshot.composer) return null
-        if (snapshot.sidebar.w < 250 || snapshot.center.x < 250 || snapshot.center.w < 700) return null
+        if (snapshot.frame.animating) return null
+        if (snapshot.sidebar.w < 250 || snapshot.center.x < 250 || snapshot.center.w < 400 - 1) return null
+        if (!near(snapshot.center.w, expectedCenterWidth(snapshot), 2)) return null
         if (snapshot.tabs.length < 2 || !snapshot.tabs.every(tab => tab.visible)) return null
         return snapshot
       }, 15000)
@@ -337,7 +346,9 @@ async function mount(): Promise<Record<string, unknown>> {
       check(near(sessionLayout.sidebar.x, 0), 'session layout: sidebar starts at the frame left edge', sessionLayout.sidebar)
       check(sessionLayout.sidebar.w >= 250 && sessionLayout.sidebar.w <= 320, 'session layout: sidebar keeps its ~280px width', sessionLayout.sidebar)
       check(near(sessionLayout.center.x, sessionLayout.sidebar.right), 'session layout: centre column starts at the sidebar edge', { center: sessionLayout.center, sidebar: sessionLayout.sidebar })
-      check(sessionLayout.center.w > 700, 'session layout: centre column fills the remaining frame width', sessionLayout.center)
+      check(rightbarWidthOf(sessionLayout) <= 1, 'session layout: rightbar track stays collapsed', sessionLayout.rightbar)
+      check(near(sessionLayout.center.w, expectedCenterWidth(sessionLayout), 2), 'session layout: centre column fills the frame width left by the sidebar', { center: sessionLayout.center, viewport: sessionLayout.viewport, sidebar: sessionLayout.sidebar })
+      check(sessionLayout.center.w > sessionLayout.viewport.w * 0.5, 'session layout: centre column takes the majority of the viewport', { center: sessionLayout.center, viewport: sessionLayout.viewport })
       check(near(sessionLayout.center.h, sessionLayout.viewport.h, 3), 'session layout: centre column fills the viewport height', { center: sessionLayout.center, viewport: sessionLayout.viewport })
       check(near(sessionLayout.modeContent.x, sessionLayout.center.x) && near(sessionLayout.modeContent.w, sessionLayout.center.w), 'session layout: mode wrapper spans the centre column', { modeContent: sessionLayout.modeContent, center: sessionLayout.center })
       checkTabsInSidebar(sessionLayout, 'session layout')
@@ -353,7 +364,9 @@ async function mount(): Promise<Record<string, unknown>> {
       const imagegenLayout = await waitFor('imagegen layout geometry', () => {
         const snapshot = layoutSnapshot()
         if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center) return null
-        if (snapshot.center.x < 250 || snapshot.center.w < 700) return null
+        if (snapshot.frame.animating) return null
+        if (snapshot.center.x < 250 || snapshot.center.w < 400 - 1) return null
+        if (!near(snapshot.center.w, expectedCenterWidth(snapshot), 2)) return null
         if (!snapshot.imagegen.visible || !snapshot.imagegen.rect || snapshot.imagegen.rect.w <= 0) return null
         return snapshot
       }, 8000)
@@ -363,7 +376,8 @@ async function mount(): Promise<Record<string, unknown>> {
       const expectedImagegenTracks = imagegenLayout.imagegenChatCollapsed ? 1 : 3
       mark('imagegen-layout', imagegenLayout)
       check(near(imagegenLayout.center.x, imagegenLayout.sidebar.right), 'imagegen layout: centre column starts at the sidebar edge', { center: imagegenLayout.center, sidebar: imagegenLayout.sidebar })
-      check(imagegenLayout.center.w > 700, 'imagegen layout: centre column keeps the main width', imagegenLayout.center)
+      check(near(imagegenLayout.center.w, expectedCenterWidth(imagegenLayout), 2), 'imagegen layout: centre column fills the frame width left by the sidebar', { center: imagegenLayout.center, viewport: imagegenLayout.viewport, sidebar: imagegenLayout.sidebar, rightbar: imagegenLayout.rightbar })
+      check(imagegenLayout.center.w > imagegenLayout.viewport.w * 0.5, 'imagegen layout: centre column keeps the main viewport width', { center: imagegenLayout.center, viewport: imagegenLayout.viewport })
       check(imagegenLayout.centerStyle.display === 'grid' && imagegenCenterTracks.length === expectedImagegenTracks, 'imagegen layout: centre column owns the imagegen studio grid', { style: imagegenLayout.centerStyle, chatCollapsed: imagegenLayout.imagegenChatCollapsed })
       check(imagegenLayout.imagegen.rect.x >= imagegenLayout.center.x - 1 && imagegenLayout.imagegen.rect.right <= imagegenLayout.center.right + 1, 'imagegen layout: studio view stays inside the main column', { imagegen: imagegenLayout.imagegen, center: imagegenLayout.center })
       check(imagegenLayout.imagegen.rect.w > 300 && near(imagegenLayout.imagegen.rect.h, imagegenLayout.center.h, 3), 'imagegen layout: studio view keeps a usable width and full height', imagegenLayout.imagegen)
@@ -392,37 +406,44 @@ async function mount(): Promise<Record<string, unknown>> {
       check(composerInBot === 1, 'Bot mode keeps the stock DSH composer', composerInBot)
       const botLayout = await waitFor('bot layout geometry', () => {
         const snapshot = layoutSnapshot()
-        if (!snapshot.sidebar || !snapshot.center || !snapshot.botSide || !snapshot.composer) return null
-        if (snapshot.botSide.w < 100 || snapshot.center.x < 250 || snapshot.center.w <= 400) return null
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.botSide || !snapshot.composer) return null
+        if (snapshot.frame.animating) return null
+        if (snapshot.botSide.w < 100 || snapshot.center.x < 250 || snapshot.center.w < 400 - 1) return null
+        if (!near(snapshot.center.w, expectedCenterWidth(snapshot), 2)) return null
         return snapshot
       }, 10000)
       mark('bot-layout', botLayout)
       check(botLayout.botSide.x >= botLayout.sidebar.x - 1 && botLayout.botSide.right <= botLayout.sidebar.right + 1 && botLayout.botSide.h > 100, 'bot layout: bot sidebar stays inside the left column', { botSide: botLayout.botSide, sidebar: botLayout.sidebar })
       check(near(botLayout.center.x, botLayout.sidebar.right), 'bot layout: centre column starts at the sidebar edge', { center: botLayout.center, sidebar: botLayout.sidebar })
-      check(botLayout.center.w > 400, 'bot layout: main column keeps its protected minimum', botLayout.center)
+      check(botLayout.center.w >= 400 - 1, 'bot layout: main column keeps its protected minimum', botLayout.center)
+      check(near(botLayout.center.w, expectedCenterWidth(botLayout), 2), 'bot layout: centre column fills the width left by the sidebar and rightbar', { center: botLayout.center, viewport: botLayout.viewport, sidebar: botLayout.sidebar, rightbar: botLayout.rightbar })
       checkComposerInMain(botLayout, 'bot layout')
 
       // Auto-opened details for the Main Bot.
       await waitFor('details drawer auto', () => document.querySelector('[data-pb-bot-pane] .bt-drawer-body'), 20000)
       const rightbarOpen = () => Boolean(document.querySelector('[data-rightbar-col] [data-pb-bot-pane]')) && Boolean(document.querySelector('[data-side="rightbar"]'))
       check(rightbarOpen(), 'details seat opens the DSH rightbar')
+      const rightbarMinFor = snapshot => Math.min(300, Math.max(0, snapshot.viewport.w - snapshot.sidebar.w - 400))
       const detailsLayout = await waitFor('details layout geometry', () => {
         const snapshot = layoutSnapshot()
         if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.rightbarHandle || !snapshot.composer || !snapshot.drawer) return null
-        if (snapshot.rightbar.w <= 250 || snapshot.center.w <= 400) return null
+        if (snapshot.frame.animating) return null
+        if (snapshot.rightbar.w < 300 - 1 || snapshot.center.w < 400 - 1) return null
+        if (!near(snapshot.rightbar.w, snapshot.viewport.w - snapshot.sidebar.w - snapshot.center.w, 2)) return null
         return snapshot
       }, 10000)
       mark('details-layout', detailsLayout)
       check(near(detailsLayout.center.x, detailsLayout.sidebar.right), 'details layout: centre column starts at the sidebar edge', { center: detailsLayout.center, sidebar: detailsLayout.sidebar })
-      check(detailsLayout.center.w > 400, 'details layout: main column keeps its protected minimum', detailsLayout.center)
-      check(detailsLayout.rightbar.w > 250, 'details layout: rightbar opens with a usable width', detailsLayout.rightbar)
+      check(detailsLayout.center.w >= 400 - 1, 'details layout: main column keeps its protected minimum', detailsLayout.center)
+      check(detailsLayout.rightbar.w >= rightbarMinFor(detailsLayout) - 1 && detailsLayout.rightbar.w > 250, 'details layout: rightbar opens with a usable width', { rightbar: detailsLayout.rightbar, min: rightbarMinFor(detailsLayout) })
+      check(near(detailsLayout.center.w, expectedCenterWidth(detailsLayout), 2), 'details layout: centre column fills the width left by the sidebar and rightbar', { center: detailsLayout.center, viewport: detailsLayout.viewport, sidebar: detailsLayout.sidebar, rightbar: detailsLayout.rightbar })
       check(near(detailsLayout.rightbar.x, detailsLayout.center.right) && near(detailsLayout.rightbar.right, detailsLayout.frame.rect.right), 'details layout: rightbar occupies the right track', { rightbar: detailsLayout.rightbar, center: detailsLayout.center, frame: detailsLayout.frame.rect })
       check(near(detailsLayout.modeContent.x, detailsLayout.center.x) && near(detailsLayout.modeContent.w, detailsLayout.center.w + detailsLayout.rightbar.w), 'details layout: nested mode grid spans centre and rightbar tracks', { modeContent: detailsLayout.modeContent, center: detailsLayout.center, rightbar: detailsLayout.rightbar })
       const detailsHandleCenter = detailsLayout.rightbarHandle.x + detailsLayout.rightbarHandle.w / 2
       check(near(detailsHandleCenter, detailsLayout.rightbar.x), 'details layout: rightbar drag handle straddles the column border', { handle: detailsLayout.rightbarHandle, rightbar: detailsLayout.rightbar })
       check(detailsLayout.rightbarHandle.w >= 6 && detailsLayout.rightbarHandle.w <= 10, 'details layout: drag handle keeps its 8px hit strip', detailsLayout.rightbarHandle)
       check(near(detailsLayout.rightbarHandle.y, 0, 3) && near(detailsLayout.rightbarHandle.h, detailsLayout.frame.rect.h, 3), 'details layout: drag handle spans the frame height', { handle: detailsLayout.rightbarHandle, frame: detailsLayout.frame.rect })
-      check(detailsLayout.drawer.x >= detailsLayout.center.right - 1 && detailsLayout.drawer.right <= detailsLayout.frame.rect.right + 1 && detailsLayout.drawer.w > 250, 'details layout: details drawer renders inside the rightbar', { drawer: detailsLayout.drawer, rightbar: detailsLayout.rightbar })
+      check(detailsLayout.drawer.x >= detailsLayout.rightbar.x - 1 && detailsLayout.drawer.right <= detailsLayout.rightbar.right + 1 && detailsLayout.drawer.w > 250, 'details layout: details drawer renders inside the rightbar', { drawer: detailsLayout.drawer, rightbar: detailsLayout.rightbar })
       checkComposerInMain(detailsLayout, 'details layout')
 
       // Exercise the rightbar resize handle. Synthetic pointer events do not own
@@ -434,6 +455,10 @@ async function mount(): Promise<Record<string, unknown>> {
       const dragBox = dragHandleElement.getBoundingClientRect()
       const dragX = dragBox.left + dragBox.width / 2
       const dragY = Math.min(innerHeight / 2, dragBox.top + 120)
+      // Narrow the rightbar when it has 40px of headroom above its 300px
+      // protected minimum; otherwise widen it so the drag delta stays
+      // observable on small viewports.
+      const dragDx = dragStart.rightbar.w - 40 >= 300 - 1 ? 40 : -40
       const pointerPatch = {
         set: Element.prototype.setPointerCapture,
         has: Element.prototype.hasPointerCapture,
@@ -444,9 +469,9 @@ async function mount(): Promise<Record<string, unknown>> {
       Element.prototype.releasePointerCapture = function () {}
       try {
         dragHandleElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 41, clientX: dragX, clientY: dragY, isPrimary: true }))
-        dragHandleElement.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 41, clientX: dragX + 40, clientY: dragY, isPrimary: true }))
+        dragHandleElement.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 41, clientX: dragX + dragDx, clientY: dragY, isPrimary: true }))
         await sleep(120)
-        dragHandleElement.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 41, clientX: dragX + 40, clientY: dragY, isPrimary: true }))
+        dragHandleElement.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 41, clientX: dragX + dragDx, clientY: dragY, isPrimary: true }))
         await sleep(180)
       } finally {
         Element.prototype.setPointerCapture = pointerPatch.set
@@ -454,13 +479,14 @@ async function mount(): Promise<Record<string, unknown>> {
         Element.prototype.releasePointerCapture = pointerPatch.release
       }
       const dragEnd = layoutSnapshot()
-      mark('details-drag', { before: { rightbar: dragStart.rightbar, center: dragStart.center, handle: dragStart.rightbarHandle }, after: { rightbar: dragEnd.rightbar, center: dragEnd.center, handle: dragEnd.rightbarHandle } })
-      const rightbarDelta = dragStart.rightbar.w - dragEnd.rightbar.w
-      const centerDelta = dragEnd.center.w - dragStart.center.w
-      check(rightbarDelta >= 25 && rightbarDelta <= 55, 'details drag: dragging right narrows the rightbar by dx', { before: dragStart.rightbar, after: dragEnd.rightbar })
-      check(centerDelta >= 25 && centerDelta <= 55, 'details drag: the centre column gains the freed width', { before: dragStart.center, after: dragEnd.center })
+      mark('details-drag', { dx: dragDx, before: { rightbar: dragStart.rightbar, center: dragStart.center, handle: dragStart.rightbarHandle }, after: { rightbar: dragEnd.rightbar, center: dragEnd.center, handle: dragEnd.rightbarHandle } })
+      const rightbarDelta = dragDx > 0 ? dragStart.rightbar.w - dragEnd.rightbar.w : dragEnd.rightbar.w - dragStart.rightbar.w
+      const centerDelta = dragDx > 0 ? dragEnd.center.w - dragStart.center.w : dragStart.center.w - dragEnd.center.w
+      check(rightbarDelta >= 25 && rightbarDelta <= 55, dragDx > 0 ? 'details drag: dragging right narrows the rightbar by dx' : 'details drag: dragging left widens the rightbar by dx', { before: dragStart.rightbar, after: dragEnd.rightbar })
+      check(centerDelta >= 25 && centerDelta <= 55, dragDx > 0 ? 'details drag: the centre column gains the freed width' : 'details drag: the centre column yields the width', { before: dragStart.center, after: dragEnd.center })
       check(near(dragEnd.rightbarHandle.x + dragEnd.rightbarHandle.w / 2, dragEnd.rightbar.x), 'details drag: handle follows the resized border', { handle: dragEnd.rightbarHandle, rightbar: dragEnd.rightbar })
-      check(dragEnd.center.w > 400 && dragEnd.rightbar.w > 250, 'details drag: both columns keep usable widths after resize', { center: dragEnd.center, rightbar: dragEnd.rightbar })
+      check(near(dragEnd.center.w, expectedCenterWidth(dragEnd), 2), 'details drag: columns still sum to the frame width', { center: dragEnd.center, viewport: dragEnd.viewport, sidebar: dragEnd.sidebar, rightbar: dragEnd.rightbar })
+      check(dragEnd.center.w >= 400 - 1 && dragEnd.rightbar.w >= 250 && dragEnd.rightbar.w >= rightbarMinFor(dragEnd) - 1, 'details drag: both columns keep usable widths after resize', { center: dragEnd.center, rightbar: dragEnd.rightbar })
 
       const autoDetails = detailsText()
       mark('auto-details', { text: autoDetails.slice(0, 160) })
@@ -505,25 +531,30 @@ async function mount(): Promise<Record<string, unknown>> {
       await waitFor('details closed', () => !document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]'), 10000)
       const closedLayout = await waitFor('details closed layout', () => {
         const snapshot = layoutSnapshot()
-        if (!snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.composer) return null
-        if (snapshot.rightbar.w > 1 || snapshot.center.w < 900) return null
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.composer) return null
+        if (snapshot.frame.animating) return null
+        if (rightbarWidthOf(snapshot) > 1 || snapshot.center.w < 400 - 1) return null
+        if (!near(snapshot.center.w, snapshot.viewport.w - snapshot.sidebar.w, 2)) return null
         return snapshot
       }, 10000)
       mark('details-closed', { rightbarHandle: Boolean(document.querySelector('[data-side="rightbar"]')), layout: closedLayout })
-      check(closedLayout.rightbar.w <= 1, 'details closed: rightbar track collapses back to zero', closedLayout.rightbar)
-      check(near(closedLayout.center.x, closedLayout.sidebar.right) && closedLayout.center.w > 700, 'details closed: centre column reclaims the frame width', { center: closedLayout.center, sidebar: closedLayout.sidebar })
+      check(rightbarWidthOf(closedLayout) <= 1, 'details closed: rightbar track collapses back to zero', closedLayout.rightbar)
+      check(near(closedLayout.center.x, closedLayout.sidebar.right) && near(closedLayout.center.w, closedLayout.viewport.w - closedLayout.sidebar.w, 2) && closedLayout.center.w > closedLayout.viewport.w * 0.5, 'details closed: centre column reclaims the frame width', { center: closedLayout.center, sidebar: closedLayout.sidebar, viewport: closedLayout.viewport })
       check(closedLayout.rightbarHandle === null && !document.querySelector('[data-side="rightbar"]'), 'details closed: rightbar drag handle is removed', closedLayout.rightbarHandle)
       checkComposerInMain(closedLayout, 'details closed')
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
       await waitFor('details reopened', () => document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
       const reopenedLayout = await waitFor('details reopened layout', () => {
         const snapshot = layoutSnapshot()
-        if (!snapshot.center || !snapshot.rightbar || !snapshot.rightbarHandle || !snapshot.composer) return null
-        if (snapshot.rightbar.w <= 250 || snapshot.center.w <= 400) return null
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.rightbarHandle || !snapshot.composer) return null
+        if (snapshot.frame.animating) return null
+        if (snapshot.rightbar.w < 300 - 1 || snapshot.center.w < 400 - 1) return null
+        if (!near(snapshot.center.w, expectedCenterWidth(snapshot), 2)) return null
         return snapshot
       }, 10000)
       mark('details-reopened-layout', reopenedLayout)
       check(near(reopenedLayout.rightbar.x, reopenedLayout.center.right) && near(reopenedLayout.rightbarHandle.x + reopenedLayout.rightbarHandle.w / 2, reopenedLayout.rightbar.x), 'details reopened: rightbar and handle return to the right track border', { rightbar: reopenedLayout.rightbar, center: reopenedLayout.center, handle: reopenedLayout.rightbarHandle })
+      check(reopenedLayout.rightbar.w >= rightbarMinFor(reopenedLayout) - 1 && reopenedLayout.center.w >= 400 - 1, 'details reopened: columns keep their protected widths', { center: reopenedLayout.center, rightbar: reopenedLayout.rightbar })
       checkComposerInMain(reopenedLayout, 'details reopened')
 
       // Switch to the helper Bot and back.
@@ -554,13 +585,15 @@ async function mount(): Promise<Record<string, unknown>> {
       await sleep(800)
       const restoredLayout = await waitFor('session layout restored', () => {
         const snapshot = layoutSnapshot()
-        if (!snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.composer) return null
-        if (snapshot.center.x < 250 || snapshot.center.w < 700 || snapshot.rightbar.w > 1) return null
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.composer) return null
+        if (snapshot.frame.animating) return null
+        if (snapshot.center.x < 250 || snapshot.center.w < 400 - 1 || rightbarWidthOf(snapshot) > 1) return null
+        if (!near(snapshot.center.w, snapshot.viewport.w - snapshot.sidebar.w, 2)) return null
         return snapshot
       }, 15000)
       mark('session-layout-restored', restoredLayout)
-      check(near(restoredLayout.center.x, restoredLayout.sidebar.right) && restoredLayout.center.w > 700, 'session restored: centre column returns to the full main width', { center: restoredLayout.center, sidebar: restoredLayout.sidebar })
-      check(restoredLayout.rightbar.w <= 1 && restoredLayout.rightbarHandle === null, 'session restored: rightbar track and handle are gone', { rightbar: restoredLayout.rightbar, handle: restoredLayout.rightbarHandle })
+      check(near(restoredLayout.center.x, restoredLayout.sidebar.right) && near(restoredLayout.center.w, restoredLayout.viewport.w - restoredLayout.sidebar.w, 2) && restoredLayout.center.w > restoredLayout.viewport.w * 0.5, 'session restored: centre column returns to the full main width', { center: restoredLayout.center, sidebar: restoredLayout.sidebar, viewport: restoredLayout.viewport })
+      check(rightbarWidthOf(restoredLayout) <= 1 && restoredLayout.rightbarHandle === null, 'session restored: rightbar track and handle are gone', { rightbar: restoredLayout.rightbar, handle: restoredLayout.rightbarHandle })
       checkTabsInSidebar(restoredLayout, 'session restored')
       checkComposerInMain(restoredLayout, 'session restored')
       const nativeRows = [...document.querySelectorAll('[data-slot="sidebar.workspaces"] [class*="_sessionRow"]')].map(row => (row.textContent || '').trim())

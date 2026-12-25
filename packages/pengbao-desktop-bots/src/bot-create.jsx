@@ -517,6 +517,7 @@ export function BotCreateWizard({
   const [workDirTouched, setWorkDirTouched] = React.useState(false)
   const [avatar, setAvatar] = React.useState('')
   const [avatarError, setAvatarError] = React.useState('')
+  const [avatarReading, setAvatarReading] = React.useState(false)
   const [search, setSearch] = React.useState('')
   const [categoryId, setCategoryId] = React.useState('all')
   const [busy, setBusy] = React.useState(false)
@@ -525,6 +526,7 @@ export function BotCreateWizard({
   const [detailFetch, setDetailFetch] = React.useState({ key: '', status: 'idle', manifest: null })
   const [detailFetchToken, setDetailFetchToken] = React.useState(0)
   const avatarSeq = React.useRef(0)
+  const avatarReadingRef = React.useRef(false)
   const entryRef = React.useRef(entry)
   entryRef.current = entry
   const selectedEntryRef = React.useRef(selectedEntry)
@@ -533,8 +535,15 @@ export function BotCreateWizard({
   const detailDownloadRef = React.useRef(null)
   const detailFetchRef = React.useRef({ key: '', status: 'idle' })
 
+  const setAvatarPending = React.useCallback(next => {
+    avatarReadingRef.current = next
+    setAvatarReading(next)
+  }, [])
+
   const releaseState = React.useCallback(() => {
     avatarSeq.current += 1
+    avatarReadingRef.current = false
+    setAvatarReading(false)
     marketCheckpointRef.current = null
     detailDownloadRef.current = null
     detailFetchRef.current = { key: '', status: 'idle' }
@@ -584,6 +593,8 @@ export function BotCreateWizard({
     setHealth({ status: 'idle', version: null })
     setDetailFetch({ key: '', status: 'idle', manifest: null })
     setDetailFetchToken(0)
+    avatarReadingRef.current = false
+    setAvatarReading(false)
   }, [open, mode, entryKey, releaseState])
 
   const entryList = React.useMemo(() => catalogEntriesOf(catalog), [catalog])
@@ -677,7 +688,7 @@ export function BotCreateWizard({
   const nameValid = charLength(trimmedName) >= 1 && charLength(trimmedName) <= NAME_MAX
   const roleValid = charLength(trimmedRole) <= ROLE_MAX
   const workDirValid = trimmedWorkDir !== ''
-  const blankValid = nameValid && roleValid && workDirValid && avatarError === ''
+  const blankValid = nameValid && roleValid && workDirValid && avatarError === '' && !avatarReading
   const previewActive = detailFetch.key === selectedKey && selectedKey !== ''
   const previewManifest = previewActive && detailFetch.status === 'ready' && isObject(detailFetch.manifest)
     ? detailFetch.manifest
@@ -755,11 +766,13 @@ export function BotCreateWizard({
     setAvatarError('')
     setError('')
     if (!file) {
+      setAvatarPending(false)
       setAvatar('')
       return
     }
     const size = Number(file.size)
     if (Number.isFinite(size) && size > MAX_AVATAR_BYTES) {
+      setAvatarPending(false)
       setAvatar('')
       setAvatarError(tr('create.avatarTooLarge'))
       return
@@ -769,12 +782,15 @@ export function BotCreateWizard({
     const typeOk = AVATAR_TYPES.includes(type)
       || (type === '' && /\.(png|jpe?g|webp)$/.test(fileName))
     if (!typeOk) {
+      setAvatarPending(false)
       setAvatar('')
       setAvatarError(tr('create.avatarInvalidType'))
       return
     }
+    setAvatarPending(true)
     readFileAsDataUrl(file).then(dataUrl => {
       if (avatarSeq.current !== seq) return
+      setAvatarPending(false)
       if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
         if (dataUrl.length > MAX_AVATAR_IMAGE) {
           setAvatar('')
@@ -789,6 +805,7 @@ export function BotCreateWizard({
       }
     }, () => {
       if (avatarSeq.current !== seq) return
+      setAvatarPending(false)
       setAvatar('')
       setAvatarError(tr('create.avatarReadFailed'))
     })
@@ -798,7 +815,7 @@ export function BotCreateWizard({
     if (event && typeof event.preventDefault === 'function') event.preventDefault()
     if (busy) return
     if (tab === 'blank') {
-      if (!blankValid) return
+      if (!blankValid || avatarReadingRef.current) return
       setBusy(true)
       setError('')
       try {
@@ -979,7 +996,7 @@ export function BotCreateWizard({
           <label htmlFor="dsh-bots-create-avatar">{tr('create.avatar')}</label>
           <div className="dshBotsRow">
             {avatar !== '' ? (
-              <span className="dshBotsAvatar" aria-hidden="true">
+              <span className="dshBotsAvatar" aria-hidden="true" data-create-avatar-preview>
                 <img src={avatar} alt="" />
               </span>
             ) : null}
