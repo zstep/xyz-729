@@ -1,0 +1,127 @@
+runId=51702128691 attempt=1 sha=ab1f9b0245495945eb07e0cc00bc6d449450497b job=macos
+t/pengbao-config.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/desktop-imagegen-model-service.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m test/repair-drafts.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/session-create-remote-event-patch.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m test/preload-host-paths.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m test/electron-node-executable.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/launch-root.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m test/prompt-admission-types.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m test/model-selection-icons.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+ [32m✓[39m test/shell/node-environment.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/launchd-guard.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/shell/quit-steps.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m test/client-modules-resolution-patch.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/mcp-client-decouple.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/node-pty-cleanup.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/rollback-description.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m test/shell/splash-page.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m test/close-to-tray.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m test/host/entry-url.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/preload-bridge-uniqueness.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m test/update-transport.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 7260[2mms[22m[39m
+   [33m[2m✓[22m[39m qualifies transport through actual Electron and locked updater [33m 6500[2mms[22m[39m
+   [33m[2m✓[22m[39m qualifies integrity through actual Electron and locked updater [33m 757[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m test/bot-create-ui.test.mjs[2m > [22mBotCreateWizard[2m > [22mavatar_size_limit
+[31m[1mAssertionError[22m: expected undefined to be truthy[39m
+
+[32m- Expected:[39m
+true
+
+[31m+ Received:[39m
+undefined
+
+[36m [2m❯[22m test/bot-create-ui.test.mjs:[2m431:28[22m[39m
+    [90m429|[39m     [34mexpect[39m(runtime[33m.[39mcreateBot)[33m.[39m[34mtoHaveBeenCalledTimes[39m([34m1[39m)
+    [90m430|[39m     [35mconst[39m payload [33m=[39m runtime[33m.[39mcreateBot[33m.[39mmock[33m.[39mcalls[[34m0[39m][[34m0[39m]
+    [90m431|[39m     [34mexpect[39m(payload[33m.[39mavatar)[33m.[39m[34mtoBeTruthy[39m()
+    [90m   |[39m                            [31m^[39m
+    [90m432|[39m     expect(payload.avatar.image.startsWith('data:image/png;base64,')).…
+    [90m433|[39m     [34mexpect[39m(onCreated)[33m.[39m[34mtoHaveBeenCalledWith[39m(created)
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/shell/bot-mode-integration.test.ts[2m > [22mintegrates the Bot mode shell, vendored DS-Bot UI and host-only runtime in the real Electron app
+[31m[1mAssertionError[22m[39m: E2E_SECOND_BOT {"id":"session-3e748b1a-0174-4b12-899b-c14b17d53407","name":"E2E Helper"}
+E2E_EVIDENCE {"evidence":{"phases":[{"name":"mode-tabs","detail":[{"key":"session","label":"Chat"},{"key":"imagegen","label":"Image"},{"key":"bot","label":"Bot"}],"at":1798162871278},{"name":"session-layout","detail":{"viewport":{"w":1024,"h":656},"frame":{"rect":{"x":0,"y":0,"w":1024,"h":656,"right":1024,"bottom":656},"columns":["280px","744px","0px"],"template":"280px 744px 0px"},"sidebar":{"x":0,"y":0,"w":280,"h":656,"right":280,"bottom":656},"center":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"rightbar":{"x":1024,"y":0,"w":0,"h":656,"right":1024,"bottom":656},"modeContent":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"composer":{"x":297,"y":341,"w":704,"h":116,"right":1001,"bottom":457},"botSide":null,"rightbarHandle":null,"drawer":null,"tabs":[{"key":"session","rect":{"x":16,"y":56,"w":81,"h":30,"right":97,"bottom":86},"visible":true},{"key":"imagegen","rect":{"x":99,"y":56,"w":81,"h":30,"right":181,"bottom":86},"visible":true},{"key":"bot","rect":{"x":183,"y":56,"w":81,"h":30,"right":264,"bottom":86},"visible":true}],"centerStyle":{"display":"flex","gridTemplateColumns":"none","gridTemplateRows":"none"},"imagegenChatCollapsed":false,"imagegen":{"rect":{"x":0,"y":0,"w":0,"h":0,"right":0,"bottom":0},"visible":false}},"at":1798162871279},{"name":"imagegen-layout","detail":{"viewport":{"w":1024,"h":656},"frame":{"rect":{"x":0,"y":0,"w":1024,"h":656,"right":1024,"bottom":656},"columns":["280px","744px","0px"],"template":"280px 744px 0px"},"sidebar":{"x":0,"y":0,"w":280,"h":656,"right":280,"bottom":656},"center":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"rightbar":{"x":1024,"y":0,"w":0,"h":656,"right":1024,"bottom":656},"modeContent":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"composer":null,"botSide":null,"rightbarHandle":null,"drawer":null,"tabs":[{"key":"session","rect":{"x":16,"y":56,"w":81,"h":30,"right":97,"bottom":86},"visible":true},{"key":"imagegen","rect":{"x":99,"y":56,"w":81,"h":30,"right":181,"bottom":86},"visible":true},{"key":"bot","rect":{"x":183,"y":56,"w":81,"h":30,"right":264,"bottom":86},"visible":true}],"centerStyle":{"display":"grid","gridTemplateColumns":"743px","gridTemplateRows":"656px"},"imagegenChatCollapsed":true,"imagegen":{"rect":{"x":281,"y":0,"w":743,"h":656,"right":1024,"bottom":656},"visible":true}},"at":1798162871326},{"name":"imagegen-exclusion","detail":{"hiddenByCss":true,"botActiveAfterImage":false,"imageViewVisible":true,"centerTracks":["743px"]},"at":1798162871343},{"name":"bot-mode","detail":{"composerInBot":1,"roster":["session-faa8186a-ae52-48a5-a9d7-109de861dbe4","session-3e748b1a-0174-4b12-899b-c14b17d53407"]},"at":1798162871407}],"logs":[],"error":"Error: timeout waiting for bot layout geometry: Chat\nImage\nBot\nBot Market\nCapabilities\n鹏宝\n主理 Bot\nE2E Helper\n集成测试\nRide the Wind, Make It Happen\nPreview\nChoose workspace\nStandard mode\nPPT\nWord\nExcel\ntransport failure for /api/office-templates: HTTP 404Retry\nChoose a workspace to start\nSelect model\n鹏宝\nDetails\nBrowser\nModel\nChoose a model\nPick a model and 鹏宝 can start.\nPermissions\nWorkspace\nWorking folder\n鹏宝\n/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝\nAbout\nMemory\nNothing saved yet\nManage\nScheduled tasks\nNo scheduled tasks yet. Add one\n    at waitFor (<anonymous>:9:13)\n    at async <anonymous>:182:25","domText":"Chat\nImage\nBot\nBot Market\nCapabilities\n鹏宝\n主理 Bot\nE2E Helper\n集成测试\nRide the Wind, Make It Happen\nPreview\nChoose workspace\nStandard mode\nPPT\nWord\nExcel\ntransport failure for /api/office-templates: HTTP 404Retry\nChoose a workspace to start\nSelect model\n鹏宝\nDetails\nBrowser\nModel\nChoose a model\nPick a model and 鹏宝 can start.\nPermissions\nWorkspace\nWorking folder\n鹏宝\n/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝\nAbout\nMemory\nNothing saved yet\nManage\nScheduled tasks\nNo scheduled tasks yet. Add one","dom":{"dialogs":0,"botActive":true,"botSide":true,"pane":true},"screenshot":"/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/failure.png"},"errors":[],"second":{"id":"session-3e748b1a-0174-4b12-899b-c14b17d53407","name":"E2E Helper"},"diagnostics":[]}
+
+2026-12-25 01:40:51.780 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-25 01:40:51.780 Electron Helper[13706:35953] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-25 01:40:51.791 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+[prepare] [desktop] bot runtime generation: installed
+[prepare] [desktop] projected generations: 1 linked, 0 unlinked
+2026-12-25 01:41:08.270 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-25 01:41:08.272 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-25 01:41:08.274 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+Bot mode integration failure screenshot retained at /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/failure.png
+Error: page step failed: Error: timeout waiting for bot layout geometry: Chat
+Image
+Bot
+Bot Market
+Capabilities
+鹏宝
+主理 Bot
+E2E Helper
+集成测试
+Ride the Wind, Make It Happen
+Preview
+Choose workspace
+Standard mode
+PPT
+Word
+Excel
+transport failure for /api/office-templates: HTTP 404Retry
+Choose a workspace to start
+Select model
+鹏宝
+Details
+Browser
+Model
+Choose a model
+Pick a model and 鹏宝 can start.
+Permissions
+Workspace
+Working folder
+鹏宝
+/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝
+About
+Memory
+Nothing saved yet
+Manage
+Scheduled tasks
+No scheduled tasks yet. Add one
+    at waitFor (<anonymous>:9:13)
+    at async <anonymous>:182:25
+    at run (/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/fixture.cjs:39424:29) []
+{"loader":"live","text":"Chat\nImage\nBot\nBot Market\nCapabilities\n鹏宝\n主理 Bot\nE2E Helper\n集成测试\nRide the Wind, Make It Happen\nPreview\nChoose workspace\nStandard mode\nPPT\nWord\nExcel\ntransport failure for /api/office-templates: HTTP 404Retry\nChoose a workspace to start\nSelect model\n鹏宝\nDetails\nBrowser\nModel\nChoose a model\nPick a model and 鹏宝 can start.\nPermissions\nWorkspace\nWorking folder\n鹏宝\n/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝\nAbout\nMemory\nNothing saved yet\nManage\nScheduled tasks\nNo scheduled tasks yet. Add one","dialogs":0}
+: expected 1 to be +0 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 0[39m
+[31m+ 1[39m
+
+[36m [2m❯[22m test/shell/bot-mode-integration.test.ts:[2m68:35[22m[39m
+    [90m 66|[39m     [35mconst[39m output [33m=[39m result[33m.[39mstdout [33m+[39m [32m'\n'[39m [33m+[39m result[33m.[39mstderr
+    [90m 67|[39m     [34mexpect[39m(result[33m.[39merror[33m,[39m output)[33m.[39m[34mtoBeUndefined[39m()
+    [90m 68|[39m     [34mexpect[39m(result[33m.[39mstatus[33m,[39m output)[33m.[39m[34mtoBe[39m([34m0[39m)
+    [90m   |[39m                                   [31m^[39m
+    [90m 69|[39m     expect(result.stdout, output).toContain('PASS bot-mode-integration…
+    [90m 70|[39m     const report = JSON.parse(await readFile(reportPath, 'utf8')) as {…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m541 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (547)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m5298 passed[39m[22m[2m | [22m[33m20 skipped[39m[90m (5320)[39m
+[2m   Start at [22m 01:37:06
+[2m   Duration [22m 307.51s[2m (transform 10.63s, setup 0ms, import 76.96s, tests 453.13s, environment 13.35s)[22m
+
+
+::error file=/Users/runner/work/xyz-729/xyz-729/test/bot-create-ui.test.mjs,title=test/bot-create-ui.test.mjs > BotCreateWizard > avatar_size_limit,line=431,column=28::AssertionError: expected undefined to be truthy%0A%0A- Expected:%0Atrue%0A%0A+ Received:%0Aundefined%0A%0A ❯ test/bot-create-ui.test.mjs:431:28%0A%0A
+
+::error file=/Users/runner/work/xyz-729/xyz-729/test/shell/bot-mode-integration.test.ts,title=test/shell/bot-mode-integration.test.ts > integrates the Bot mode shell%2C vendored DS-Bot UI and host-only runtime in the real Electron app,line=68,column=35::AssertionError: E2E_SECOND_BOT {"id":"session-3e748b1a-0174-4b12-899b-c14b17d53407","name":"E2E Helper"}%0AE2E_EVIDENCE {"evidence":{"phases":[{"name":"mode-tabs","detail":[{"key":"session","label":"Chat"},{"key":"imagegen","label":"Image"},{"key":"bot","label":"Bot"}],"at":1798162871278},{"name":"session-layout","detail":{"viewport":{"w":1024,"h":656},"frame":{"rect":{"x":0,"y":0,"w":1024,"h":656,"right":1024,"bottom":656},"columns":["280px","744px","0px"],"template":"280px 744px 0px"},"sidebar":{"x":0,"y":0,"w":280,"h":656,"right":280,"bottom":656},"center":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"rightbar":{"x":1024,"y":0,"w":0,"h":656,"right":1024,"bottom":656},"modeContent":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"composer":{"x":297,"y":341,"w":704,"h":116,"right":1001,"bottom":457},"botSide":null,"rightbarHandle":null,"drawer":null,"tabs":[{"key":"session","rect":{"x":16,"y":56,"w":81,"h":30,"right":97,"bottom":86},"visible":true},{"key":"imagegen","rect":{"x":99,"y":56,"w":81,"h":30,"right":181,"bottom":86},"visible":true},{"key":"bot","rect":{"x":183,"y":56,"w":81,"h":30,"right":264,"bottom":86},"visible":true}],"centerStyle":{"display":"flex","gridTemplateColumns":"none","gridTemplateRows":"none"},"imagegenChatCollapsed":false,"imagegen":{"rect":{"x":0,"y":0,"w":0,"h":0,"right":0,"bottom":0},"visible":false}},"at":1798162871279},{"name":"imagegen-layout","detail":{"viewport":{"w":1024,"h":656},"frame":{"rect":{"x":0,"y":0,"w":1024,"h":656,"right":1024,"bottom":656},"columns":["280px","744px","0px"],"template":"280px 744px 0px"},"sidebar":{"x":0,"y":0,"w":280,"h":656,"right":280,"bottom":656},"center":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"rightbar":{"x":1024,"y":0,"w":0,"h":656,"right":1024,"bottom":656},"modeContent":{"x":280,"y":0,"w":744,"h":656,"right":1024,"bottom":656},"composer":null,"botSide":null,"rightbarHandle":null,"drawer":null,"tabs":[{"key":"session","rect":{"x":16,"y":56,"w":81,"h":30,"right":97,"bottom":86},"visible":true},{"key":"imagegen","rect":{"x":99,"y":56,"w":81,"h":30,"right":181,"bottom":86},"visible":true},{"key":"bot","rect":{"x":183,"y":56,"w":81,"h":30,"right":264,"bottom":86},"visible":true}],"centerStyle":{"display":"grid","gridTemplateColumns":"743px","gridTemplateRows":"656px"},"imagegenChatCollapsed":true,"imagegen":{"rect":{"x":281,"y":0,"w":743,"h":656,"right":1024,"bottom":656},"visible":true}},"at":1798162871326},{"name":"imagegen-exclusion","detail":{"hiddenByCss":true,"botActiveAfterImage":false,"imageViewVisible":true,"centerTracks":["743px"]},"at":1798162871343},{"name":"bot-mode","detail":{"composerInBot":1,"roster":["session-faa8186a-ae52-48a5-a9d7-109de861dbe4","session-3e748b1a-0174-4b12-899b-c14b17d53407"]},"at":1798162871407}],"logs":[],"error":"Error: timeout waiting for bot layout geometry: Chat\nImage\nBot\nBot Market\nCapabilities\n鹏宝\n主理 Bot\nE2E Helper\n集成测试\nRide the Wind, Make It Happen\nPreview\nChoose workspace\nStandard mode\nPPT\nWord\nExcel\ntransport failure for /api/office-templates: HTTP 404Retry\nChoose a workspace to start\nSelect model\n鹏宝\nDetails\nBrowser\nModel\nChoose a model\nPick a model and 鹏宝 can start.\nPermissions\nWorkspace\nWorking folder\n鹏宝\n/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝\nAbout\nMemory\nNothing saved yet\nManage\nScheduled tasks\nNo scheduled tasks yet. Add one\n    at waitFor (<anonymous>:9:13)\n    at async <anonymous>:182:25","domText":"Chat\nImage\nBot\nBot Market\nCapabilities\n鹏宝\n主理 Bot\nE2E Helper\n集成测试\nRide the Wind, Make It Happen\nPreview\nChoose workspace\nStandard mode\nPPT\nWord\nExcel\ntransport failure for /api/office-templates: HTTP 404Retry\nChoose a workspace to start\nSelect model\n鹏宝\nDetails\nBrowser\nModel\nChoose a model\nPick a model and 鹏宝 can start.\nPermissions\nWorkspace\nWorking folder\n鹏宝\n/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝\nAbout\nMemory\nNothing saved yet\nManage\nScheduled tasks\nNo scheduled tasks yet. Add one","dom":{"dialogs":0,"botActive":true,"botSide":true,"pane":true},"screenshot":"/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/failure.png"},"errors":[],"second":{"id":"session-3e748b1a-0174-4b12-899b-c14b17d53407","name":"E2E Helper"},"diagnostics":[]}%0A%0A2026-12-25 01:40:51.780 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0A2026-12-25 01:40:51.780 Electron Helper[13706:35953] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0A2026-12-25 01:40:51.791 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0A[prepare] [desktop] bot runtime generation: installed%0A[prepare] [desktop] projected generations: 1 linked, 0 unlinked%0A2026-12-25 01:41:08.270 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0A2026-12-25 01:41:08.272 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0A2026-12-25 01:41:08.274 Electron Helper[13706:35948] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0ABot mode integration failure screenshot retained at /private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/failure.png%0AError: page step failed: Error: timeout waiting for bot layout geometry: Chat%0AImage%0ABot%0ABot Market%0ACapabilities%0A鹏宝%0A主理 Bot%0AE2E Helper%0A集成测试%0ARide the Wind, Make It Happen%0APreview%0AChoose workspace%0AStandard mode%0APPT%0AWord%0AExcel%0Atransport failure for /api/office-templates: HTTP 404Retry%0AChoose a workspace to start%0ASelect model%0A鹏宝%0ADetails%0ABrowser%0AModel%0AChoose a model%0APick a model and 鹏宝 can start.%0APermissions%0AWorkspace%0AWorking folder%0A鹏宝%0A/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝%0AAbout%0AMemory%0ANothing saved yet%0AManage%0AScheduled tasks%0ANo scheduled tasks yet. Add one%0A    at waitFor (<anonymous>:9:13)%0A    at async <anonymous>:182:25%0A    at run (/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/fixture.cjs:39424:29) []%0A{"loader":"live","text":"Chat\nImage\nBot\nBot Market\nCapabilities\n鹏宝\n主理 Bot\nE2E Helper\n集成测试\nRide the Wind, Make It Happen\nPreview\nChoose workspace\nStandard mode\nPPT\nWord\nExcel\ntransport failure for /api/office-templates: HTTP 404Retry\nChoose a workspace to start\nSelect model\n鹏宝\nDetails\nBrowser\nModel\nChoose a model\nPick a model and 鹏宝 can start.\nPermissions\nWorkspace\nWorking folder\n鹏宝\n/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-bot-mode-integration-lfGVhh/workspace/鹏宝\nAbout\nMemory\nNothing saved yet\nManage\nScheduled tasks\nNo scheduled tasks yet. Add one","dialogs":0}%0A: expected 1 to be +0 // Object.is equality%0A%0A- Expected%0A+ Received%0A%0A- 0%0A+ 1%0A%0A ❯ test/shell/bot-mode-integration.test.ts:68:35%0A%0A
