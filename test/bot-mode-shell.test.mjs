@@ -4,8 +4,10 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BOT_ACTIVE_ATTR,
+  BOT_SESSION_STORAGE_KEY,
   MODE_ATTR,
   MODE_STORAGE_KEY,
+  NON_BOT_SESSION_STORAGE_KEY,
   createBotModeService
 } from '../packages/pengbao-desktop-bots/src/bot-mode.js'
 import { createImagegenBridge } from '../packages/pengbao-desktop-bots/src/imagegen-bridge.js'
@@ -19,6 +21,60 @@ function memoryStorage(initial = {}) {
     getItem: key => (map.has(key) ? map.get(key) : null),
     setItem: (key, value) => map.set(key, String(value)),
     removeItem: key => map.delete(key)
+  }
+}
+
+function makeConversationFake({ sessions = [], initialMain, phase = 'ready' } = {}) {
+  const byId = {}
+  for (const id of sessions) byId[id] = { id, retainedBy: {} }
+  let main = initialMain
+  let listPhase = phase
+  const listeners = new Set()
+  const sync = () => {
+    for (const id of Object.keys(byId)) {
+      byId[id] = { ...byId[id], retainedBy: main === id ? { mainView: 1 } : {} }
+    }
+  }
+  sync()
+  const notify = () => {
+    for (const listener of [...listeners]) listener()
+  }
+  const sessionsService = {
+    refresh: vi.fn(async () => {}),
+    list: {
+      getSnapshot: () => ({ phase: listPhase, ids: Object.keys(byId), byId }),
+      subscribe: listener => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }
+    }
+  }
+  const uiWorkspace = {
+    openSession: vi.fn(id => {
+      if (!byId[id]) throw new Error(`sessions.retain: unknown session ${id}`)
+      main = id
+      sync()
+      notify()
+    }),
+    clearMain: vi.fn(() => {
+      main = undefined
+      sync()
+      notify()
+    })
+  }
+  return {
+    sessions: sessionsService,
+    uiWorkspace,
+    getMain: () => main,
+    setMain: id => {
+      main = byId[id] ? id : undefined
+      sync()
+      notify()
+    },
+    setListPhase: next => {
+      listPhase = next
+      notify()
+    }
   }
 }
 
@@ -402,6 +458,243 @@ describe('bot mode service', () => {
     expect([...service.getBotSessionIds()].sort()).toEqual(['s-1', 's-2'])
     expect(scope.has('s-1')).toBe(true)
     expect(scope.isUiPublished()).toBe(true)
+  })
+
+  it('switches the conversation between session and bot modes and restores each memory', async () => {
+    const storage = memoryStorage()
+    const conv = makeConversationFake({ sessions: ['A', 'B'], initialMain: 'A' })
+    const { service } = makeService({ storage, sessions: conv.sessions, uiWorkspace: conv.uiWorkspace })
+    await flush()
+    expect(service.getMode()).toBe('session')
+    expect(conv.getMain()).toBe('A')
+
+    service.enterBot()
+    expect(service.getMode()).toBe('bot')
+    expect(conv.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+    expect(conv.getMain()).toBeUndefined()
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalled()
+    expect(storage.getItem(NON_BOT_SESSION_STORAGE_KEY)).toBe('A')
+    await flush()
+    expect(conv.getMain()).toBeUndefined()
+
+    service.openBotSession('B')
+    await flush()
+    expect(service.getMode()).toBe('bot')
+    expect(conv.getMain()).toBe('B')
+    expect(conv.uiWorkspace.openSession).toHaveBeenLastCalledWith('B', 'explicit-session')
+    expect(storage.getItem(BOT_SESSION_STORAGE_KEY)).toBe('B')
+
+    service.enterSession()
+    await flush()
+    expect(service.getMode()).toBe('session')
+    expect(conv.getMain()).toBe('A')
+    expect(conv.uiWorkspace.openSession).toHaveBeenLastCalledWith('A', 'explicit-session')
+    expect(conv.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+
+    service.enterBot()
+    await flush()
+    expect(service.getMode()).toBe('bot')
+    expect(conv.getMain()).toBe('B')
+    expect(conv.uiWorkspace.openSession).toHaveBeenLastCalledWith('B', 'explicit-session')
+    expect(conv.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears the main view when the target mode has no remembered conversation', async () => {
+    const storage = memoryStorage()
+    const conv = makeConversationFake({ sessions: ['B'] })
+    const { service } = makeService({ storage, sessions: conv.sessions, uiWorkspace: conv.uiWorkspace })
+    await flush()
+    expect(conv.getMain()).toBeUndefined()
+
+    service.enterBot()
+    expect(service.getMode()).toBe('bot')
+    expect(conv.uiWorkspace.clearMain).not.toHaveBeenCalled()
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalled()
+
+    service.openBotSession('B')
+    await flush()
+    expect(conv.getMain()).toBe('B')
+
+    service.enterSession()
+    await flush()
+    expect(service.getMode()).toBe('session')
+    expect(conv.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+    expect(conv.getMain()).toBeUndefined()
+
+    service.enterBot()
+    await flush()
+    expect(service.getMode()).toBe('bot')
+    expect(conv.getMain()).toBe('B')
+    expect(conv.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears instead of restoring a deleted Bot or plain session memory', async () => {
+    const missingBotStorage = memoryStorage({
+      [BOT_SESSION_STORAGE_KEY]: 'deleted-bot',
+      [NON_BOT_SESSION_STORAGE_KEY]: 'A'
+    })
+    const first = makeConversationFake({ sessions: ['A'], initialMain: 'A' })
+    const firstService = makeService({
+      storage: missingBotStorage,
+      sessions: first.sessions,
+      uiWorkspace: first.uiWorkspace
+    }).service
+    await flush()
+    firstService.enterBot()
+    await flush()
+    expect(firstService.getMode()).toBe('bot')
+    expect(first.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+    expect(first.getMain()).toBeUndefined()
+    expect(first.uiWorkspace.openSession).not.toHaveBeenCalled()
+
+    const missingPlainStorage = memoryStorage({
+      [MODE_STORAGE_KEY]: 'bot',
+      [BOT_SESSION_STORAGE_KEY]: 'B',
+      [NON_BOT_SESSION_STORAGE_KEY]: 'deleted-plain'
+    })
+    const second = makeConversationFake({ sessions: ['B'], initialMain: 'B' })
+    const secondService = makeService({
+      storage: missingPlainStorage,
+      sessions: second.sessions,
+      uiWorkspace: second.uiWorkspace
+    }).service
+    await flush()
+    expect(secondService.getMode()).toBe('bot')
+    expect(second.getMain()).toBe('B')
+    secondService.enterSession()
+    await flush()
+    expect(secondService.getMode()).toBe('session')
+    expect(second.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+    expect(second.getMain()).toBeUndefined()
+  })
+
+  it('opens an explicit Bot session immediately and updates both memories', async () => {
+    const storage = memoryStorage({ [BOT_SESSION_STORAGE_KEY]: 'old-bot' })
+    const conv = makeConversationFake({ sessions: ['A', 'D', 'old-bot'], initialMain: 'A' })
+    const { service } = makeService({ storage, sessions: conv.sessions, uiWorkspace: conv.uiWorkspace })
+    await flush()
+    conv.uiWorkspace.openSession.mockClear()
+    conv.uiWorkspace.clearMain.mockClear()
+
+    service.enterBot({ sessionId: 'D' })
+    await flush()
+    expect(service.getMode()).toBe('bot')
+    expect(conv.uiWorkspace.openSession).toHaveBeenCalledWith('D', 'explicit-session')
+    expect(conv.getMain()).toBe('D')
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalledWith('old-bot', 'explicit-session')
+    expect(conv.uiWorkspace.clearMain).not.toHaveBeenCalled()
+    expect(storage.getItem(BOT_SESSION_STORAGE_KEY)).toBe('D')
+    expect(storage.getItem(NON_BOT_SESSION_STORAGE_KEY)).toBe('A')
+  })
+
+  it('keeps the conversation across 会话 and imagegen, and restores non-Bot from Bot into imagegen', async () => {
+    addImagegenTabs(dom)
+    const storage = memoryStorage()
+    const conv = makeConversationFake({ sessions: ['A', 'B'], initialMain: 'A' })
+    const { service } = makeService({
+      storage,
+      sessions: conv.sessions,
+      uiWorkspace: conv.uiWorkspace,
+      layout: { selectPanel: vi.fn() }
+    })
+    await flush()
+    conv.uiWorkspace.openSession.mockClear()
+    expect(service.enterImagegen()).toBe(true)
+    expect(service.getMode()).toBe('imagegen')
+    expect(conv.getMain()).toBe('A')
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalled()
+    expect(conv.uiWorkspace.clearMain).not.toHaveBeenCalled()
+
+    service.enterSession()
+    expect(service.getMode()).toBe('session')
+    expect(conv.getMain()).toBe('A')
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalled()
+
+    service.enterBot()
+    expect(service.getMode()).toBe('bot')
+    expect(conv.getMain()).toBeUndefined()
+    service.openBotSession('B')
+    await flush()
+    expect(conv.getMain()).toBe('B')
+    conv.uiWorkspace.openSession.mockClear()
+    conv.uiWorkspace.clearMain.mockClear()
+
+    expect(service.enterImagegen()).toBe(true)
+    await flush()
+    expect(service.getMode()).toBe('imagegen')
+    expect(conv.getMain()).toBe('A')
+    expect(conv.uiWorkspace.openSession).toHaveBeenCalledWith('A', 'explicit-session')
+    expect(conv.uiWorkspace.clearMain).not.toHaveBeenCalled()
+  })
+
+  it('restores the persisted Bot session once the session list becomes ready', async () => {
+    const storage = memoryStorage({
+      [MODE_STORAGE_KEY]: 'bot',
+      [BOT_SESSION_STORAGE_KEY]: 'B',
+      [NON_BOT_SESSION_STORAGE_KEY]: 'A'
+    })
+    const conv = makeConversationFake({ sessions: ['A', 'B'], initialMain: 'A', phase: 'pending' })
+    const { service } = makeService({ storage, sessions: conv.sessions, uiWorkspace: conv.uiWorkspace })
+    expect(service.getMode()).toBe('bot')
+    await flush()
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalled()
+    expect(conv.uiWorkspace.clearMain).not.toHaveBeenCalled()
+
+    conv.setListPhase('ready')
+    await flush()
+    expect(conv.getMain()).toBe('B')
+    expect(conv.uiWorkspace.openSession).toHaveBeenCalledWith('B', 'explicit-session')
+  })
+
+  it('clears a main session restored by DSH when the persisted Bot memory is gone', async () => {
+    const storage = memoryStorage({
+      [MODE_STORAGE_KEY]: 'bot',
+      [BOT_SESSION_STORAGE_KEY]: 'deleted-bot'
+    })
+    const conv = makeConversationFake({ sessions: ['A'], initialMain: 'A' })
+    const { service } = makeService({ storage, sessions: conv.sessions, uiWorkspace: conv.uiWorkspace })
+    expect(service.getMode()).toBe('bot')
+    await flush()
+    expect(conv.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+    expect(conv.getMain()).toBeUndefined()
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalled()
+  })
+
+  it('replaces a Bot session restored by DSH in session mode with the plain memory or clears it', async () => {
+    const storage = memoryStorage({
+      [MODE_STORAGE_KEY]: 'session',
+      [NON_BOT_SESSION_STORAGE_KEY]: 'A'
+    })
+    const conv = makeConversationFake({ sessions: ['A', 'B'], initialMain: 'B' })
+    const { service } = makeService({ storage, sessions: conv.sessions, uiWorkspace: conv.uiWorkspace })
+    await flush()
+    // Before the Bot session ids arrive the restored session is not yet known
+    // to be a Bot session, so the remembered plain session must be preserved.
+    expect(conv.getMain()).toBe('B')
+    expect(storage.getItem(NON_BOT_SESSION_STORAGE_KEY)).toBe('A')
+    expect(conv.uiWorkspace.openSession).not.toHaveBeenCalled()
+
+    service.setBotSessionIds(['B'])
+    await flush()
+    expect(service.getMode()).toBe('session')
+    expect(conv.getMain()).toBe('A')
+    expect(conv.uiWorkspace.openSession).toHaveBeenCalledWith('A', 'explicit-session')
+    expect(conv.uiWorkspace.clearMain).not.toHaveBeenCalled()
+
+    const noMemoryStorage = memoryStorage({ [MODE_STORAGE_KEY]: 'session' })
+    const second = makeConversationFake({ sessions: ['B'], initialMain: 'B' })
+    const secondService = makeService({
+      storage: noMemoryStorage,
+      sessions: second.sessions,
+      uiWorkspace: second.uiWorkspace
+    }).service
+    await flush()
+    expect(second.getMain()).toBe('B')
+    secondService.setBotSessionIds(['B'])
+    await flush()
+    expect(secondService.getMode()).toBe('session')
+    expect(second.uiWorkspace.clearMain).toHaveBeenCalledTimes(1)
+    expect(second.getMain()).toBeUndefined()
   })
 })
 

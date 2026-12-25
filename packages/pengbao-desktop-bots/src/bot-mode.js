@@ -13,6 +13,10 @@ import { createBotSessionScope, normalizeBotSessionIds } from './bot-session-sco
 export const SHELL_MODES = Object.freeze(['session', 'imagegen', 'bot'])
 export const MODE_STORAGE_KEY = 'pengbao:shell:mode'
 export const LEGACY_MODE_STORAGE_KEY = 'pengbao:desktop-mode'
+// Each mode family remembers its own last visible conversation so switching
+// between 会话 (including imagegen) and Bot never shows the other side's chat.
+export const BOT_SESSION_STORAGE_KEY = 'pengbao:shell:bot-session'
+export const NON_BOT_SESSION_STORAGE_KEY = 'pengbao:shell:session'
 export const BOT_ACTIVE_ATTR = 'data-dsh-bot-active'
 export const MODE_ATTR = 'data-dsh-mode'
 
@@ -76,6 +80,29 @@ function writeStoredMode(storage, mode) {
   if (!storage || typeof storage.setItem !== 'function') return
   try {
     storage.setItem(MODE_STORAGE_KEY, mode)
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+function readStoredSessionId(storage, key) {
+  if (!storage || typeof storage.getItem !== 'function') return undefined
+  try {
+    return nonEmptyString(storage.getItem(key))
+  } catch {
+    return undefined
+  }
+}
+
+function writeStoredSessionId(storage, key, id) {
+  if (!storage) return
+  try {
+    if (id === undefined) {
+      if (typeof storage.removeItem === 'function') storage.removeItem(key)
+      else if (typeof storage.setItem === 'function') storage.setItem(key, '')
+      return
+    }
+    if (typeof storage.setItem === 'function') storage.setItem(key, id)
   } catch {
     // Persistence is best-effort.
   }
@@ -293,6 +320,41 @@ export function createBotModeService(ctx = {}, options = {}) {
   }
 
   let mode = readStoredMode(storage)
+  let botSessionId = readStoredSessionId(storage, BOT_SESSION_STORAGE_KEY)
+  let nonBotSessionId = readStoredSessionId(storage, NON_BOT_SESSION_STORAGE_KEY)
+  // Remember ids we opened as Bot sessions ourselves even before the UI plugin
+  // publishes its `botSessionIds` set.
+  const knownBotIds = new Set()
+  if (botSessionId !== undefined) knownBotIds.add(botSessionId)
+  const isBotSession = id => {
+    if (id === undefined) return false
+    if (knownBotIds.has(id)) return true
+    try {
+      if (typeof scope?.has === 'function' && scope.has(id)) return true
+    } catch {
+      // Unreadable scope falls back to only locally remembered Bot ids.
+    }
+    try {
+      const ids = typeof scope?.getIds === 'function' ? scope.getIds() : null
+      if (ids && typeof ids.has === 'function' && ids.has(id)) return true
+    } catch {
+      // Ignore unreadable scope snapshots.
+    }
+    return false
+  }
+  const rememberBotSession = id => {
+    const next = nonEmptyString(id)
+    if (next !== undefined) knownBotIds.add(next)
+    if (next === botSessionId) return
+    botSessionId = next
+    writeStoredSessionId(storage, BOT_SESSION_STORAGE_KEY, next)
+  }
+  const rememberNonBotSession = id => {
+    const next = nonEmptyString(id)
+    if (next === nonBotSessionId) return
+    nonBotSessionId = next
+    writeStoredSessionId(storage, NON_BOT_SESSION_STORAGE_KEY, next)
+  }
   if (mode === 'imagegen' && !imagegen.isActive()) {
     // Re-open a persisted imagegen view once its tabs exist; if the plugin is
     // not mounted at all, fall back to the session mode after the probe window.
@@ -378,9 +440,10 @@ export function createBotModeService(ctx = {}, options = {}) {
   }
   const scheduleOpenRetry = id => {
     clearPendingOpen()
-    if (disposed || mode !== 'bot') return
+    if (disposed) return
+    const targetMode = mode
     const startedAt = Date.now()
-    const state = { id, timer: null }
+    const state = { id, mode: targetMode, timer: null }
     pendingOpen = state
     try {
       const refreshed = sessions?.refresh?.()
@@ -392,7 +455,8 @@ export function createBotModeService(ctx = {}, options = {}) {
     // list subscriber re-enters DSH's replaceMain while it is publishing.
     const poll = () => {
       if (pendingOpen !== state) return
-      if (disposed || mode !== 'bot' || Date.now() - startedAt > 15_000) {
+      const modeFamilyChanged = (state.mode === 'bot') !== (mode === 'bot')
+      if (disposed || modeFamilyChanged || Date.now() - startedAt > 15_000) {
         clearPendingOpen()
         return
       }
@@ -418,6 +482,137 @@ export function createBotModeService(ctx = {}, options = {}) {
     }
     if (pendingOpen === null || pendingOpen.id !== id) scheduleOpenRetry(id)
     return false
+  }
+
+  const sessionListSnapshot = () => {
+    try {
+      return sessions?.list?.getSnapshot?.()
+    } catch {
+      return undefined
+    }
+  }
+  const sessionListState = () => {
+    const snapshot = sessionListSnapshot()
+    const byId = snapshot?.byId
+    if (!byId || typeof byId !== 'object') return 'unavailable'
+    const phase = snapshot.phase
+    if (phase === 'pending' || phase === 'loading') return 'pending'
+    return 'ready'
+  }
+  const sessionExistsInList = id => {
+    const snapshot = sessionListSnapshot()
+    const byId = snapshot?.byId
+    return Boolean(byId && typeof byId === 'object' && Object.prototype.hasOwnProperty.call(byId, id))
+  }
+  const clearMain = () => {
+    if (!uiWorkspace || typeof uiWorkspace.clearMain !== 'function') return false
+    try {
+      uiWorkspace.clearMain()
+      return true
+    } catch {
+      return false
+    }
+  }
+  const botIdsPublished = () => {
+    try {
+      if (typeof scope?.isUiPublished === 'function' && scope.isUiPublished()) return true
+      const ids = typeof scope?.getIds === 'function' ? scope.getIds() : null
+      return Boolean(ids && typeof ids.size === 'number' && ids.size > 0)
+    } catch {
+      return false
+    }
+  }
+
+  // Bring the centre conversation in line with the current mode: Bot mode
+  // shows the remembered Bot session (or nothing), 会话/imagegen show the
+  // remembered non-Bot session (or nothing) and never a Bot session.
+  const reconcileConversation = () => {
+    if (disposed) return false
+    if (pendingOpen !== null) return false
+    if (sessionListState() !== 'ready') return false
+    const current = currentSessionId()
+    if (mode === 'bot') {
+      const target = botSessionId
+      if (target !== undefined && sessionExistsInList(target)) {
+        if (current !== target) openSession(target, { skipIfCurrent: true })
+        return true
+      }
+      if (current !== undefined) {
+        clearMain()
+        return true
+      }
+      return false
+    }
+    if (current !== undefined && isBotSession(current)) {
+      const target = nonBotSessionId
+      if (target !== undefined && target !== current && !isBotSession(target) && sessionExistsInList(target)) {
+        openSession(target, { skipIfCurrent: true })
+        return true
+      }
+      clearMain()
+      return true
+    }
+    // Only track a 会话 session once DSH's Bot session ids are known, so a
+    // Bot session restored by DSH at startup is never mistaken for memory.
+    if (current !== undefined && botIdsPublished()) rememberNonBotSession(current)
+    return false
+  }
+
+  let reconcileTimer = null
+  const scheduleReconcile = () => {
+    if (disposed || reconcileTimer !== null) return
+    reconcileTimer = scheduleTimer(() => {
+      reconcileTimer = null
+      reconcileConversation()
+    }, 0)
+  }
+
+  let internalSwitch = 0
+  const withInternalSwitch = fn => {
+    internalSwitch += 1
+    try {
+      return fn()
+    } finally {
+      internalSwitch -= 1
+    }
+  }
+
+  const switchMode = (next, { explicitBotSessionId, currentBefore } = {}) => {
+    if (!SHELL_MODES.includes(next)) return false
+    const previous = mode
+    const previousCurrent = currentBefore === undefined ? currentSessionId() : currentBefore
+    if (previous === next) {
+      if (next === 'bot' && explicitBotSessionId !== undefined) {
+        rememberBotSession(explicitBotSessionId)
+        openSession(explicitBotSessionId, { skipIfCurrent: true })
+      }
+      return false
+    }
+    if (next === 'bot') {
+      if (previousCurrent !== undefined && !isBotSession(previousCurrent)) {
+        rememberNonBotSession(previousCurrent)
+      }
+      clearPendingOpen()
+      setMode('bot')
+      if (explicitBotSessionId !== undefined) {
+        rememberBotSession(explicitBotSessionId)
+        openSession(explicitBotSessionId, { skipIfCurrent: true })
+      } else {
+        reconcileConversation()
+      }
+      return true
+    }
+    if (previous === 'bot') {
+      if (previousCurrent !== undefined && isBotSession(previousCurrent)) {
+        rememberBotSession(previousCurrent)
+      }
+      clearPendingOpen()
+      setMode(next)
+      reconcileConversation()
+      return true
+    }
+    setMode(next)
+    return true
   }
 
   const closeImagegenFor = targetMode => {
@@ -474,46 +669,56 @@ export function createBotModeService(ctx = {}, options = {}) {
 
   const enterBot = opts => {
     const input = opts !== null && typeof opts === 'object' ? opts : {}
-    closeImagegenFor('bot')
-    selectPanel(null)
-    setMode('bot')
-    dispatchPanelActivate(doc, 'pengbao-bot')
-    const sessionId = nonEmptyString(input.sessionId)
-    if (sessionId !== undefined) openSession(sessionId, { skipIfCurrent: true })
-    const details = nonEmptyString(input.details)
-    if (details !== undefined) requestDetails(details, input.tab)
+    const currentBefore = currentSessionId()
+    return withInternalSwitch(() => {
+      closeImagegenFor('bot')
+      selectPanel(null)
+      const sessionId = nonEmptyString(input.sessionId)
+      switchMode('bot', { explicitBotSessionId: sessionId, currentBefore })
+      dispatchPanelActivate(doc, 'pengbao-bot')
+      const details = nonEmptyString(input.details)
+      if (details !== undefined) requestDetails(details, input.tab)
+      return undefined
+    })
   }
 
   const enterSession = () => {
-    clearPendingOpen()
-    closeImagegenFor('session')
-    selectPanel(null)
-    setMode('session')
+    const currentBefore = currentSessionId()
+    return withInternalSwitch(() => {
+      clearPendingOpen()
+      closeImagegenFor('session')
+      selectPanel(null)
+      switchMode('session', { currentBefore })
+      return undefined
+    })
   }
 
   const enterImagegen = () => {
-    let active = false
-    let available = false
-    try {
-      active = imagegen.isActive?.() === true
-      available = active || imagegen.isAvailable?.() === true
-    } catch {
-      active = isImagegenActive(doc)
-      available = active
-    }
-    if (!active && !available) return false
-    selectPanel(null)
-    let opened = active
-    if (!opened) {
+    const currentBefore = currentSessionId()
+    return withInternalSwitch(() => {
+      let active = false
+      let available = false
       try {
-        opened = imagegen.open?.() === true
+        active = imagegen.isActive?.() === true
+        available = active || imagegen.isAvailable?.() === true
       } catch {
-        opened = openImagegenView(doc)
+        active = isImagegenActive(doc)
+        available = active
       }
-    }
-    if (!opened) return false
-    setMode('imagegen')
-    return true
+      if (!active && !available) return false
+      selectPanel(null)
+      let opened = active
+      if (!opened) {
+        try {
+          opened = imagegen.open?.() === true
+        } catch {
+          opened = openImagegenView(doc)
+        }
+      }
+      if (!opened) return false
+      switchMode('imagegen', { currentBefore })
+      return true
+    })
   }
 
   const openBotSession = (target, opts) => {
@@ -528,9 +733,12 @@ export function createBotModeService(ctx = {}, options = {}) {
   }
 
   const openMarket = () => {
-    closeImagegenFor('bot')
-    setMode('bot')
-    return selectPanel('bot-market')
+    const currentBefore = currentSessionId()
+    return withInternalSwitch(() => {
+      closeImagegenFor('bot')
+      switchMode('bot', { currentBefore })
+      return selectPanel('bot-market')
+    })
   }
 
   const openCapabilities = open => {
@@ -575,21 +783,23 @@ export function createBotModeService(ctx = {}, options = {}) {
   // Keep the highlighted mode in sync when imagegen is opened/closed from its
   // own UI (or another panel activation event arrives).
   const onImagegenAttributeChange = () => {
+    if (internalSwitch > 0) return
     const active = isImagegenActive(doc)
-    if (active && mode !== 'imagegen') setMode('imagegen')
-    else if (!active && mode === 'imagegen') setMode('session')
+    if (active && mode !== 'imagegen') switchMode('imagegen')
+    else if (!active && mode === 'imagegen') switchMode('session')
   }
   const onPanelActivate = event => {
+    if (internalSwitch > 0) return
     const detail = event?.detail
     if (detail === 'imagegen') {
-      if (mode !== 'imagegen') setMode('imagegen')
+      if (mode !== 'imagegen') switchMode('imagegen')
       return
     }
     if (detail === 'pengbao-bot') {
-      if (mode !== 'bot') setMode('bot')
+      if (mode !== 'bot') switchMode('bot')
       return
     }
-    if (mode === 'imagegen') setMode('session')
+    if (mode === 'imagegen') switchMode('session')
   }
 
   const html = doc?.documentElement
@@ -617,6 +827,29 @@ export function createBotModeService(ctx = {}, options = {}) {
       // Probing is best-effort.
     }
   }
+
+  // The DSH session list and the UI-published Bot session ids both arrive
+  // asynchronously after startup. Reconcile the centre conversation whenever
+  // either lands, so a persisted Bot mode opens the remembered Bot session
+  // (or clears the main view instead of showing a 会话 session).
+  let unsubscribeSessions = null
+  if (typeof sessions?.list?.subscribe === 'function') {
+    try {
+      unsubscribeSessions = sessions.list.subscribe(() => scheduleReconcile())
+    } catch {
+      unsubscribeSessions = null
+    }
+  }
+  let unsubscribeScope = null
+  if (typeof scope?.subscribe === 'function') {
+    try {
+      unsubscribeScope = scope.subscribe(() => scheduleReconcile())
+    } catch {
+      unsubscribeScope = null
+    }
+  }
+  reconcileConversation()
+  scheduleReconcile()
 
   const service = {
     // Serialized surface from phase4 plan §2.1.3.
@@ -676,6 +909,7 @@ export function createBotModeService(ctx = {}, options = {}) {
       if (disposed) return
       disposed = true
       clearPendingOpen()
+      reconcileTimer = null
       imagegenCloseToken += 1
       for (const handle of timers) {
         try {
@@ -700,6 +934,22 @@ export function createBotModeService(ctx = {}, options = {}) {
           // Already disconnected.
         }
         observer = null
+      }
+      if (typeof unsubscribeSessions === 'function') {
+        try {
+          unsubscribeSessions()
+        } catch {
+          // Already unsubscribed.
+        }
+        unsubscribeSessions = null
+      }
+      if (typeof unsubscribeScope === 'function') {
+        try {
+          unsubscribeScope()
+        } catch {
+          // Already unsubscribed.
+        }
+        unsubscribeScope = null
       }
       if (typeof doc?.removeEventListener === 'function') {
         try {

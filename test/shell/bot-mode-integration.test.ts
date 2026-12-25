@@ -92,6 +92,8 @@ it('integrates the Bot mode shell, vendored DS-Bot UI and host-only runtime in t
       'bot-switch-back',
       'session-mode',
       'session-layout-restored',
+      'mode-session-switch',
+      'mode-bot-restore',
       'capabilities-list',
       'capability-approve',
       'capability-add',

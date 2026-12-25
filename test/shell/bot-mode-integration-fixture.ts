@@ -627,6 +627,7 @@ async function mount(): Promise<Record<string, unknown>> {
       mark('bot-switch-back', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), details: detailsText().slice(0, 120) })
 
       // ---- Session mode restores the native tree and hides Bot sessions ----
+      const botConversationBeforeSwitch = document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? null
       document.querySelector('[data-pb-mode-tab="session"]').click()
       await waitFor('session mode active', () => !document.documentElement.hasAttribute('data-dsh-bot-active') && !document.querySelector('[data-pb-bot-side]'), 10000)
       await waitFor('rightbar closed in session mode', () => !document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]'), 10000)
@@ -652,6 +653,33 @@ async function mount(): Promise<Record<string, unknown>> {
       check(nativeRows.length === 0 || botNamesInList.length === 0, 'Bot sessions hidden from the native session list', nativeRows)
       check(botNamesInList.length === 0, 'no Bot session title in the native session list', nativeRows)
       check(newSessionVisible, 'DSH new-session button restored in session mode')
+
+      // Conversation follows the mode: switching to 会话 must not keep showing
+      // the Bot chat; switching back to Bot restores the remembered Bot chat.
+      await waitFor('bot conversation hidden in session mode', () => !document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]') && !document.querySelector('[data-conversation-session="' + CSS.escape(helperSessionId) + '"]'), 10000)
+      const sessionConversationId = document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? null
+      const sessionComposer = visibleComposerCount()
+      mark('mode-session-switch', { from: 'bot', to: 'session', botConversationBeforeSwitch, botSessionId: mainSessionId, sessionConversationId, sessionComposer, sessionMemory: localStorage.getItem('pengbao:shell:session'), botMemory: localStorage.getItem('pengbao:shell:bot-session'), botConversationStillShown: document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]') !== null })
+      check(botConversationBeforeSwitch === mainSessionId, 'mode switch: Bot conversation was open before switching to 会话', { botConversationBeforeSwitch, mainSessionId })
+      check(sessionConversationId !== mainSessionId && sessionConversationId !== helperSessionId, 'mode switch: Bot conversation is hidden after switching to 会话', { sessionConversationId, mainSessionId, helperSessionId })
+      check(sessionComposer === 1, 'mode switch: 会话 mode shows a composer (welcome or plain session)', sessionComposer)
+
+      document.querySelector('[data-pb-mode-tab="bot"]').click()
+      await waitFor('bot mode active after switch back', () => document.documentElement.hasAttribute('data-dsh-bot-active') && Boolean(document.querySelector('[data-pb-bot-side] .bt-side-embedded')), 15000)
+      await waitFor('bot conversation restored', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 15000)
+      const restoredBotSession = document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? null
+      const restoredBotComposer = visibleComposerCount()
+      const restoredBotPane = Boolean(document.querySelector('[data-pb-bot-pane]')) || Boolean(document.querySelector('[data-side="rightbar"]'))
+      mark('mode-bot-restore', { from: 'session', to: 'bot', restoredBotSession, composer: restoredBotComposer, paneOpen: restoredBotPane })
+      check(restoredBotSession === mainSessionId, 'mode switch: switching back to Bot restores the remembered Bot conversation', { restoredBotSession, mainSessionId })
+      check(restoredBotComposer === 1, 'mode switch: restored Bot conversation keeps the composer', restoredBotComposer)
+      check(!restoredBotPane, 'mode switch: restoring Bot mode keeps the details drawer closed')
+
+      // Return to 会话 for the Settings checks below.
+      document.querySelector('[data-pb-mode-tab="session"]').click()
+      await waitFor('session mode active again', () => !document.documentElement.hasAttribute('data-dsh-bot-active') && !document.querySelector('[data-pb-bot-side]'), 10000)
+      await waitFor('bot conversation hidden again', () => !document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 10000)
+      await waitFor('native sidebar restored again', () => document.querySelector('[data-slot="sidebar.workspaces"]') && !document.querySelector('[data-slot="sidebar.workspaces"] .bt-side-embedded'), 15000)
 
       // ---- DSH Settings: capabilities + runtime config ----
       await sleep(2500)
