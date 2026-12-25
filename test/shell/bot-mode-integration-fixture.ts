@@ -788,7 +788,11 @@ async function mount(): Promise<Record<string, unknown>> {
       const marketTitle = document.querySelector('[data-dsh-bots="market"] h2')?.textContent ?? ''
       await waitFor('details unmounted for market', () => !document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]'), 10000)
       const globalPanel = Boolean(document.querySelector('[data-global-panel]'))
-      mark('bot-market', { marketTitle, globalPanel, sidebar: Boolean(document.querySelector('[data-pb-bot-side]')) })
+      const marketNewBot = document.querySelector('[data-market-new-bot]')
+      const marketPublish = document.querySelector('[data-market-publish]')
+      check(marketNewBot === null, 'market header has no new-bot entry', marketNewBot?.outerHTML?.slice(0, 200))
+      check(Boolean(marketPublish), 'market header exposes the publish Bot entry')
+      mark('bot-market', { marketTitle, globalPanel, sidebar: Boolean(document.querySelector('[data-pb-bot-side]')), marketNewBot: Boolean(marketNewBot), marketPublish: Boolean(marketPublish) })
       check(globalPanel, 'bot market occupies the keyed main panel')
       check(Boolean(document.querySelector('[data-pb-bot-side]')), 'Bot sidebar stays mounted on the market panel')
       const backButton = document.querySelector('[data-market-back]')
@@ -797,6 +801,28 @@ async function mount(): Promise<Record<string, unknown>> {
       await waitFor('returned from market', () => !document.querySelector('[data-dsh-bots="market"]') && !document.querySelector('[data-global-panel]') && document.documentElement.hasAttribute('data-dsh-bot-active'), 15000)
       await waitFor('conversation back after market', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 15000)
       mark('market-return', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') })
+
+      // ---- Sidebar 「发布」 entry (pengbao-ui W17 + shell openPublish W16) ----
+      const publishEntry = await waitFor('publish entry', () => document.querySelector('[data-pb-side-entries] [data-pb-mode-entry="publish"]'), 10000)
+      const publishEntryLabel = (publishEntry.textContent ?? '').trim()
+      check(/发布|Publish/i.test(publishEntryLabel), 'publish entry has a readable label', publishEntryLabel)
+      publishEntry.click()
+      await waitFor('publish market panel', () => document.querySelector('[data-dsh-bots="market"]'), 15000)
+      const publishDialog = await waitFor('publish dialog for selected bot', () => document.querySelector('[data-bot-dialog="publish"]'), 15000)
+      const publishLabel = publishDialog.querySelector('[data-publish-bot]')?.textContent ?? ''
+      check(publishLabel.includes('鹏宝'), 'publish entry opens the publish dialog for the selected Bot', publishLabel)
+      check(Boolean(publishDialog.querySelector('[data-publish-submit]')), 'publish dialog renders its submit control')
+      check(Boolean(document.querySelector('[data-dsh-bots="market"] [data-market-publish]')), 'publish entry keeps the market panel mounted behind the dialog')
+      mark('publish-entry', { label: publishEntryLabel, dialog: publishLabel, market: Boolean(document.querySelector('[data-dsh-bots="market"]')) })
+      const publishClose = publishDialog.querySelector('[data-publish-close]')
+      check(Boolean(publishClose), 'publish dialog close button present')
+      publishClose.click()
+      await waitFor('publish dialog closed', () => !document.querySelector('[data-bot-dialog="publish"]'), 10000)
+      const publishBack = await waitFor('publish market back', () => document.querySelector('[data-market-back]'), 10000)
+      publishBack.click()
+      await waitFor('returned from publish market', () => !document.querySelector('[data-dsh-bots="market"]') && !document.querySelector('[data-global-panel]') && document.documentElement.hasAttribute('data-dsh-bot-active'), 15000)
+      await waitFor('conversation back after publish', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 15000)
+      mark('publish-entry-return', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') })
 
       // ---- Bot settings form: BotCapabilitiesCard ----
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()

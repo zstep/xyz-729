@@ -103,6 +103,8 @@ it('integrates the Bot mode shell, vendored DS-Bot UI and host-only runtime in t
       'capabilities-modal',
       'bot-market',
       'market-return',
+      'publish-entry',
+      'publish-entry-return',
       'bot-capability-catalog',
       'bot-capability-off',
     ]) {
