@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { apply, inject } from '../packages/pengbao-desktop-bots/src/index.jsx'
-import { ModeContent } from '../packages/pengbao-desktop-bots/src/bot-mode-content.jsx'
+import { MODE_CONTENT_FALLBACK_COLUMNS, ModeContent } from '../packages/pengbao-desktop-bots/src/bot-mode-content.jsx'
 import { LOCALE_NS, resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 
 function flattenChildren(node) {
@@ -50,21 +50,48 @@ function createContext() {
 }
 
 describe('desktop.mode.content wrapper', () => {
-  it('renders work and resizeHandle exactly once without touching columns', () => {
+  it('renders work and resizeHandle exactly once inside the nested columns grid', () => {
     const work = { type: 'work-sentinel', props: { className: 'centerCol' } }
     const resizeHandle = { type: 'handle-sentinel', props: { 'data-side': 'rightbar' } }
-    const element = ModeContent({
-      work,
-      resizeHandle,
-      columns: 'minmax(400px, 1fr) minmax(0px, 400px)'
-    })
+    const columns = 'minmax(400px, 1fr) minmax(0px, 400px)'
+    const element = ModeContent({ work, resizeHandle, columns })
     expect(element.type).toBe('div')
     expect(element.props['data-pengbao-mode-content']).toBe('')
-    expect(element.props.style).toEqual({ display: 'contents' })
+    expect(element.props.style).toEqual({
+      display: 'grid',
+      gridTemplateColumns: columns,
+      gridColumn: '2 / span 2',
+      gridRow: '1',
+      minWidth: 0,
+      minHeight: 0
+    })
+    // The handle is absolutely positioned in frame coordinates; a positioned
+    // wrapper would make it resolve against the nested column box instead.
+    expect(element.props.style.position).toBeUndefined()
     const flattened = flattenChildren(element)
     expect(flattened.filter(node => node === work)).toHaveLength(1)
     expect(flattened.filter(node => node === resizeHandle)).toHaveLength(1)
-    expect(JSON.stringify(element)).not.toContain('minmax(400px')
+  })
+
+  it.each([
+    ['undefined', undefined],
+    ['empty', ''],
+    ['blank', '   ']
+  ])('falls back to a full-width centre grid when columns is %s', (_label, columns) => {
+    const work = { type: 'work-sentinel' }
+    const resizeHandle = { type: 'handle-sentinel' }
+    const element = ModeContent({ work, resizeHandle, columns })
+    expect(element.props.style).toEqual({
+      display: 'grid',
+      gridTemplateColumns: MODE_CONTENT_FALLBACK_COLUMNS,
+      gridColumn: '2 / span 2',
+      gridRow: '1',
+      minWidth: 0,
+      minHeight: 0
+    })
+    expect(MODE_CONTENT_FALLBACK_COLUMNS).toBe('minmax(0px, 1fr) minmax(0px, 0px)')
+    expect(flattenChildren(element).filter(node => node === work)).toHaveLength(1)
+    expect(flattenChildren(element).filter(node => node === resizeHandle)).toHaveLength(1)
   })
 
   it('is registered as the single desktop.mode.content occupant and nowhere else duplicates it', () => {

@@ -245,6 +245,56 @@ async function mount(): Promise<Record<string, unknown>> {
       const rect = element.getBoundingClientRect()
       return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && rect.width > 100 && rect.height > 20 && rect.top >= 0 && rect.bottom <= innerHeight
     }).length
+    const rect = element => {
+      if (!element) return null
+      const box = element.getBoundingClientRect()
+      return { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height), right: Math.round(box.right), bottom: Math.round(box.bottom) }
+    }
+    const near = (value, expected, tolerance = 2) => Math.abs(value - expected) <= tolerance
+    const frameElement = () => [...document.querySelectorAll('[class*="_frame"]')].find(element => element.querySelector('[class*="_sidebarCol"]') && element.querySelector('[data-pengbao-mode-content]')) ?? null
+    const layoutSnapshot = () => {
+      const frame = frameElement()
+      const sidebar = frame?.querySelector('[class*="_sidebarCol"]') ?? null
+      const center = frame?.querySelector('[class*="_centerCol"]') ?? null
+      const rightbar = frame?.querySelector('[data-rightbar-col]') ?? null
+      const modeContent = frame?.querySelector('[data-pengbao-mode-content]') ?? null
+      const frameStyle = frame ? getComputedStyle(frame) : null
+      const centerStyle = center ? getComputedStyle(center) : null
+      const columns = frameStyle ? frameStyle.gridTemplateColumns.split(' ').filter(part => part !== '') : []
+      const visibleInput = [...document.querySelectorAll('[data-composer-card] [data-composer-input][role="textbox"][aria-multiline="true"]')].find(element => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+      const composerCard = visibleInput?.closest('[data-composer-card]') ?? visibleInput
+      const handle = frame?.querySelector('[data-side="rightbar"]') ?? null
+      const botSide = document.querySelector('[data-pb-bot-side]')
+      const imagegenView = document.querySelector('[data-dsh-imagegen-view]')
+      const tabs = [...document.querySelectorAll('[data-pb-mode-tab]')]
+      return {
+        viewport: { w: innerWidth, h: innerHeight },
+        frame: { rect: rect(frame), columns, template: frameStyle?.gridTemplateColumns ?? '' },
+        sidebar: rect(sidebar),
+        center: rect(center),
+        rightbar: rect(rightbar),
+        modeContent: rect(modeContent),
+        composer: rect(composerCard),
+        botSide: rect(botSide),
+        rightbarHandle: rect(handle),
+        drawer: rect(document.querySelector('[data-rightbar-col] [data-pb-bot-pane]')),
+        tabs: tabs.map(tab => ({ key: tab.getAttribute('data-pb-mode-tab'), rect: rect(tab), visible: tab.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) })),
+        centerStyle: center ? { display: centerStyle.display, gridTemplateColumns: centerStyle.gridTemplateColumns, gridTemplateRows: centerStyle.gridTemplateRows } : null,
+        imagegenChatCollapsed: document.documentElement.hasAttribute('data-dsh-imagegen-chat-collapsed'),
+        imagegen: { rect: rect(imagegenView), visible: Boolean(imagegenView && imagegenView.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) }
+      }
+    }
+    const checkTabsInSidebar = (snapshot, label) => {
+      check(snapshot.tabs.length >= 2, label + ': mode tabs present', snapshot.tabs.map(tab => tab.key))
+      for (const tab of snapshot.tabs) {
+        check(tab.visible && tab.rect !== null, label + ': mode tab visible ' + tab.key, tab)
+        check(tab.rect.x >= snapshot.sidebar.x - 1 && tab.rect.right <= snapshot.sidebar.right + 1 && tab.rect.w > 10, label + ': mode tab sits inside the sidebar ' + tab.key, { tab, sidebar: snapshot.sidebar })
+      }
+    }
+    const checkComposerInMain = (snapshot, label) => {
+      check(snapshot.composer !== null, label + ': composer rendered', snapshot.composer)
+      check(snapshot.composer.x >= snapshot.center.x - 1 && snapshot.composer.right <= snapshot.center.right + 1 && snapshot.composer.w > 150, label + ': composer sits inside the main column', { composer: snapshot.composer, center: snapshot.center })
+    }
     const setInput = (element, value) => {
       const prototype = element.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : element.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
       Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, value)
@@ -272,6 +322,27 @@ async function mount(): Promise<Record<string, unknown>> {
       const tabsText = [...document.querySelectorAll('[data-pb-mode-tab]')].map(element => (element.textContent || '').trim())
       check(tabsText.some(text => /会话|Chat/i.test(text)) && tabsText.some(text => /生图|Image/i.test(text)) && tabsText.some(text => /Bot/i.test(text)), 'mode tab labels', tabsText)
 
+      // ---- Session mode geometry: the nested desktop.mode.content grid must
+      // keep the centre column beside the sidebar instead of collapsing into
+      // its track (the signed 0.16.0.13 regression put everything in ~280px).
+      const sessionLayout = await waitFor('session layout geometry', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.modeContent || !snapshot.composer) return null
+        if (snapshot.sidebar.w < 250 || snapshot.center.x < 250 || snapshot.center.w < 700) return null
+        if (snapshot.tabs.length < 2 || !snapshot.tabs.every(tab => tab.visible)) return null
+        return snapshot
+      }, 15000)
+      mark('session-layout', sessionLayout)
+      check(sessionLayout.frame.columns.length === 3, 'session layout: frame declares three columns', sessionLayout.frame)
+      check(near(sessionLayout.sidebar.x, 0), 'session layout: sidebar starts at the frame left edge', sessionLayout.sidebar)
+      check(sessionLayout.sidebar.w >= 250 && sessionLayout.sidebar.w <= 320, 'session layout: sidebar keeps its ~280px width', sessionLayout.sidebar)
+      check(near(sessionLayout.center.x, sessionLayout.sidebar.right), 'session layout: centre column starts at the sidebar edge', { center: sessionLayout.center, sidebar: sessionLayout.sidebar })
+      check(sessionLayout.center.w > 700, 'session layout: centre column fills the remaining frame width', sessionLayout.center)
+      check(near(sessionLayout.center.h, sessionLayout.viewport.h, 3), 'session layout: centre column fills the viewport height', { center: sessionLayout.center, viewport: sessionLayout.viewport })
+      check(near(sessionLayout.modeContent.x, sessionLayout.center.x) && near(sessionLayout.modeContent.w, sessionLayout.center.w), 'session layout: mode wrapper spans the centre column', { modeContent: sessionLayout.modeContent, center: sessionLayout.center })
+      checkTabsInSidebar(sessionLayout, 'session layout')
+      checkComposerInMain(sessionLayout, 'session layout')
+
       // imagegen native tabs are hidden by the shell CSS and the switcher drives them.
       const imageButton = document.querySelector('[data-dsh-imagegen-tab="image"]')
       const sessionImageButton = document.querySelector('[data-dsh-imagegen-tab="session"]')
@@ -279,11 +350,29 @@ async function mount(): Promise<Record<string, unknown>> {
       const hiddenByCss = !imageButton.checkVisibility()
       document.querySelector('[data-pb-mode-tab="imagegen"]').click()
       await waitFor('imagegen active', () => document.documentElement.hasAttribute('data-dsh-imagegen-active'), 8000)
+      const imagegenLayout = await waitFor('imagegen layout geometry', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center) return null
+        if (snapshot.center.x < 250 || snapshot.center.w < 700) return null
+        if (!snapshot.imagegen.visible || !snapshot.imagegen.rect || snapshot.imagegen.rect.w <= 0) return null
+        return snapshot
+      }, 8000)
       const botActiveAfterImage = document.documentElement.hasAttribute('data-dsh-bot-active')
-      const imageViewVisible = Boolean(document.querySelector('[data-dsh-imagegen-view]')?.checkVisibility())
+      const imageViewVisible = imagegenLayout.imagegen.visible
+      const imagegenCenterTracks = imagegenLayout.centerStyle.gridTemplateColumns.split(' ').filter(part => part !== '')
+      const expectedImagegenTracks = imagegenLayout.imagegenChatCollapsed ? 1 : 3
+      mark('imagegen-layout', imagegenLayout)
+      check(near(imagegenLayout.center.x, imagegenLayout.sidebar.right), 'imagegen layout: centre column starts at the sidebar edge', { center: imagegenLayout.center, sidebar: imagegenLayout.sidebar })
+      check(imagegenLayout.center.w > 700, 'imagegen layout: centre column keeps the main width', imagegenLayout.center)
+      check(imagegenLayout.centerStyle.display === 'grid' && imagegenCenterTracks.length === expectedImagegenTracks, 'imagegen layout: centre column owns the imagegen studio grid', { style: imagegenLayout.centerStyle, chatCollapsed: imagegenLayout.imagegenChatCollapsed })
+      check(imagegenLayout.imagegen.rect.x >= imagegenLayout.center.x - 1 && imagegenLayout.imagegen.rect.right <= imagegenLayout.center.right + 1, 'imagegen layout: studio view stays inside the main column', { imagegen: imagegenLayout.imagegen, center: imagegenLayout.center })
+      check(imagegenLayout.imagegen.rect.w > 300 && near(imagegenLayout.imagegen.rect.h, imagegenLayout.center.h, 3), 'imagegen layout: studio view keeps a usable width and full height', imagegenLayout.imagegen)
+      if (imagegenLayout.imagegenChatCollapsed) {
+        check(near(imagegenLayout.imagegen.rect.w, imagegenLayout.center.w, 3), 'imagegen layout: collapsed chat lets the studio span the main column', { imagegen: imagegenLayout.imagegen, center: imagegenLayout.center })
+      }
       document.querySelector('[data-pb-mode-tab="session"]').click()
       await waitFor('imagegen inactive', () => !document.documentElement.hasAttribute('data-dsh-imagegen-active'), 8000)
-      mark('imagegen-exclusion', { hiddenByCss, botActiveAfterImage, imageViewVisible })
+      mark('imagegen-exclusion', { hiddenByCss, botActiveAfterImage, imageViewVisible, centerTracks: imagegenCenterTracks })
       check(hiddenByCss, 'native imagegen tabs hidden by shell CSS')
       check(botActiveAfterImage === false, 'switching to imagegen clears bot mode')
       await waitFor('composer after imagegen', () => visibleComposerCount() === 1, 30000)
@@ -301,11 +390,78 @@ async function mount(): Promise<Record<string, unknown>> {
       const composerInBot = visibleComposerCount()
       mark('bot-mode', { composerInBot, roster: rosterRows.map(row => row.getAttribute('data-bot-id')) })
       check(composerInBot === 1, 'Bot mode keeps the stock DSH composer', composerInBot)
+      const botLayout = await waitFor('bot layout geometry', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.sidebar || !snapshot.center || !snapshot.botSide || !snapshot.composer) return null
+        if (snapshot.botSide.w < 100 || snapshot.center.x < 250 || snapshot.center.w <= 400) return null
+        return snapshot
+      }, 10000)
+      mark('bot-layout', botLayout)
+      check(botLayout.botSide.x >= botLayout.sidebar.x - 1 && botLayout.botSide.right <= botLayout.sidebar.right + 1 && botLayout.botSide.h > 100, 'bot layout: bot sidebar stays inside the left column', { botSide: botLayout.botSide, sidebar: botLayout.sidebar })
+      check(near(botLayout.center.x, botLayout.sidebar.right), 'bot layout: centre column starts at the sidebar edge', { center: botLayout.center, sidebar: botLayout.sidebar })
+      check(botLayout.center.w > 400, 'bot layout: main column keeps its protected minimum', botLayout.center)
+      checkComposerInMain(botLayout, 'bot layout')
 
       // Auto-opened details for the Main Bot.
       await waitFor('details drawer auto', () => document.querySelector('[data-pb-bot-pane] .bt-drawer-body'), 20000)
       const rightbarOpen = () => Boolean(document.querySelector('[data-rightbar-col] [data-pb-bot-pane]')) && Boolean(document.querySelector('[data-side="rightbar"]'))
       check(rightbarOpen(), 'details seat opens the DSH rightbar')
+      const detailsLayout = await waitFor('details layout geometry', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.rightbarHandle || !snapshot.composer || !snapshot.drawer) return null
+        if (snapshot.rightbar.w <= 250 || snapshot.center.w <= 400) return null
+        return snapshot
+      }, 10000)
+      mark('details-layout', detailsLayout)
+      check(near(detailsLayout.center.x, detailsLayout.sidebar.right), 'details layout: centre column starts at the sidebar edge', { center: detailsLayout.center, sidebar: detailsLayout.sidebar })
+      check(detailsLayout.center.w > 400, 'details layout: main column keeps its protected minimum', detailsLayout.center)
+      check(detailsLayout.rightbar.w > 250, 'details layout: rightbar opens with a usable width', detailsLayout.rightbar)
+      check(near(detailsLayout.rightbar.x, detailsLayout.center.right) && near(detailsLayout.rightbar.right, detailsLayout.frame.rect.right), 'details layout: rightbar occupies the right track', { rightbar: detailsLayout.rightbar, center: detailsLayout.center, frame: detailsLayout.frame.rect })
+      check(near(detailsLayout.modeContent.x, detailsLayout.center.x) && near(detailsLayout.modeContent.w, detailsLayout.center.w + detailsLayout.rightbar.w), 'details layout: nested mode grid spans centre and rightbar tracks', { modeContent: detailsLayout.modeContent, center: detailsLayout.center, rightbar: detailsLayout.rightbar })
+      const detailsHandleCenter = detailsLayout.rightbarHandle.x + detailsLayout.rightbarHandle.w / 2
+      check(near(detailsHandleCenter, detailsLayout.rightbar.x), 'details layout: rightbar drag handle straddles the column border', { handle: detailsLayout.rightbarHandle, rightbar: detailsLayout.rightbar })
+      check(detailsLayout.rightbarHandle.w >= 6 && detailsLayout.rightbarHandle.w <= 10, 'details layout: drag handle keeps its 8px hit strip', detailsLayout.rightbarHandle)
+      check(near(detailsLayout.rightbarHandle.y, 0, 3) && near(detailsLayout.rightbarHandle.h, detailsLayout.frame.rect.h, 3), 'details layout: drag handle spans the frame height', { handle: detailsLayout.rightbarHandle, frame: detailsLayout.frame.rect })
+      check(detailsLayout.drawer.x >= detailsLayout.center.right - 1 && detailsLayout.drawer.right <= detailsLayout.frame.rect.right + 1 && detailsLayout.drawer.w > 250, 'details layout: details drawer renders inside the rightbar', { drawer: detailsLayout.drawer, rightbar: detailsLayout.rightbar })
+      checkComposerInMain(detailsLayout, 'details layout')
+
+      // Exercise the rightbar resize handle. Synthetic pointer events do not own
+      // a native pointer, so pointer capture is stubbed for the gesture; the
+      // app's own pointermove/pointerup handlers still drive the resize.
+      const dragStart = layoutSnapshot()
+      const dragHandleElement = document.querySelector('[data-side="rightbar"]')
+      check(Boolean(dragHandleElement), 'rightbar drag handle present for resize')
+      const dragBox = dragHandleElement.getBoundingClientRect()
+      const dragX = dragBox.left + dragBox.width / 2
+      const dragY = Math.min(innerHeight / 2, dragBox.top + 120)
+      const pointerPatch = {
+        set: Element.prototype.setPointerCapture,
+        has: Element.prototype.hasPointerCapture,
+        release: Element.prototype.releasePointerCapture
+      }
+      Element.prototype.setPointerCapture = function () {}
+      Element.prototype.hasPointerCapture = () => false
+      Element.prototype.releasePointerCapture = function () {}
+      try {
+        dragHandleElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 41, clientX: dragX, clientY: dragY, isPrimary: true }))
+        dragHandleElement.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 41, clientX: dragX + 40, clientY: dragY, isPrimary: true }))
+        await sleep(120)
+        dragHandleElement.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 41, clientX: dragX + 40, clientY: dragY, isPrimary: true }))
+        await sleep(180)
+      } finally {
+        Element.prototype.setPointerCapture = pointerPatch.set
+        Element.prototype.hasPointerCapture = pointerPatch.has
+        Element.prototype.releasePointerCapture = pointerPatch.release
+      }
+      const dragEnd = layoutSnapshot()
+      mark('details-drag', { before: { rightbar: dragStart.rightbar, center: dragStart.center, handle: dragStart.rightbarHandle }, after: { rightbar: dragEnd.rightbar, center: dragEnd.center, handle: dragEnd.rightbarHandle } })
+      const rightbarDelta = dragStart.rightbar.w - dragEnd.rightbar.w
+      const centerDelta = dragEnd.center.w - dragStart.center.w
+      check(rightbarDelta >= 25 && rightbarDelta <= 55, 'details drag: dragging right narrows the rightbar by dx', { before: dragStart.rightbar, after: dragEnd.rightbar })
+      check(centerDelta >= 25 && centerDelta <= 55, 'details drag: the centre column gains the freed width', { before: dragStart.center, after: dragEnd.center })
+      check(near(dragEnd.rightbarHandle.x + dragEnd.rightbarHandle.w / 2, dragEnd.rightbar.x), 'details drag: handle follows the resized border', { handle: dragEnd.rightbarHandle, rightbar: dragEnd.rightbar })
+      check(dragEnd.center.w > 400 && dragEnd.rightbar.w > 250, 'details drag: both columns keep usable widths after resize', { center: dragEnd.center, rightbar: dragEnd.rightbar })
+
       const autoDetails = detailsText()
       mark('auto-details', { text: autoDetails.slice(0, 160) })
       check(autoDetails.includes('鹏宝'), 'auto details shows the Main Bot name', autoDetails.slice(0, 200))
@@ -347,9 +503,28 @@ async function mount(): Promise<Record<string, unknown>> {
       check(Boolean(closeDetails), 'details close button present')
       closeDetails.click()
       await waitFor('details closed', () => !document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]'), 10000)
-      mark('details-closed', { rightbarHandle: Boolean(document.querySelector('[data-side="rightbar"]')) })
+      const closedLayout = await waitFor('details closed layout', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.composer) return null
+        if (snapshot.rightbar.w > 1 || snapshot.center.w < 900) return null
+        return snapshot
+      }, 10000)
+      mark('details-closed', { rightbarHandle: Boolean(document.querySelector('[data-side="rightbar"]')), layout: closedLayout })
+      check(closedLayout.rightbar.w <= 1, 'details closed: rightbar track collapses back to zero', closedLayout.rightbar)
+      check(near(closedLayout.center.x, closedLayout.sidebar.right) && closedLayout.center.w > 700, 'details closed: centre column reclaims the frame width', { center: closedLayout.center, sidebar: closedLayout.sidebar })
+      check(closedLayout.rightbarHandle === null && !document.querySelector('[data-side="rightbar"]'), 'details closed: rightbar drag handle is removed', closedLayout.rightbarHandle)
+      checkComposerInMain(closedLayout, 'details closed')
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
       await waitFor('details reopened', () => document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
+      const reopenedLayout = await waitFor('details reopened layout', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.center || !snapshot.rightbar || !snapshot.rightbarHandle || !snapshot.composer) return null
+        if (snapshot.rightbar.w <= 250 || snapshot.center.w <= 400) return null
+        return snapshot
+      }, 10000)
+      mark('details-reopened-layout', reopenedLayout)
+      check(near(reopenedLayout.rightbar.x, reopenedLayout.center.right) && near(reopenedLayout.rightbarHandle.x + reopenedLayout.rightbarHandle.w / 2, reopenedLayout.rightbar.x), 'details reopened: rightbar and handle return to the right track border', { rightbar: reopenedLayout.rightbar, center: reopenedLayout.center, handle: reopenedLayout.rightbarHandle })
+      checkComposerInMain(reopenedLayout, 'details reopened')
 
       // Switch to the helper Bot and back.
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(helperBot.id) + '"]').click()
@@ -377,6 +552,17 @@ async function mount(): Promise<Record<string, unknown>> {
       await waitFor('rightbar closed in session mode', () => !document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]'), 10000)
       await waitFor('native sidebar restored', () => document.querySelector('[data-slot="sidebar.workspaces"]') && !document.querySelector('[data-slot="sidebar.workspaces"] .bt-side-embedded'), 15000)
       await sleep(800)
+      const restoredLayout = await waitFor('session layout restored', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.composer) return null
+        if (snapshot.center.x < 250 || snapshot.center.w < 700 || snapshot.rightbar.w > 1) return null
+        return snapshot
+      }, 15000)
+      mark('session-layout-restored', restoredLayout)
+      check(near(restoredLayout.center.x, restoredLayout.sidebar.right) && restoredLayout.center.w > 700, 'session restored: centre column returns to the full main width', { center: restoredLayout.center, sidebar: restoredLayout.sidebar })
+      check(restoredLayout.rightbar.w <= 1 && restoredLayout.rightbarHandle === null, 'session restored: rightbar track and handle are gone', { rightbar: restoredLayout.rightbar, handle: restoredLayout.rightbarHandle })
+      checkTabsInSidebar(restoredLayout, 'session restored')
+      checkComposerInMain(restoredLayout, 'session restored')
       const nativeRows = [...document.querySelectorAll('[data-slot="sidebar.workspaces"] [class*="_sessionRow"]')].map(row => (row.textContent || '').trim())
       const botNamesInList = nativeRows.filter(text => /鹏宝|E2E Helper/.test(text))
       const newSessionVisible = document.querySelector('[data-dsh-sidebar-new-session]')?.checkVisibility() === true
@@ -565,6 +751,17 @@ async function run(): Promise<void> {
   const second = await seedSecondBot()
   console.log('E2E_SECOND_BOT ' + JSON.stringify(second))
   const evidence = await mount()
+  if (evidence.error && window && !window.isDestroyed()) {
+    try {
+      const image = await window.webContents.capturePage()
+      const failureScreenshot = join(temporary, 'failure.png')
+      await writeFile(failureScreenshot, image.toPNG())
+      evidence.screenshot = failureScreenshot
+      console.error('Bot mode integration failure screenshot retained at', failureScreenshot)
+    } catch (error) {
+      console.error('Bot mode failure screenshot failed', error)
+    }
+  }
   const report = { evidence, errors, second, diagnostics: diagnostics.slice(-60) }
   if (process.env.DSH_E2E_REPORT) await writeFile(process.env.DSH_E2E_REPORT, JSON.stringify(report, null, 2), 'utf8')
   console.log('E2E_EVIDENCE ' + JSON.stringify(report))

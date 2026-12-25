@@ -73,15 +73,22 @@ it('integrates the Bot mode shell, vendored DS-Bot UI and host-only runtime in t
     const names = report.evidence.phases.map(phase => phase.name)
     for (const phase of [
       'mode-tabs',
+      'session-layout',
+      'imagegen-layout',
       'imagegen-exclusion',
       'bot-mode',
+      'bot-layout',
       'auto-details',
+      'details-layout',
+      'details-drag',
       'bot-sessions',
       'main-bot-open',
       'details-closed',
+      'details-reopened-layout',
       'helper-bot-open',
       'bot-switch-back',
       'session-mode',
+      'session-layout-restored',
       'capabilities-list',
       'capability-approve',
       'capability-add',
@@ -98,7 +105,8 @@ it('integrates the Bot mode shell, vendored DS-Bot UI and host-only runtime in t
     console.log(result.stdout.trim())
     passed = true
   } finally {
-    if (passed) await rm(temporary, { recursive: true, force: true })
+    const keep = process.env.DSH_E2E_KEEP === '1'
+    if (passed && !keep) await rm(temporary, { recursive: true, force: true })
     else console.error('Bot mode integration native evidence retained at', temporary)
   }
 }, 260_000)
