@@ -419,10 +419,53 @@ async function mount(): Promise<Record<string, unknown>> {
       check(near(botLayout.center.w, expectedCenterWidth(botLayout), 2), 'bot layout: centre column fills the width left by the sidebar and rightbar', { center: botLayout.center, viewport: botLayout.viewport, sidebar: botLayout.sidebar, rightbar: botLayout.rightbar })
       checkComposerInMain(botLayout, 'bot layout')
 
-      // Auto-opened details for the Main Bot.
-      await waitFor('details drawer auto', () => document.querySelector('[data-pb-bot-pane] .bt-drawer-body'), 20000)
+      // Bot mode starts with the details drawer closed: no rightbar, no
+      // [data-pb-bot-pane] and the centre column keeps the full width.
+      await sleep(600)
       const rightbarOpen = () => Boolean(document.querySelector('[data-rightbar-col] [data-pb-bot-pane]')) && Boolean(document.querySelector('[data-side="rightbar"]'))
-      check(rightbarOpen(), 'details seat opens the DSH rightbar')
+      const defaultClosedLayout = await waitFor('bot default closed layout', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.composer) return null
+        if (snapshot.frame.animating) return null
+        if (document.querySelector('[data-pb-bot-pane]') || document.querySelector('[data-side="rightbar"]') || snapshot.rightbarHandle !== null) return null
+        if (rightbarWidthOf(snapshot) > 1) return null
+        if (!near(snapshot.center.x, snapshot.sidebar.right) || !near(snapshot.center.w, snapshot.viewport.w - snapshot.sidebar.w, 2)) return null
+        return snapshot
+      }, 5000)
+      mark('bot-details-closed', { pane: Boolean(document.querySelector('[data-pb-bot-pane]')), rightbar: Boolean(document.querySelector('[data-side="rightbar"]')), layout: defaultClosedLayout })
+      check(!document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]') && defaultClosedLayout.rightbarHandle === null, 'bot default: details drawer and rightbar stay closed until a Bot row is clicked')
+      check(near(defaultClosedLayout.center.x, defaultClosedLayout.sidebar.right) && near(defaultClosedLayout.center.w, defaultClosedLayout.viewport.w - defaultClosedLayout.sidebar.w, 2) && defaultClosedLayout.center.w > defaultClosedLayout.viewport.w * 0.5, 'bot default: centre column fills the frame width while details are closed', { center: defaultClosedLayout.center, viewport: defaultClosedLayout.viewport, sidebar: defaultClosedLayout.sidebar })
+      checkComposerInMain(defaultClosedLayout, 'bot default closed')
+
+      const snapshot = await state()
+      const bots = snapshot.bots || []
+      const mainBot = bots.find(bot => bot.id === snapshot.mainBotId)
+      const helperBot = bots.find(bot => bot.name === 'E2E Helper')
+      check(Boolean(mainBot && helperBot), 'state has main and helper bots', bots.map(bot => bot.name))
+      check(mainBot.name === '鹏宝' && mainBot.role === '主理 Bot', 'real Main Bot roster', { name: mainBot.name, role: mainBot.role })
+      const mainSessionId = mainBot.sessionId || mainBot.id
+      const helperSessionId = helperBot.sessionId || helperBot.id
+      mark('bot-sessions', { mainSessionId, helperSessionId, mainBotId: mainBot.id, helperBotId: helperBot.id })
+
+      // Click the Main Bot -> its DSH conversation mounts and details/rightbar open.
+      document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
+      try {
+        await waitFor('main bot conversation', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 15000)
+      } catch (error) {
+        mark('main-bot-debug', {
+          now: Date.now(),
+          logs: evidence.logs.slice(-20),
+          conversation: [...document.querySelectorAll('[data-conversation-session],[data-slot="conversation"],[data-conversation-region],[data-conversation-content]')].map(element => element.tagName + ':' + element.getAttribute('data-conversation-session') + ':' + element.getAttribute('data-slot')),
+          title: document.title,
+          transport: { has: Boolean(window.__DSH_TRANSPORT__), base: window.__DSH_TRANSPORT__?.streamBaseUrl, bootReady: Boolean(window.__DSH_BOOT_READY__) },
+          selected: [...document.querySelectorAll('[data-bot-id][aria-current="page"]')].map(element => element.getAttribute('data-bot-id')),
+        })
+        throw error
+      }
+      await waitFor('main bot details', () => detailsText().includes('鹏宝') && document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
+      mark('main-bot-open', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), composer: visibleComposerCount(), details: detailsText().slice(0, 120) })
+      check(rightbarOpen(), 'clicking a Bot row opens the DSH rightbar')
+      check(visibleComposerCount() === 1, 'composer still 1 after opening a Bot conversation')
       const rightbarMinFor = snapshot => Math.min(300, Math.max(0, snapshot.viewport.w - snapshot.sidebar.w - 400))
       const detailsLayout = await waitFor('details layout geometry', () => {
         const snapshot = layoutSnapshot()
@@ -488,41 +531,12 @@ async function mount(): Promise<Record<string, unknown>> {
       check(near(dragEnd.center.w, expectedCenterWidth(dragEnd), 2), 'details drag: columns still sum to the frame width', { center: dragEnd.center, viewport: dragEnd.viewport, sidebar: dragEnd.sidebar, rightbar: dragEnd.rightbar })
       check(dragEnd.center.w >= 400 - 1 && dragEnd.rightbar.w >= 250 && dragEnd.rightbar.w >= rightbarMinFor(dragEnd) - 1, 'details drag: both columns keep usable widths after resize', { center: dragEnd.center, rightbar: dragEnd.rightbar })
 
-      const autoDetails = detailsText()
-      mark('auto-details', { text: autoDetails.slice(0, 160) })
-      check(autoDetails.includes('鹏宝'), 'auto details shows the Main Bot name', autoDetails.slice(0, 200))
+      const mainDetails = detailsText()
+      mark('main-bot-details', { text: mainDetails.slice(0, 160) })
+      check(mainDetails.includes('鹏宝'), 'main bot details shows the Main Bot name', mainDetails.slice(0, 200))
       for (const [label, pattern] of [['model', /Model|模型/], ['permissions', /权限|Permissions/], ['folder', /工作文件夹|Working folder/], ['about', /About|关于/], ['memory', /Memory|记忆/], ['schedules', /定时任务|Scheduled tasks/]]) {
-        check(pattern.test(autoDetails), 'details includes ' + label, autoDetails.slice(0, 600))
+        check(pattern.test(mainDetails), 'details includes ' + label, mainDetails.slice(0, 600))
       }
-
-      const snapshot = await state()
-      const bots = snapshot.bots || []
-      const mainBot = bots.find(bot => bot.id === snapshot.mainBotId)
-      const helperBot = bots.find(bot => bot.name === 'E2E Helper')
-      check(Boolean(mainBot && helperBot), 'state has main and helper bots', bots.map(bot => bot.name))
-      check(mainBot.name === '鹏宝' && mainBot.role === '主理 Bot', 'real Main Bot roster', { name: mainBot.name, role: mainBot.role })
-      const mainSessionId = mainBot.sessionId || mainBot.id
-      const helperSessionId = helperBot.sessionId || helperBot.id
-      mark('bot-sessions', { mainSessionId, helperSessionId, mainBotId: mainBot.id, helperBotId: helperBot.id })
-
-      // Click the Main Bot -> its DSH conversation mounts.
-      document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
-      try {
-        await waitFor('main bot conversation', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 15000)
-      } catch (error) {
-        mark('main-bot-debug', {
-          now: Date.now(),
-          logs: evidence.logs.slice(-20),
-          conversation: [...document.querySelectorAll('[data-conversation-session],[data-slot="conversation"],[data-conversation-region],[data-conversation-content]')].map(element => element.tagName + ':' + element.getAttribute('data-conversation-session') + ':' + element.getAttribute('data-slot')),
-          title: document.title,
-          transport: { has: Boolean(window.__DSH_TRANSPORT__), base: window.__DSH_TRANSPORT__?.streamBaseUrl, bootReady: Boolean(window.__DSH_BOOT_READY__) },
-          selected: [...document.querySelectorAll('[data-bot-id][aria-current="page"]')].map(element => element.getAttribute('data-bot-id')),
-        })
-        throw error
-      }
-      await waitFor('main bot details', () => detailsText().includes('鹏宝') && document.querySelector('[data-pb-bot-pane] .bt-drawer-body'), 15000)
-      mark('main-bot-open', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), composer: visibleComposerCount() })
-      check(visibleComposerCount() === 1, 'composer still 1 after opening a Bot conversation')
 
       // Close details -> rightbar collapses; reopen by clicking the Bot row.
       const closeDetails = [...document.querySelectorAll('[data-pb-bot-pane] button')].find(button => /Close details|关闭详情/.test(button.getAttribute('aria-label') ?? ''))
@@ -683,6 +697,17 @@ async function mount(): Promise<Record<string, unknown>> {
       // ---- Bot mode entries: capabilities modal + Bot market ----
       document.querySelector('[data-pb-mode-tab="bot"]').click()
       await waitFor('bot sidebar again', () => document.querySelector('[data-pb-bot-side] .bt-side-embedded'), 15000)
+      const reenteredClosed = await waitFor('bot reentered layout', () => {
+        const snapshot = layoutSnapshot()
+        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center) return null
+        if (snapshot.frame.animating) return null
+        if (document.querySelector('[data-pb-bot-pane]') || document.querySelector('[data-side="rightbar"]') || snapshot.rightbarHandle !== null) return null
+        if (rightbarWidthOf(snapshot) > 1) return null
+        if (!near(snapshot.center.x, snapshot.sidebar.right) || !near(snapshot.center.w, snapshot.viewport.w - snapshot.sidebar.w, 2)) return null
+        return snapshot
+      }, 10000)
+      mark('bot-reentered-closed', { layout: reenteredClosed })
+      check(near(reenteredClosed.center.w, reenteredClosed.viewport.w - reenteredClosed.sidebar.w, 2), 'bot reentered: centre column fills the frame width with details closed', { center: reenteredClosed.center, viewport: reenteredClosed.viewport, sidebar: reenteredClosed.sidebar })
       const capEntry = await waitFor('capabilities entry', () => document.querySelector('[data-pb-side-entries] [data-pb-mode-entry="capabilities"]'), 10000)
       capEntry.click()
       await waitFor('capabilities modal', () => document.querySelector('[data-pb-bot-capabilities-modal]'), 15000)
