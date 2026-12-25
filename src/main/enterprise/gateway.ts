@@ -226,6 +226,8 @@ const UPSTREAM_ERROR_READ_TIMEOUT_MS = 2_000
 const MAX_UPSTREAM_DETAIL_CHARS = 400
 const CONTENT_INSPECTION = /data[_\s-]*inspection[_\s-]*failed|inappropriate content|content[_\s-]*(?:policy|filter|moderation)|内容安全|敏感内容|违规内容/i
 const CONTENT_INSPECTION_HINT = ' 上游模型服务的内容安全审核拦截了本次请求（可能由网页搜索或抓取到的内容触发）。请新建对话，或移除可能触发审核的内容后重试。'
+const QUOTA_EXHAUSTED = /insufficient[_ -]?(?:user[_ -]?)?(?:quota|balance|credits?)|预扣费额度失败|(?:账户|用户)?(?:额度|余额)不足/i
+const QUOTA_EXHAUSTED_HINT = ' 上游模型服务账户额度或余额不足，请充值或联系管理员后重试。'
 
 function boundedUpstreamText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -339,8 +341,11 @@ function fail(res: ServerResponse, status: number, upstreamStatus?: number, upst
   const base = upstreamStatus === 504 ? 'Pengbao model service timed out before responding. Try again later or select another model.' :
     upstreamStatus === 429 ? 'Pengbao model service is rate limited. Try again later.' :
       upstreamStatus === undefined ? 'Gateway request failed' : `Pengbao model service returned HTTP ${upstreamStatus}`
+  const hint = upstreamDetail === undefined ? '' :
+    CONTENT_INSPECTION.test(upstreamDetail) ? CONTENT_INSPECTION_HINT :
+      QUOTA_EXHAUSTED.test(upstreamDetail) ? QUOTA_EXHAUSTED_HINT : ''
   const message = upstreamDetail === undefined ? base :
-    `${base}${base.endsWith('.') ? ' ' : ': '}${upstreamDetail}${CONTENT_INSPECTION.test(upstreamDetail) ? CONTENT_INSPECTION_HINT : ''}`
+    `${base}${base.endsWith('.') ? ' ' : ': '}${upstreamDetail}${hint}`
   res.end(JSON.stringify({ error: { message, type: upstreamStatus === undefined ? 'gateway_error' : 'upstream_error',
     ...(upstreamStatus === undefined ? {} : { upstream_status: upstreamStatus }) } }))
 }

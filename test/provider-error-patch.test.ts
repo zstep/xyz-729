@@ -53,6 +53,53 @@ describe('provider error classification patches', () => {
     }
   })
 
+  it('shows structured upstream details beside generic auth and forbidden copy', async () => {
+    type Translate = (key: string) => string
+    type FailureMessage = (message: string, code: string, t: Translate) => string
+    type RequestErrorMessage = (request: { error: string; errorCode: string }, t: Translate) => string
+
+    async function loadHelpers(packageName: string, nextMarker: string): Promise<string> {
+      const source = await readFile(`node_modules/${packageName}/lib/client.js`, 'utf8')
+      const start = source.indexOf('function providerFailureDetail')
+      const end = source.indexOf(nextMarker, start)
+      expect(start).toBeGreaterThanOrEqual(0)
+      expect(end).toBeGreaterThan(start)
+      return source.slice(start, end)
+    }
+
+    const fallbackForbidden = '模型服务商拒绝了本次请求，请检查账号权限、地区限制或模型开通情况。'
+    const quotaMessage =
+      '403: {"message":"Pengbao model service returned HTTP 403: insufficient_user_quota: 预扣费额度失败, 用户剩余额度: ＄0.052282, 需要预扣费额度: ＄0.231898","type":"upstream_error","upstream_status":403}'
+    const genericMessage = '403: {"message":"Pengbao model service returned HTTP 403","type":"upstream_error","upstream_status":403}'
+    const authMessage =
+      '401: {"message":"Pengbao model service returned HTTP 401: invalid_api_key","type":"upstream_error","upstream_status":401}'
+
+    const chatMessage = new Function(
+      `${await loadHelpers('@deepseek-ai/dsh-client-ui-chat', 'function retryIcon')}; return failureMessage`
+    )() as FailureMessage
+    const chatCall = (message: string, code: string) => chatMessage(message, code, () => fallbackForbidden)
+    expect(chatCall(quotaMessage, 'FORBIDDEN')).toContain(fallbackForbidden)
+    expect(chatCall(quotaMessage, 'FORBIDDEN')).toContain('insufficient_user_quota')
+    expect(chatCall(quotaMessage, 'FORBIDDEN')).toContain('预扣费额度失败')
+    expect(chatCall(genericMessage, 'FORBIDDEN')).toBe(fallbackForbidden)
+    expect(chatCall(authMessage, 'AUTH')).toContain('invalid_api_key')
+
+    const trajectoryMessage = new Function(
+      `${await loadHelpers('@deepseek-ai/dsh-client-ui-trajectory', 'function TokenRows')}; return requestErrorMessage`
+    )() as RequestErrorMessage
+    const trajectoryCall = (message: string, code: string) =>
+      trajectoryMessage({ error: message, errorCode: code }, () => fallbackForbidden)
+    expect(trajectoryCall(quotaMessage, 'FORBIDDEN')).toContain('insufficient_user_quota')
+    expect(trajectoryCall(genericMessage, 'FORBIDDEN')).toBe(fallbackForbidden)
+    expect(trajectoryCall(authMessage, 'AUTH')).toContain('invalid_api_key')
+
+    for (const packageName of ['@deepseek-ai/dsh-client-ui-chat', '@deepseek-ai/dsh-client-ui-trajectory']) {
+      const patch = await readPatch(packageName)
+      expect(patch).toContain('function providerFailureDetail(message)')
+      expect(patch).toContain('failureWithDetail(t(`')
+    }
+  })
+
   it('recovers a provider terminal message that omits its content array', async () => {
     // rc.4 ships the recovery in the package. The desktop patch only splits 401 and 403.
     const source = await readFile(

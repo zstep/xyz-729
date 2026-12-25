@@ -408,6 +408,28 @@ describe('Pengbao gateway', () => {
     expect(result.headers['set-cookie']).toBeUndefined()
   })
 
+  it('surfaces upstream 403 quota structure with a balance hint', async () => {
+    const gateway = await gatewayFor((_req, res) => {
+      res.writeHead(403, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        error: {
+          code: 'insufficient_user_quota',
+          message: '预扣费额度失败, 用户剩余额度: ＄0.052282, 需要预扣费额度: ＄0.231898',
+          type: 'insufficient_user_quota'
+        }
+      }))
+    })
+    const result = await request(gateway, chat({ model: 'm', messages: [], tools: [] }))
+    expect(result.status).toBe(403)
+    const error = JSON.parse(result.body).error as { message: string; type: string; upstream_status: number }
+    expect(error.type).toBe('upstream_error')
+    expect(error.upstream_status).toBe(403)
+    expect(error.message).toContain('Pengbao model service returned HTTP 403')
+    expect(error.message).toContain('insufficient_user_quota')
+    expect(error.message).toContain('预扣费额度失败')
+    expect(error.message).toContain('账户额度或余额不足')
+  })
+
   it('redacts URLs and credentials from surfaced upstream error detail', async () => {
     const gateway = await gatewayFor((_req, res) => {
       res.writeHead(400, { 'content-type': 'application/json' })
