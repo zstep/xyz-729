@@ -1324,30 +1324,32 @@ export function BotCreateWizard({
             {tr('common.close')}
           </button>
         </div>
-        <div className="dshBotsChips" role="tablist" aria-label={tr('create.title')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'blank'}
-            className={`dshBotsChip${tab === 'blank' ? ' dshBotsChipActive' : ''}`}
-            data-create-tab="blank"
-            disabled={busy}
-            onClick={() => switchTab('blank')}
-          >
-            {tr('create.tabBlank')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'market'}
-            className={`dshBotsChip${tab === 'market' ? ' dshBotsChipActive' : ''}`}
-            data-create-tab="market"
-            disabled={busy}
-            onClick={() => switchTab('market')}
-          >
-            {tr('create.tabMarket')}
-          </button>
-        </div>
+        {mode === 'market' ? null : (
+          <div className="dshBotsChips" role="tablist" aria-label={tr('create.title')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'blank'}
+              className={`dshBotsChip${tab === 'blank' ? ' dshBotsChipActive' : ''}`}
+              data-create-tab="blank"
+              disabled={busy}
+              onClick={() => switchTab('blank')}
+            >
+              {tr('create.tabBlank')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'market'}
+              className={`dshBotsChip${tab === 'market' ? ' dshBotsChipActive' : ''}`}
+              data-create-tab="market"
+              disabled={busy}
+              onClick={() => switchTab('market')}
+            >
+              {tr('create.tabMarket')}
+            </button>
+          </div>
+        )}
         <form className="dshBotsModalForm" onSubmit={handleSubmit} noValidate>
           <div className="dshBotsModalBody">
             {tab === 'blank'

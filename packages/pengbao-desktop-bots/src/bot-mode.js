@@ -276,9 +276,12 @@ export function createBotModeService(ctx = {}, options = {}) {
   const timers = new Set()
   const modeListeners = new Set()
   const capabilityListeners = new Set()
+  const publishRequestListeners = new Set()
   let uiHandlers = null
   let pendingDetails = null
   let capabilitiesOpen = false
+  let publishRequest = null
+  let publishToken = 0
   let observer = null
   let imagegenCloseToken = 0
   let restoreTimer = null
@@ -741,6 +744,43 @@ export function createBotModeService(ctx = {}, options = {}) {
     })
   }
 
+  const notifyPublishRequest = () => {
+    const current = publishRequest === null ? null : { ...publishRequest }
+    for (const listener of [...publishRequestListeners]) {
+      try {
+        listener(current)
+      } catch {
+        // Publish request subscribers are isolated.
+      }
+    }
+  }
+
+  // Ask the Bot market panel to open its publish dialog for `botId` (or the
+  // target picker when no Bot is given). The request lives in the service, not
+  // in a component, so switching to a freshly-mounted market panel consumes it.
+  const openPublish = target => {
+    const botId = nonEmptyString(target)
+    const currentBefore = currentSessionId()
+    let selected = false
+    withInternalSwitch(() => {
+      closeImagegenFor('bot')
+      switchMode('bot', { currentBefore })
+      publishToken += 1
+      publishRequest = { botId, token: publishToken }
+      selected = selectPanel('bot-market')
+    })
+    notifyPublishRequest()
+    return selected
+  }
+
+  const consumePublishRequest = token => {
+    if (publishRequest === null) return null
+    if (token !== undefined && token !== null && token !== publishRequest.token) return null
+    const request = { ...publishRequest }
+    publishRequest = null
+    return request
+  }
+
   const openCapabilities = open => {
     const next = open !== false
     const changed = capabilitiesOpen !== next
@@ -867,6 +907,19 @@ export function createBotModeService(ctx = {}, options = {}) {
     enterImagegen,
     openBotSession,
     openMarket,
+    openPublish,
+    getPublishRequest: () => (publishRequest === null ? null : { ...publishRequest }),
+    subscribePublishRequest(listener) {
+      if (typeof listener !== 'function') return () => {}
+      publishRequestListeners.add(listener)
+      return () => {
+        publishRequestListeners.delete(listener)
+      }
+    },
+    consumePublishRequest,
+    clearPublishRequest(token) {
+      return consumePublishRequest(token) !== null
+    },
     openCapabilities,
     getCapabilitiesOpen: () => capabilitiesOpen,
     subscribeCapabilities(listener) {
@@ -968,6 +1021,8 @@ export function createBotModeService(ctx = {}, options = {}) {
       clearDocumentMode(doc)
       modeListeners.clear()
       capabilityListeners.clear()
+      publishRequestListeners.clear()
+      publishRequest = null
       uiHandlers = null
       pendingDetails = null
       if (ownsScope) scope.dispose()

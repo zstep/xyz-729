@@ -363,8 +363,8 @@ function useStoreSnapshot(store) {
 }
 
 /**
- * Bot market page: catalog, details, creation entry, my publications and
- * admin management.
+ * Bot market page: catalog, details, template-based creation, publishing,
+ * my publications and admin management.
  */
 export function BotMarketPage({
   store,
@@ -1035,7 +1035,20 @@ export function BotMarketPage({
     } else if (rows.length === 0) {
       body = (
         <div className="dshBotsEmpty" data-market-manage-empty>
-          {mode === 'admin' ? tr('market.adminEmpty') : tr('market.mineEmpty')}
+          <p>{mode === 'admin' ? tr('market.adminEmpty') : tr('market.mineEmpty')}</p>
+          {mode === 'mine' ? (
+            <React.Fragment>
+              <p className="dshBotsHint" data-market-create-hint>{tr('market.createHint')}</p>
+              <button
+                type="button"
+                className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
+                data-market-publish-empty
+                onClick={() => onOpenPublish?.()}
+              >
+                {tr('market.publishBot')}
+              </button>
+            </React.Fragment>
+          ) : null}
         </div>
       )
     } else {
@@ -1348,10 +1361,10 @@ export function BotMarketPage({
           <button
             type="button"
             className="dshBotsBtn dshBotsBtnPrimary"
-            data-market-new-bot
-            onClick={() => onOpenCreate?.('blank')}
+            data-market-publish
+            onClick={() => onOpenPublish?.()}
           >
-            {tr('market.newBot')}
+            {tr('market.publishBot')}
           </button>
         </div>
       </header>

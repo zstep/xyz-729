@@ -403,6 +403,53 @@ describe('bot mode service', () => {
     expect(service.getMode()).toBe('bot')
   })
 
+  it('records, notifies and consumes publish requests while opening the market', () => {
+    const layout = { selectPanel: vi.fn() }
+    const uiWorkspace = { openSession: vi.fn() }
+    const { service } = makeService({ layout, uiWorkspace })
+    const html = dom.window.document.documentElement
+    const listener = vi.fn()
+    const off = service.subscribePublishRequest(listener)
+
+    expect(service.getPublishRequest()).toBeNull()
+    expect(service.openPublish('bot-1')).toBe(true)
+    expect(layout.selectPanel).toHaveBeenLastCalledWith('bot-market')
+    expect(service.getMode()).toBe('bot')
+    expect(html.hasAttribute(BOT_ACTIVE_ATTR)).toBe(true)
+    expect(service.getPublishRequest()).toEqual({ botId: 'bot-1', token: 1 })
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(listener).toHaveBeenLastCalledWith({ botId: 'bot-1', token: 1 })
+
+    // A stale token must not clear a newer request.
+    expect(service.consumePublishRequest(99)).toBeNull()
+    expect(service.getPublishRequest()).toEqual({ botId: 'bot-1', token: 1 })
+    expect(service.consumePublishRequest(1)).toEqual({ botId: 'bot-1', token: 1 })
+    expect(service.getPublishRequest()).toBeNull()
+    expect(service.consumePublishRequest(1)).toBeNull()
+
+    // Clicking publish again issues a fresh token and notifies subscribers.
+    service.openPublish('bot-1')
+    expect(service.getPublishRequest()).toEqual({ botId: 'bot-1', token: 2 })
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(listener).toHaveBeenLastCalledWith({ botId: 'bot-1', token: 2 })
+    expect(service.clearPublishRequest(2)).toBe(true)
+    expect(service.getPublishRequest()).toBeNull()
+
+    // Without a bot id the market opens the target picker.
+    service.openPublish()
+    expect(service.getPublishRequest()).toEqual({ botId: undefined, token: 3 })
+    expect(listener).toHaveBeenCalledTimes(3)
+    expect(service.clearPublishRequest()).toBe(true)
+    expect(service.getPublishRequest()).toBeNull()
+
+    off()
+    service.openPublish('bot-2')
+    expect(listener).toHaveBeenCalledTimes(3)
+    expect(service.getPublishRequest()).toEqual({ botId: 'bot-2', token: 4 })
+    service.dispose()
+    expect(service.getPublishRequest()).toBeNull()
+  })
+
   it('opens DSH settings through the shortcut registry and selects a section', async () => {
     const dialog = dom.window.document.createElement('div')
     dialog.setAttribute('data-shortcut-modal', 'settings')

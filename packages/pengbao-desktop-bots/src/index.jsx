@@ -10,7 +10,7 @@ import { BOTS_CSS, BOTS_STYLE_ID } from './styles.js'
 import { BOT_SHELL_CSS, BOT_SHELL_STYLE_ID } from './shell-styles.js'
 import { BotCreateWizard } from './bot-create.jsx'
 import { BotMarketPage } from './bot-market.jsx'
-import { BotPublishDialog, BotPublishTargetPicker } from './bot-publish.jsx'
+import { BotPublishDialog, BotPublishTargetPicker, exportPackageId } from './bot-publish.jsx'
 import { createBotModeService } from './bot-mode.js'
 import { createImagegenBridge } from './imagegen-bridge.js'
 import { attachBotSessionFilter, createBotSessionScope } from './bot-session-scope.js'
@@ -438,6 +438,65 @@ function translateFor(locale, t, key, params) {
   return resolveMessage(localeTagOf(locale) || 'en', key, params)
 }
 
+function firstString(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim() !== '') return value.trim()
+  }
+  return ''
+}
+
+function findBindingForBot(bindings, botId) {
+  if (botId === '') return null
+  if (Array.isArray(bindings)) {
+    const match = bindings.find(item => item && typeof item === 'object' && (item.botId === botId || item.id === botId))
+    return match ?? null
+  }
+  if (bindings && typeof bindings === 'object') {
+    if (Object.prototype.hasOwnProperty.call(bindings, botId)) {
+      const direct = bindings[botId]
+      if (direct && typeof direct === 'object') return direct
+    }
+    for (const value of Object.values(bindings)) {
+      if (value && typeof value === 'object' && (value.botId === botId || value.id === botId)) return value
+    }
+  }
+  return null
+}
+
+// Resolve the existing market publication (if any) for a local Bot so the
+// publish dialog can bump its version and reuse its audience/package id.
+function existingPublishEntryForBot(bot, { bindings, entries } = {}) {
+  const botId = firstString(bot?.id)
+  if (botId === '') return null
+  const list = Array.isArray(entries) ? entries.filter(item => item && typeof item === 'object') : []
+  const binding = findBindingForBot(bindings, botId)
+  const packageIds = []
+  const addPackageId = value => {
+    const id = firstString(value)
+    if (id !== '' && !packageIds.includes(id)) packageIds.push(id)
+  }
+  addPackageId(binding?.packageId)
+  addPackageId(bot?.packageId)
+  addPackageId(exportPackageId(botId, null))
+  const bindingEntryId = firstString(binding?.entryId)
+  const linked = list.find(item => (
+    packageIds.includes(firstString(item.packageId))
+    || (bindingEntryId !== '' && firstString(item.id, item.entryId) === bindingEntryId)
+  )) ?? null
+  if (linked !== null && linked.mine !== true) {
+    // The bound entry belongs to someone else; publishing this Bot must create
+    // its own entry instead of pushing a version to another publisher's Bot.
+    return null
+  }
+  if (linked === null && binding === null) return null
+  const merged = { ...(binding ?? {}), ...(linked ?? {}) }
+  if (firstString(merged.title, merged.name) === '') {
+    const fallbackName = firstString(bot?.name)
+    if (fallbackName !== '') merged.title = fallbackName
+  }
+  return merged
+}
+
 function sessionIdForBot(store, bot) {
   let sessionId = typeof bot?.sessionId === 'string' && bot.sessionId.trim() !== '' ? bot.sessionId.trim() : ''
   const id = typeof bot?.id === 'string' ? bot.id.trim() : ''
@@ -545,6 +604,61 @@ export function BotMarketShell({ store, api, runtime, sessions, ui, locale, t, l
     setPublishDialog(prev => ({ ...prev, open: false }))
     setPublishPicker({ open: true, existing: entry })
   }, [])
+
+  // Consume `shell.openPublish(botId?)` requests. The pending request lives in
+  // the shell service, so a request issued before this panel mounts is still
+  // picked up once it is activated.
+  const botsRef = React.useRef(bots)
+  botsRef.current = bots
+  const publishContextRef = React.useRef({ bindings: null, entries: null })
+  publishContextRef.current = {
+    bindings: snapshot?.desktop?.bindings,
+    entries: snapshot?.catalog?.entries
+  }
+  const handleOpenPublishRef = React.useRef(handleOpenPublish)
+  handleOpenPublishRef.current = handleOpenPublish
+
+  React.useEffect(() => {
+    const canRead = shell && typeof shell.getPublishRequest === 'function'
+    const canSubscribe = shell && typeof shell.subscribePublishRequest === 'function'
+    if (!canRead && !canSubscribe) return undefined
+    let active = true
+    let seenToken = null
+    const consume = request => {
+      if (!active || request === null || typeof request !== 'object') return
+      const token = request.token === undefined || request.token === null ? null : request.token
+      if (token !== null && token === seenToken) return
+      if (token !== null) seenToken = token
+      let pending = request
+      if (shell && typeof shell.consumePublishRequest === 'function') {
+        const consumed = shell.consumePublishRequest(token ?? undefined)
+        if (consumed === null) return
+        pending = consumed
+      } else if (shell && typeof shell.clearPublishRequest === 'function') {
+        shell.clearPublishRequest(token ?? undefined)
+      }
+      const botId = firstString(pending.botId)
+      const roster = Array.isArray(botsRef.current) ? botsRef.current : []
+      const bot = botId === ''
+        ? null
+        : roster.find(candidate => candidate && candidate.id === botId) ?? null
+      const existing = botId === ''
+        ? null
+        : existingPublishEntryForBot(bot ?? { id: botId }, publishContextRef.current)
+      handleOpenPublishRef.current(bot, existing)
+    }
+    const off = canSubscribe
+      ? shell.subscribePublishRequest(request => consume(request))
+      : () => {}
+    if (canRead) {
+      const pending = shell.getPublishRequest()
+      if (pending !== null) consume(pending)
+    }
+    return () => {
+      active = false
+      if (typeof off === 'function') off()
+    }
+  }, [shell])
 
   const closePublishPicker = React.useCallback(() => {
     setPublishPicker({ open: false, existing: null })

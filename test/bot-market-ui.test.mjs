@@ -16,6 +16,8 @@ const { createRoot } = await import('react-dom/client')
 
 import { BotMarketPage } from '../packages/pengbao-desktop-bots/src/bot-market.jsx'
 import { BotMarketShell } from '../packages/pengbao-desktop-bots/src/index.jsx'
+import { createBotModeService } from '../packages/pengbao-desktop-bots/src/bot-mode.js'
+import { createImagegenBridge } from '../packages/pengbao-desktop-bots/src/imagegen-bridge.js'
 import { LOCALE_NS, resolveMessage } from '../packages/pengbao-desktop-bots/src/locales.js'
 import { BotsApiError } from '../packages/pengbao-desktop-bots/src/bot-desktop-api.js'
 
@@ -74,9 +76,12 @@ function createFakeStore(initialSnapshot, extras = {}) {
   return store
 }
 
-function snapshotFixture({ entries = [], categories = [], bindings = {}, catalog = {} } = {}) {
+function snapshotFixture({ bots = [], entries = [], categories = [], bindings = {}, catalog = {} } = {}) {
   return {
-    bots: { status: 'ready', value: { revision: 1, mainBotId: null, mainBotIds: [], bots: [], work: { bots: {}, approvals: [] } } },
+    bots: {
+      status: 'ready',
+      value: { revision: 1, mainBotId: bots[0]?.id ?? null, mainBotIds: [], bots, work: { bots: {}, approvals: [] } }
+    },
     catalog: { status: 'ready', entries, categories, stale: false, ...catalog },
     desktop: {
       status: 'ready',
@@ -147,6 +152,7 @@ let container
 let previousWindow
 let previousDocument
 let previousAct
+let services
 
 beforeEach(() => {
   dom = new JSDOM('<!doctype html><html lang="zh-CN"><body><div id="root"></div></body></html>', { url: 'http://localhost' })
@@ -159,6 +165,7 @@ beforeEach(() => {
   dom.window.confirm = vi.fn(() => true)
   container = dom.window.document.getElementById('root')
   root = createRoot(container)
+  services = []
 })
 
 afterEach(async () => {
@@ -168,6 +175,14 @@ afterEach(async () => {
     })
     root = null
   }
+  for (const service of services) {
+    try {
+      service.dispose()
+    } catch {
+      // Already disposed.
+    }
+  }
+  services = []
   if (previousWindow !== undefined) {
     globalThis.window = previousWindow
     previousWindow = undefined
@@ -238,6 +253,51 @@ async function changeValue(element, value) {
   })
 }
 
+async function selectValue(element, value) {
+  expect(element, 'select target').toBeTruthy()
+  await act(async () => {
+    element.value = value
+    element.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    await Promise.resolve()
+  })
+}
+
+function memoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial))
+  return {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: key => map.delete(key)
+  }
+}
+
+function exportFixture(overrides = {}) {
+  const manifest = {
+    schemaVersion: 1,
+    id: 'b1-bot',
+    version: '0.1.0',
+    name: '鹏宝',
+    role: '主理 Bot',
+    description: '一个销售助手',
+    identityPrompt: '你是销售助手',
+    avatar: null,
+    skills: [],
+    connectors: [],
+    tasks: [],
+    workdirInit: [],
+    license: 'Internal',
+    category: 'general',
+    minDesktopVersion: '0.0.0',
+    ...overrides
+  }
+  return {
+    manifest,
+    files: {
+      'workdir/README.md': { encoding: 'utf8', data: '# Readme\n' }
+    }
+  }
+}
+
 function findButton(scope, text) {
   return [...scope.querySelectorAll('button')].find(button => (button.textContent || '').trim().includes(text))
 }
@@ -301,8 +361,9 @@ describe('bot market page', () => {
     const store = createFakeStore(snapshotFixture({ entries: [enterprise, team], categories }))
     const api = defaultApi()
     const onOpenCreate = vi.fn()
+    const onOpenPublish = vi.fn()
     const onBackHome = vi.fn()
-    await renderPage(pageProps({ store, api, onOpenCreate, onBackHome }))
+    await renderPage(pageProps({ store, api, onOpenCreate, onOpenPublish, onBackHome }))
     await flush()
 
     expect(api.audience).toHaveBeenCalledTimes(1)
@@ -360,11 +421,15 @@ describe('bot market page', () => {
     expect(onOpenCreate).toHaveBeenCalledWith('market', enterprise)
     expect(container.querySelector('[data-market-detail]')).toBeNull()
 
-    // Card create and header actions.
+    // Card create and header actions. Creating a Bot lives only in the DS Bot
+    // sidebar; the market header publishes local Bots instead.
     await click(findExactButton(enterpriseCardAfterFilters, zhT('market.create')))
     expect(onOpenCreate).toHaveBeenCalledWith('market', enterprise)
-    await click(findExactButton(container, zhT('market.newBot')))
-    expect(onOpenCreate).toHaveBeenCalledWith('blank')
+    expect(container.querySelector('[data-market-new-bot]')).toBeNull()
+    expect(findExactButton(container, zhT('market.newBot'))).toBeUndefined()
+    await click(container.querySelector('[data-market-publish]'))
+    expect(onOpenPublish).toHaveBeenCalledTimes(1)
+    expect(onOpenPublish).toHaveBeenCalledWith()
     await click(findExactButton(container, zhT('common.refresh')))
     expect(store.refreshCatalog).toHaveBeenCalledWith({ force: true })
     await click(findExactButton(container, zhT('market.backHome')))
@@ -879,11 +944,14 @@ describe('bot market page', () => {
     await click(findExactButton(container, zhT('market.backHome')))
     expect(layout.selectPanel).toHaveBeenCalledWith(null)
 
-    await click(findExactButton(container, zhT('market.newBot')))
-    const wizard = container.querySelector('[data-bot-dialog="create"]')
-    expect(wizard).toBeTruthy()
-    await click(wizard.querySelector('[data-create-close]'))
-    expect(container.querySelector('[data-bot-dialog="create"]')).toBeNull()
+    expect(container.querySelector('[data-market-new-bot]')).toBeNull()
+    expect(findExactButton(container, zhT('market.newBot'))).toBeUndefined()
+    await click(container.querySelector('[data-market-publish]'))
+    const headerPicker = container.querySelector('[data-bot-dialog="publish-picker"]')
+    expect(headerPicker).toBeTruthy()
+    expect(headerPicker.textContent).toContain(zhT('publish.noLocalBots'))
+    await click(headerPicker.querySelector('[data-publish-picker-close]'))
+    expect(container.querySelector('[data-bot-dialog="publish-picker"]')).toBeNull()
 
     await click(container.querySelector('[data-market-tab="mine"]'))
     await flush()
@@ -905,6 +973,243 @@ describe('bot market page', () => {
     await click(container.querySelector('[data-market-tab="all"]'))
     expect(container.querySelector('[data-bot-dialog="publish-picker"]')).toBeNull()
     expect(container.querySelector('[data-market-notice]')).toBeNull()
+  })
+
+  it('market_publish_button_publishes_local_bot_to_team_and_refreshes_catalog', async () => {
+    const bot = { id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: 's1' }
+    const publishedEntry = catalogEntry({
+      id: 'e-pub',
+      packageId: 'b1-bot',
+      sourceType: 'team',
+      teamId: 't1',
+      teamName: '产品团队',
+      title: '鹏宝',
+      descriptionZh: '一个销售助手',
+      descriptionEn: '',
+      owner: 'Alice',
+      version: '0.1.0',
+      mine: true,
+      status: 'active',
+      latestVersion: '0.1.0'
+    })
+    const manage = vi.fn(async scope => ({ bots: scope === 'mine' ? [publishedEntry] : [] }))
+    const publish = vi.fn(async () => ({ bot: publishedEntry, version: '0.1.0' }))
+    const store = createFakeStore(snapshotFixture({ bots: [bot], entries: [], categories: [] }))
+    store.refreshCatalog.mockImplementation(async () => {
+      store.setSnapshot(prev => ({
+        ...prev,
+        catalog: { status: 'ready', entries: [publishedEntry], categories: [], stale: false }
+      }))
+    })
+    const api = defaultApi({
+      manage,
+      publish,
+      health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' }))
+    })
+    const runtime = {
+      avatar: vi.fn(async () => null),
+      exportTemplate: vi.fn(async () => exportFixture()),
+      linkSession: vi.fn(async () => ({}))
+    }
+    await renderElement(React.createElement(BotMarketShell, {
+      store,
+      api,
+      runtime,
+      sessions: fakeSessions(),
+      ui: { openSession: vi.fn(), startSession: vi.fn() },
+      locale: fakeLocale('zh'),
+      t: zhT,
+      layout: { selectPanel: vi.fn() }
+    }))
+    await flush()
+
+    await click(container.querySelector('[data-market-publish]'))
+    const picker = container.querySelector('[data-bot-dialog="publish-picker"]')
+    expect(picker).toBeTruthy()
+    const select = picker.querySelector('[data-publish-picker-select]')
+    expect([...select.options].map(option => option.value)).toContain('b1')
+    await selectValue(select, 'b1')
+    await click(picker.querySelector('[data-publish-picker-next]'))
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') && container.querySelector('[data-publish-preview]'))).toBe(true)
+    expect(await waitFor(() => {
+      const field = container.querySelector('[data-publish-field="scope"]')
+      return Boolean(field && field.value === 'team' && container.querySelector('[data-publish-field="teamId"]'))
+    })).toBe(true)
+    await selectValue(container.querySelector('[data-publish-field="teamId"]'), 't1')
+    expect(await waitFor(() => {
+      const submit = container.querySelector('[data-publish-submit]')
+      return Boolean(submit && submit.disabled === false)
+    })).toBe(true)
+    await click(container.querySelector('[data-publish-submit]'))
+
+    expect(await waitFor(() => publish.mock.calls.length > 0)).toBe(true)
+    const payload = publish.mock.calls[0][0]
+    expect(payload.meta).toEqual({
+      packageId: 'b1-bot',
+      version: '0.1.0',
+      scope: 'team',
+      teamId: 't1',
+      title: '鹏宝',
+      descriptionZh: '一个销售助手',
+      descriptionEn: '',
+      category: 'general',
+      license: 'Internal'
+    })
+    expect(store.refreshCatalog).toHaveBeenCalledWith({ force: true })
+    expect(await waitFor(() => {
+      const notice = container.querySelector('[data-market-notice]')
+      return Boolean(notice && notice.textContent.includes(
+        zhT('publish.published', { version: '0.1.0', scope: zhT('publish.publishedScopeTeam') })
+      ))
+    })).toBe(true)
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]') === null)).toBe(true)
+
+    // The refreshed team-scoped publication shows up in All, Team and Mine.
+    expect(await waitFor(() => container.querySelector('[data-market-card="e-pub"]'))).toBe(true)
+    await click(container.querySelector('[data-market-tab="team"]'))
+    expect(cardIds()).toContain('e-pub')
+    await click(container.querySelector('[data-market-tab="mine"]'))
+    expect(await waitFor(() => container.querySelector('[data-market-manage-row="e-pub"]'))).toBe(true)
+    expect(manage).toHaveBeenCalledWith('mine')
+  })
+
+  it('shell_open_publish_requests_open_publish_dialog_or_picker', async () => {
+    const bot = { id: 'b1', name: '鹏宝', role: '主理 Bot', sessionId: 's1' }
+    const entry = catalogEntry({
+      id: 'm1',
+      packageId: 'b1-bot',
+      sourceType: 'team',
+      teamId: 't1',
+      teamName: '产品团队',
+      title: '销售 Bot',
+      descriptionZh: '旧简介',
+      version: '1.2.0',
+      mine: true
+    })
+    const bindings = {
+      b1: {
+        entryId: 'm1',
+        packageId: 'b1-bot',
+        version: '1.2.0',
+        scope: 'team',
+        teamId: 't1',
+        teamName: '产品团队'
+      }
+    }
+    const store = createFakeStore(snapshotFixture({ bots: [bot], entries: [entry], bindings }))
+    const api = defaultApi({ health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })) })
+    const runtime = {
+      avatar: vi.fn(async () => null),
+      exportTemplate: vi.fn(async () => exportFixture({ version: '1.2.0' })),
+      linkSession: vi.fn(async () => ({}))
+    }
+    const layout = { selectPanel: vi.fn() }
+    const shell = createBotModeService({}, {
+      documentRef: dom.window.document,
+      windowRef: dom.window,
+      MutationObserver: dom.window.MutationObserver,
+      storage: memoryStorage(),
+      layout,
+      imagegen: createImagegenBridge({ documentRef: dom.window.document, windowRef: dom.window }),
+      uiWorkspace: { openSession: vi.fn() },
+      sessions: {
+        refresh: vi.fn(async () => {}),
+        list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} }
+      }
+    })
+    services.push(shell)
+
+    // A request issued before the market panel mounts is consumed on mount.
+    await act(async () => {
+      shell.openPublish('b1')
+    })
+    expect(layout.selectPanel).toHaveBeenLastCalledWith('bot-market')
+    expect(shell.getMode()).toBe('bot')
+    expect(shell.getPublishRequest()).toEqual({ botId: 'b1', token: 1 })
+
+    await renderElement(React.createElement(BotMarketShell, {
+      store,
+      api,
+      runtime,
+      sessions: fakeSessions(),
+      ui: { openSession: vi.fn(), startSession: vi.fn() },
+      locale: fakeLocale('zh'),
+      t: zhT,
+      layout,
+      shell
+    }))
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]'))).toBe(true)
+    expect(await waitFor(() => container.querySelector('[data-publish-preview]'))).toBe(true)
+    expect(await waitFor(() => container.querySelector('[data-publish-field="version"]')?.value === '1.2.1')).toBe(true)
+    expect(runtime.exportTemplate).toHaveBeenCalledWith('b1', { packageId: 'b1-bot', version: '1.2.1' })
+    expect(container.querySelector('[data-publish-field="title"]').value).toBe('销售 Bot')
+    expect(shell.getPublishRequest()).toBeNull()
+    await click(container.querySelector('[data-publish-close]'))
+    expect(container.querySelector('[data-bot-dialog="publish"]')).toBeNull()
+
+    // Repeated clicks while mounted re-trigger the dialog.
+    await act(async () => {
+      shell.openPublish('b1')
+    })
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish"]'))).toBe(true)
+    expect(shell.getPublishRequest()).toBeNull()
+    await click(container.querySelector('[data-publish-close]'))
+    expect(container.querySelector('[data-bot-dialog="publish"]')).toBeNull()
+
+    // Unknown Bot ids fall back to the target picker.
+    await act(async () => {
+      shell.openPublish('missing')
+    })
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish-picker"]'))).toBe(true)
+    expect(shell.getPublishRequest()).toBeNull()
+    await click(container.querySelector('[data-publish-picker-close]'))
+    expect(container.querySelector('[data-bot-dialog="publish-picker"]')).toBeNull()
+
+    // No Bot id opens the target picker too.
+    await act(async () => {
+      shell.openPublish()
+    })
+    expect(await waitFor(() => container.querySelector('[data-bot-dialog="publish-picker"]'))).toBe(true)
+    expect(shell.getPublishRequest()).toBeNull()
+    await click(container.querySelector('[data-publish-picker-close]'))
+    expect(container.querySelector('[data-bot-dialog="publish-picker"]')).toBeNull()
+  })
+
+  it('market_template_create_keeps_only_market_mode_without_blank_entry', async () => {
+    const entry = catalogEntry({
+      id: 'e1',
+      packageId: 'team-bot',
+      sourceType: 'team',
+      teamId: 't1',
+      teamName: '产品团队',
+      title: '团队 Bot',
+      descriptionZh: '团队简介'
+    })
+    const store = createFakeStore(snapshotFixture({ entries: [entry], categories: [] }))
+    const api = defaultApi({ health: vi.fn(async () => ({ ok: true, desktopVersion: '0.17.0' })) })
+    const runtime = {
+      avatar: vi.fn(async () => null),
+      createBot: vi.fn(async () => ({ id: 'b-new', name: '团队 Bot' })),
+      linkSession: vi.fn(async () => ({}))
+    }
+    await renderElement(React.createElement(BotMarketShell, {
+      store,
+      api,
+      runtime,
+      sessions: fakeSessions(),
+      ui: { openSession: vi.fn(), startSession: vi.fn() },
+      locale: fakeLocale('zh'),
+      t: zhT,
+      layout: { selectPanel: vi.fn() }
+    }))
+    await flush()
+    await click(container.querySelector('[data-market-create="e1"]'))
+    const wizard = container.querySelector('[data-bot-dialog="create"]')
+    expect(wizard).toBeTruthy()
+    expect(wizard.querySelector('[data-create-tab="blank"]')).toBeNull()
+    expect(wizard.querySelector('[data-create-tab="market"]')).toBeNull()
+    expect(wizard.textContent).not.toContain(zhT('create.tabBlank'))
+    expect(wizard.textContent).toContain('团队 Bot')
   })
 
   it('manage_failure_and_action_errors_are_inline', async () => {
