@@ -423,7 +423,13 @@ async function mount(): Promise<Record<string, unknown>> {
       // [data-pb-bot-pane] and the centre column keeps the full width.
       await sleep(600)
       const rightbarOpen = () => Boolean(document.querySelector('[data-rightbar-col] [data-pb-bot-pane]')) && Boolean(document.querySelector('[data-side="rightbar"]'))
-      const defaultClosedLayout = await waitFor('bot default closed layout', () => {
+      const detailsEntry = () => document.querySelector('[data-pb-bot-side] [data-pb-mode-entry="details"]') ?? document.querySelector('[data-pb-mode-entry="details"]')
+      const clickDetailsEntry = async label => {
+        const entry = await waitFor(label + ' details entry', detailsEntry, 10000)
+        check(/详情|Details/i.test((entry.textContent ?? '').trim()), label + ': explicit details entry has a readable label', entry.textContent)
+        entry.click()
+      }
+      const detailsClosedLayoutNow = () => {
         const snapshot = layoutSnapshot()
         if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.composer) return null
         if (snapshot.frame.animating) return null
@@ -431,9 +437,12 @@ async function mount(): Promise<Record<string, unknown>> {
         if (rightbarWidthOf(snapshot) > 1) return null
         if (!near(snapshot.center.x, snapshot.sidebar.right) || !near(snapshot.center.w, snapshot.viewport.w - snapshot.sidebar.w, 2)) return null
         return snapshot
-      }, 5000)
-      mark('bot-details-closed', { pane: Boolean(document.querySelector('[data-pb-bot-pane]')), rightbar: Boolean(document.querySelector('[data-side="rightbar"]')), layout: defaultClosedLayout })
-      check(!document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]') && defaultClosedLayout.rightbarHandle === null, 'bot default: details drawer and rightbar stay closed until a Bot row is clicked')
+      }
+      const defaultClosedLayout = await waitFor('bot default closed layout', detailsClosedLayoutNow, 5000)
+      const detailsEntryButton = await waitFor('details entry', detailsEntry, 10000)
+      check(/详情|Details/i.test((detailsEntryButton.textContent ?? '').trim()), 'bot default: explicit details entry is rendered', detailsEntryButton.textContent)
+      mark('bot-details-closed', { pane: Boolean(document.querySelector('[data-pb-bot-pane]')), rightbar: Boolean(document.querySelector('[data-side="rightbar"]')), detailsEntry: (detailsEntryButton.textContent ?? '').trim(), layout: defaultClosedLayout })
+      check(!document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]') && defaultClosedLayout.rightbarHandle === null, 'bot default: details drawer and rightbar stay closed until the explicit Details entry is clicked')
       check(near(defaultClosedLayout.center.x, defaultClosedLayout.sidebar.right) && near(defaultClosedLayout.center.w, defaultClosedLayout.viewport.w - defaultClosedLayout.sidebar.w, 2) && defaultClosedLayout.center.w > defaultClosedLayout.viewport.w * 0.5, 'bot default: centre column fills the frame width while details are closed', { center: defaultClosedLayout.center, viewport: defaultClosedLayout.viewport, sidebar: defaultClosedLayout.sidebar })
       checkComposerInMain(defaultClosedLayout, 'bot default closed')
 
@@ -447,7 +456,8 @@ async function mount(): Promise<Record<string, unknown>> {
       const helperSessionId = helperBot.sessionId || helperBot.id
       mark('bot-sessions', { mainSessionId, helperSessionId, mainBotId: mainBot.id, helperBotId: helperBot.id })
 
-      // Click the Main Bot -> its DSH conversation mounts and details/rightbar open.
+      // Click the Main Bot -> its DSH conversation mounts, but the details
+      // drawer/rightbar stay closed until the explicit Details entry is used.
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
       try {
         await waitFor('main bot conversation', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 15000)
@@ -462,10 +472,18 @@ async function mount(): Promise<Record<string, unknown>> {
         })
         throw error
       }
-      await waitFor('main bot details', () => detailsText().includes('鹏宝') && document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
-      mark('main-bot-open', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), composer: visibleComposerCount(), details: detailsText().slice(0, 120) })
-      check(rightbarOpen(), 'clicking a Bot row opens the DSH rightbar')
+      const mainRowLayout = await waitFor('main bot row layout', detailsClosedLayoutNow, 10000)
+      mark('main-bot-row', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), composer: visibleComposerCount(), pane: Boolean(document.querySelector('[data-pb-bot-pane]')), rightbar: Boolean(document.querySelector('[data-side="rightbar"]')), layout: mainRowLayout })
+      check(!document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]') && mainRowLayout.rightbarHandle === null, 'main bot row: clicking a Bot row opens the conversation without opening details')
+      check(near(mainRowLayout.center.x, mainRowLayout.sidebar.right) && near(mainRowLayout.center.w, mainRowLayout.viewport.w - mainRowLayout.sidebar.w, 2) && mainRowLayout.center.w > mainRowLayout.viewport.w * 0.5, 'main bot row: centre column keeps the full frame width while details stay closed', { center: mainRowLayout.center, viewport: mainRowLayout.viewport, sidebar: mainRowLayout.sidebar })
+      checkComposerInMain(mainRowLayout, 'main bot row')
       check(visibleComposerCount() === 1, 'composer still 1 after opening a Bot conversation')
+
+      // The explicit Details entry opens the selected Main Bot details and rightbar.
+      await clickDetailsEntry('main bot')
+      await waitFor('main bot details', () => detailsText().includes('鹏宝') && document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
+      mark('main-bot-open', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), composer: visibleComposerCount(), pane: Boolean(document.querySelector('[data-pb-bot-pane]')), rightbar: Boolean(document.querySelector('[data-side="rightbar"]')), details: detailsText().slice(0, 120) })
+      check(rightbarOpen(), 'details entry opens the DSH rightbar for the selected Bot')
       const rightbarMinFor = snapshot => Math.min(300, Math.max(0, snapshot.viewport.w - snapshot.sidebar.w - 400))
       const detailsLayout = await waitFor('details layout geometry', () => {
         const snapshot = layoutSnapshot()
@@ -538,26 +556,21 @@ async function mount(): Promise<Record<string, unknown>> {
         check(pattern.test(mainDetails), 'details includes ' + label, mainDetails.slice(0, 600))
       }
 
-      // Close details -> rightbar collapses; reopen by clicking the Bot row.
+      // Close details -> rightbar collapses back to the full centre width.
       const closeDetails = [...document.querySelectorAll('[data-pb-bot-pane] button')].find(button => /Close details|关闭详情/.test(button.getAttribute('aria-label') ?? ''))
       check(Boolean(closeDetails), 'details close button present')
       closeDetails.click()
       await waitFor('details closed', () => !document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]'), 10000)
-      const closedLayout = await waitFor('details closed layout', () => {
-        const snapshot = layoutSnapshot()
-        if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.composer) return null
-        if (snapshot.frame.animating) return null
-        if (rightbarWidthOf(snapshot) > 1 || snapshot.center.w < 400 - 1) return null
-        if (!near(snapshot.center.w, snapshot.viewport.w - snapshot.sidebar.w, 2)) return null
-        return snapshot
-      }, 10000)
+      const closedLayout = await waitFor('details closed layout', detailsClosedLayoutNow, 10000)
       mark('details-closed', { rightbarHandle: Boolean(document.querySelector('[data-side="rightbar"]')), layout: closedLayout })
       check(rightbarWidthOf(closedLayout) <= 1, 'details closed: rightbar track collapses back to zero', closedLayout.rightbar)
       check(near(closedLayout.center.x, closedLayout.sidebar.right) && near(closedLayout.center.w, closedLayout.viewport.w - closedLayout.sidebar.w, 2) && closedLayout.center.w > closedLayout.viewport.w * 0.5, 'details closed: centre column reclaims the frame width', { center: closedLayout.center, sidebar: closedLayout.sidebar, viewport: closedLayout.viewport })
       check(closedLayout.rightbarHandle === null && !document.querySelector('[data-side="rightbar"]'), 'details closed: rightbar drag handle is removed', closedLayout.rightbarHandle)
       checkComposerInMain(closedLayout, 'details closed')
-      document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
-      await waitFor('details reopened', () => document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
+
+      // The explicit Details entry reopens the selected Bot after closing.
+      await clickDetailsEntry('main bot reopen')
+      await waitFor('details reopened', () => detailsText().includes('鹏宝') && document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
       const reopenedLayout = await waitFor('details reopened layout', () => {
         const snapshot = layoutSnapshot()
         if (!snapshot.frame.rect || !snapshot.sidebar || !snapshot.center || !snapshot.rightbar || !snapshot.rightbarHandle || !snapshot.composer) return null
@@ -566,12 +579,22 @@ async function mount(): Promise<Record<string, unknown>> {
         if (!near(snapshot.center.w, expectedCenterWidth(snapshot), 2)) return null
         return snapshot
       }, 10000)
-      mark('details-reopened-layout', reopenedLayout)
+      mark('details-reopened-layout', { details: detailsText().slice(0, 120), layout: reopenedLayout })
       check(near(reopenedLayout.rightbar.x, reopenedLayout.center.right) && near(reopenedLayout.rightbarHandle.x + reopenedLayout.rightbarHandle.w / 2, reopenedLayout.rightbar.x), 'details reopened: rightbar and handle return to the right track border', { rightbar: reopenedLayout.rightbar, center: reopenedLayout.center, handle: reopenedLayout.rightbarHandle })
       check(reopenedLayout.rightbar.w >= rightbarMinFor(reopenedLayout) - 1 && reopenedLayout.center.w >= 400 - 1, 'details reopened: columns keep their protected widths', { center: reopenedLayout.center, rightbar: reopenedLayout.rightbar })
+      check(detailsText().includes('鹏宝'), 'details reopened via the entry shows the Main Bot', detailsText().slice(0, 200))
       checkComposerInMain(reopenedLayout, 'details reopened')
 
-      // Switch to the helper Bot and back.
+      // Close again so selecting another Bot row must not open details on its own.
+      const closeReopened = [...document.querySelectorAll('[data-pb-bot-pane] button')].find(button => /Close details|关闭详情/.test(button.getAttribute('aria-label') ?? ''))
+      check(Boolean(closeReopened), 'reopened details close button present')
+      closeReopened.click()
+      await waitFor('details closed before helper', () => !document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]'), 10000)
+      const closedBeforeHelper = await waitFor('details closed layout before helper', detailsClosedLayoutNow, 10000)
+      check(near(closedBeforeHelper.center.w, closedBeforeHelper.viewport.w - closedBeforeHelper.sidebar.w, 2) && closedBeforeHelper.center.w > closedBeforeHelper.viewport.w * 0.5, 'details closed before helper: centre column returns to the full frame width', { center: closedBeforeHelper.center, viewport: closedBeforeHelper.viewport, sidebar: closedBeforeHelper.sidebar })
+
+      // Selecting the helper Bot only switches the conversation; the explicit
+      // Details entry then opens the helper Bot's details.
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(helperBot.id) + '"]').click()
       try {
         await waitFor('helper bot conversation', () => document.querySelector('[data-conversation-session="' + CSS.escape(helperSessionId) + '"]'), 12000)
@@ -585,11 +608,23 @@ async function mount(): Promise<Record<string, unknown>> {
         })
         throw error
       }
-      await waitFor('helper details', () => detailsText().includes('E2E Helper'), 15000)
-      mark('helper-bot-open', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') })
+      const helperRowLayout = await waitFor('helper bot row layout', detailsClosedLayoutNow, 10000)
+      mark('helper-bot-row', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), pane: Boolean(document.querySelector('[data-pb-bot-pane]')), rightbar: Boolean(document.querySelector('[data-side="rightbar"]')), layout: helperRowLayout })
+      check(!document.querySelector('[data-pb-bot-pane]') && !document.querySelector('[data-side="rightbar"]') && helperRowLayout.rightbarHandle === null, 'helper bot row: clicking a Bot row opens the conversation without opening details')
+      check(near(helperRowLayout.center.x, helperRowLayout.sidebar.right) && near(helperRowLayout.center.w, helperRowLayout.viewport.w - helperRowLayout.sidebar.w, 2) && helperRowLayout.center.w > helperRowLayout.viewport.w * 0.5, 'helper bot row: centre column keeps the full frame width while details stay closed', { center: helperRowLayout.center, viewport: helperRowLayout.viewport, sidebar: helperRowLayout.sidebar })
+      checkComposerInMain(helperRowLayout, 'helper bot row')
+      await clickDetailsEntry('helper bot')
+      await waitFor('helper details', () => detailsText().includes('E2E Helper') && document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
+      mark('helper-bot-open', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), details: detailsText().slice(0, 120) })
+      check(rightbarOpen(), 'details entry opens the DSH rightbar for the helper Bot')
+      check(detailsText().includes('E2E Helper'), 'helper details shows the selected helper Bot', detailsText().slice(0, 200))
+
+      // Switch back to the Main Bot conversation, then explicitly switch details.
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
-      await waitFor('back to main bot', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]') && detailsText().includes('鹏宝'), 30000)
-      mark('bot-switch-back', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') })
+      await waitFor('back to main bot conversation', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 30000)
+      await clickDetailsEntry('switch back to main bot')
+      await waitFor('back to main bot', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]') && detailsText().includes('鹏宝') && document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && rightbarOpen(), 15000)
+      mark('bot-switch-back', { session: document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session'), details: detailsText().slice(0, 120) })
 
       // ---- Session mode restores the native tree and hides Bot sessions ----
       document.querySelector('[data-pb-mode-tab="session"]').click()
@@ -737,6 +772,8 @@ async function mount(): Promise<Record<string, unknown>> {
 
       // ---- Bot settings form: BotCapabilitiesCard ----
       document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBot.id) + '"]').click()
+      await waitFor('main bot selected for settings', () => document.querySelector('[data-conversation-session="' + CSS.escape(mainSessionId) + '"]'), 15000)
+      await clickDetailsEntry('bot settings')
       await waitFor('details for settings', () => document.querySelector('[data-pb-bot-pane] .bt-drawer-body') && detailsText().includes('鹏宝'), 15000)
       const gear = await waitFor('details settings gear', () => document.querySelector('[data-pb-bot-pane] [data-info-row="settings"]'), 10000)
       gear.click()
