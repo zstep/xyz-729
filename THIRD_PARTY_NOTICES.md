@@ -46,5 +46,7 @@ Apache License, Version 2.0.
 - 新增 `pengbao-ui/` 薄入口：仅复用 DS-Bot 的 `CapabilitiesPage`、`DetailsDrawer`/`BotSettingsForm`、`TeamSidebar` 与 `team-core` actions/样式/i18n，对接桌面端已有的 host-only `/api/bot` 运行时；不打包 DS-Bot 的设置壳、完整 `client.js`、`NotificationWatcher` 或 `conversation.*` 槽位注册。
 - `ds-bot/src/client/sidebar.js`：`TeamSidebar` 增加可选 `embedded` 属性，内嵌到 DSH 侧栏时跳过 `body` portal、`chatRoom` 布局副作用与快捷键接管；默认未传时行为不变。
 - `ds-bot/src/client/details-drawer.js`：`DetailsDrawer` 增加可选 `browserView` 属性，用于在桌面端「浏览器」tab 渲染 Phase 2D 桌面浏览器状态；默认未传时行为不变。
+- `ds-bot/src/client/mark.js` 与 `ds-bot/src/client/dsh-primitives.js`：增加可选 brand-logo 覆盖，对 whale 形状（含 `MAIN_LOOK`）且未上传照片的 Bot 标记以及 `FishLogo` 渲染鹏宝 AI 品牌 logo；非 whale 形状、用户上传照片与未注册 logo 时保持上游行为不变。
+- 品牌 logo 资源：`pengbao-ui/assets/pengbao-logo.png`（128×128 PNG）源自鹏宝桌面端自有品牌标志 `build/pengbao-b2-mark.png`，未使用 DS-Bot 品牌素材，构建时内联为 data URL 进入 `pengbao-bot-ui-client.js`；资源来源、哈希与生成命令记录在随包 `pengbao-bot/ui/README.md` 与 `NOTICE` 的修改说明中。
 
 产物通过 DSH 平台模块 `react` / `react-dom`（MIT，Copyright (c) Meta Platforms, Inc. and affiliates）与 `@deepseek-ai/dsh-client-ui-primitives`（随 DSH，MIT）在运行时解析，不内联进该 bundle；bundle 内联的 DS-Bot 组件代码、7 语言文案与样式来自上述 Apache-2.0 上游，其中涉及的第三方许可见随包 `NOTICE`。
