@@ -147,7 +147,7 @@ export interface PengbaoModelServiceGrant {
 }
 
 class RequestFailure extends Error {
-  constructor(readonly status: number, readonly upstreamStatus?: number) { super('Gateway request failed') }
+  constructor(readonly status: number, readonly upstreamStatus?: number, readonly upstreamDetail?: string) { super('Gateway request failed') }
 }
 
 class BodySizeFailure extends RequestFailure {
@@ -221,13 +221,126 @@ async function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise
   } finally { signal.removeEventListener('abort', abort) }
 }
 
-function fail(res: ServerResponse, status: number, upstreamStatus?: number): void {
+const MAX_UPSTREAM_ERROR_BYTES = 64 * 1024
+const UPSTREAM_ERROR_READ_TIMEOUT_MS = 2_000
+const MAX_UPSTREAM_DETAIL_CHARS = 400
+const CONTENT_INSPECTION = /data[_\s-]*inspection[_\s-]*failed|inappropriate content|content[_\s-]*(?:policy|filter|moderation)|内容安全|敏感内容|违规内容/i
+const CONTENT_INSPECTION_HINT = ' 上游模型服务的内容安全审核拦截了本次请求（可能由网页搜索或抓取到的内容触发）。请新建对话，或移除可能触发审核的内容后重试。'
+
+function boundedUpstreamText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return text.length > 0 ? text : undefined
+}
+
+/** Keep only a bounded, single-line provider message; never echo URLs or credentials. */
+function sanitizeUpstreamDetail(value: string): string {
+  const text = value
+    .replace(/\bhttps?:\/\/[^\s"'<>]+/gi, '[url]')
+    .replace(/\b(?:Bearer\s+[A-Za-z0-9._~+/=-]+|sk-[A-Za-z0-9_-]{8,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b/gi, '[redacted]')
+    .replace(/\b(api[_-]?key|authorization|cookie|password|passwd|secret|token)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length > MAX_UPSTREAM_DETAIL_CHARS ? `${text.slice(0, MAX_UPSTREAM_DETAIL_CHARS)}...` : text
+}
+
+function providerErrorText(message: string | undefined, code: string | undefined, type: string | undefined): string | undefined {
+  if (message !== undefined) {
+    const label = code ?? (type !== undefined && type.toLowerCase() !== 'invalid_request_error' ? type : undefined)
+    if (label !== undefined && !message.toLowerCase().includes(label.toLowerCase())) return sanitizeUpstreamDetail(`${label}: ${message}`)
+    return sanitizeUpstreamDetail(message)
+  }
+  const fallback = code ?? type
+  return fallback === undefined ? undefined : sanitizeUpstreamDetail(fallback)
+}
+
+/** Extract only structured provider error fields from an upstream JSON error body. */
+function upstreamErrorDetail(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined
+  const root = payload as Record<string, unknown>
+  const error = root.error
+  if (typeof error === 'string') return sanitizeUpstreamDetail(error)
+  if (error && typeof error === 'object' && !Array.isArray(error)) {
+    const record = error as Record<string, unknown>
+    return providerErrorText(
+      boundedUpstreamText(record.message) ?? boundedUpstreamText(record.detail),
+      boundedUpstreamText(record.code),
+      boundedUpstreamText(record.type)
+    )
+  }
+  const detail = root.detail
+  if (typeof detail === 'string') return sanitizeUpstreamDetail(detail)
+  if (Array.isArray(detail)) {
+    const parts: string[] = []
+    for (const item of detail.slice(0, 8)) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const record = item as Record<string, unknown>
+      const message = boundedUpstreamText(record.msg) ?? boundedUpstreamText(record.message)
+      if (message === undefined) continue
+      const location = Array.isArray(record.loc)
+        ? record.loc.filter((part): part is string | number => typeof part === 'string' || typeof part === 'number').slice(0, 8).join('.')
+        : ''
+      parts.push(location.length > 0 ? `${location}: ${message}` : message)
+    }
+    if (parts.length > 0) return sanitizeUpstreamDetail(parts.join('; '))
+  }
+  if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+    const record = detail as Record<string, unknown>
+    const nested = providerErrorText(boundedUpstreamText(record.message), boundedUpstreamText(record.code), boundedUpstreamText(record.type))
+    if (nested !== undefined) return nested
+  }
+  return providerErrorText(boundedUpstreamText(root.message), boundedUpstreamText(root.code), boundedUpstreamText(root.type))
+}
+
+function parseUpstreamErrorPayload(text: string): unknown {
+  const trimmed = text.trim()
+  if (trimmed.length === 0) return undefined
+  const lines = trimmed.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 0)
+  const candidates: string[] = []
+  // Some compatible providers frame 4xx JSON errors as an SSE `data:` line.
+  if (lines.length > 0 && lines.every(line => line.startsWith('data:'))) {
+    const framed = lines.map(line => line.slice('data:'.length).trim()).filter(payload => payload.length > 0 && payload !== '[DONE]')
+    candidates.push(...framed, framed.join('\n'))
+  }
+  candidates.push(trimmed)
+  for (const candidate of candidates) {
+    try { return JSON.parse(candidate) as unknown } catch { /* Try the next framing. */ }
+  }
+  return undefined
+}
+
+async function readUpstreamErrorDetail(reader: ReadableStreamDefaultReader<Uint8Array> | undefined, signal: AbortSignal): Promise<string | undefined> {
+  if (!reader) return undefined
+  const readSignal = AbortSignal.any([signal, AbortSignal.timeout(UPSTREAM_ERROR_READ_TIMEOUT_MS)])
+  const chunks: Buffer[] = []
+  let size = 0
+  try {
+    while (size < MAX_UPSTREAM_ERROR_BYTES) {
+      const part = await abortable(reader.read(), readSignal)
+      if (part.done) break
+      size += part.value.byteLength
+      if (size > MAX_UPSTREAM_ERROR_BYTES) break
+      chunks.push(Buffer.from(part.value))
+    }
+  } catch {
+    return undefined
+  } finally {
+    void reader.cancel().catch(() => { /* Rejected error bodies are never forwarded. */ })
+  }
+  const payload = parseUpstreamErrorPayload(Buffer.concat(chunks).toString('utf8'))
+  return payload === undefined ? undefined : upstreamErrorDetail(payload)
+}
+
+function fail(res: ServerResponse, status: number, upstreamStatus?: number, upstreamDetail?: string): void {
   if (res.destroyed) return
   if (res.headersSent) { res.destroy(); return }
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'connection': 'close' })
-  const message = upstreamStatus === 504 ? 'Pengbao model service timed out before responding. Try again later or select another model.' :
+  const base = upstreamStatus === 504 ? 'Pengbao model service timed out before responding. Try again later or select another model.' :
     upstreamStatus === 429 ? 'Pengbao model service is rate limited. Try again later.' :
       upstreamStatus === undefined ? 'Gateway request failed' : `Pengbao model service returned HTTP ${upstreamStatus}`
+  const message = upstreamDetail === undefined ? base :
+    `${base}${base.endsWith('.') ? ' ' : ': '}${upstreamDetail}${CONTENT_INSPECTION.test(upstreamDetail) ? CONTENT_INSPECTION_HINT : ''}`
   res.end(JSON.stringify({ error: { message, type: upstreamStatus === undefined ? 'gateway_error' : 'upstream_error',
     ...(upstreamStatus === undefined ? {} : { upstream_status: upstreamStatus }) } }))
 }
@@ -753,7 +866,15 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       if (upstream.redirected || upstream.type === 'opaqueredirect' || (upstream.status < 400 && !upstream.ok)) {
         throw new RequestFailure(502, upstream.status)
       }
-      if (!upstream.ok) throw new RequestFailure(upstream.status, upstream.status)
+      if (!upstream.ok) {
+        // Surface a bounded, sanitized provider message for client errors so callers can
+        // distinguish content inspection, context overflow, or malformed requests. 5xx
+        // bodies stay hidden behind the generic status.
+        const upstreamDetail = upstream.status >= 400 && upstream.status < 500
+          ? await readUpstreamErrorDetail(reader, controller.signal)
+          : undefined
+        throw new RequestFailure(upstream.status, upstream.status, upstreamDetail)
+      }
       const sse = upstream.headers.get('content-type')?.split(';')[0]?.trim() === 'text/event-stream'
       if (isModels && !sse && reader && upstream.headers.get('content-type')?.split(';')[0]?.trim() === 'application/json') {
         const chunks: Buffer[] = []
@@ -833,7 +954,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
         })
       }
       fail(res, error instanceof RequestFailure ? error.status : controller.signal.aborted ? 504 : 502,
-        error instanceof RequestFailure ? error.upstreamStatus : undefined)
+        error instanceof RequestFailure ? error.upstreamStatus : undefined,
+        error instanceof RequestFailure ? error.upstreamDetail : undefined)
     } finally {
       cancel()
       clearTimeout(timer)

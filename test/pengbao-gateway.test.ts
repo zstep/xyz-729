@@ -384,6 +384,67 @@ describe('Pengbao gateway', () => {
     if (status === 504) expect(JSON.parse(result.body).error.message).toContain('timed out')
   })
 
+  it.each([
+    ['sse-framed provider error', 'text/plain', 'data: {"error":{"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"},"id":"chatcmpl-private"}\n\n',
+      ['data_inspection_failed', 'Input text data may contain inappropriate content', '内容安全审核']],
+    ['JSON provider error', 'application/json', '{"error":{"code":"data_inspection_failed","message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"},"id":"chatcmpl-private"}',
+      ['data_inspection_failed', 'Input text data may contain inappropriate content', '内容安全审核']],
+    ['FastAPI detail string', 'application/json', '{"detail":"model fixture unavailable"}', ['model fixture unavailable']],
+    ['FastAPI validation detail', 'application/json', '{"detail":[{"loc":["body","messages"],"msg":"field required","type":"missing"}]}', ['body.messages: field required']],
+    ['provider error code only', 'application/json', '{"error":{"code":"context_length_exceeded"}}', ['context_length_exceeded']]
+  ])('surfaces bounded provider error detail for %s', async (_label, contentType, body, expected) => {
+    const gateway = await gatewayFor((_req, res) => {
+      res.writeHead(400, { 'content-type': contentType, 'set-cookie': 'secret=private-jwt', 'x-internal': 'private-jwt' })
+      res.end(body)
+    })
+    const result = await request(gateway, chat({ model: 'm', messages: [], tools: [] }))
+    expect(result.status).toBe(400)
+    const error = JSON.parse(result.body).error as { message: string; type: string; upstream_status: number }
+    expect(error.type).toBe('upstream_error')
+    expect(error.upstream_status).toBe(400)
+    expect(error.message).toContain('Pengbao model service returned HTTP 400')
+    for (const item of expected) expect(error.message).toContain(item)
+    expect(result.body).not.toMatch(/chatcmpl-private|private-jwt|x-internal/)
+    expect(result.headers['set-cookie']).toBeUndefined()
+  })
+
+  it('redacts URLs and credentials from surfaced upstream error detail', async () => {
+    const gateway = await gatewayFor((_req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        error: {
+          type: 'invalid_request_error',
+          message: 'Bad request to https://internal.invalid/path using Authorization: Bearer secret-token api_key=sk-12345678 jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk'
+        }
+      }))
+    })
+    const result = await request(gateway, chat({ model: 'm', messages: [], tools: [] }))
+    expect(result.status).toBe(400)
+    expect(result.body).not.toMatch(/internal\.invalid|secret-token|sk-12345678|eyJhbGci/)
+    expect(result.body).toContain('[url]')
+    expect(result.body).toContain('[redacted]')
+  })
+
+  it('bounds long upstream error detail and keeps 5xx provider bodies hidden', async () => {
+    const longDetail = await gatewayFor((_req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: `provider said ${'x'.repeat(2000)}` } }))
+    })
+    const bounded = await request(longDetail, chat({ model: 'm', messages: [], tools: [] }))
+    const message = JSON.parse(bounded.body).error.message as string
+    expect(message).toContain('provider said')
+    expect(message.endsWith('...')).toBe(true)
+    expect(message.length).toBeLessThan(600)
+
+    const hidden = await gatewayFor((_req, res) => {
+      res.writeHead(502, { 'content-type': 'application/json' })
+      res.end('{"error":{"message":"private upstream stack"}}')
+    })
+    const failed = await request(hidden, chat({ model: 'm', messages: [], tools: [] }))
+    expect(failed.status).toBe(502)
+    expect(failed.body).not.toContain('private upstream stack')
+  })
+
   it('generates a fresh correlation ID per attempt and ignores caller-supplied IDs', async () => {
     const onFailure = vi.fn()
     const ids: string[] = []
