@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
-import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { parsePluginOperationRecord, type PluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import {
   HIDE_CONSOLE_BOOTSTRAP_ENV,
@@ -22,12 +21,7 @@ interface FatalEvent {
   readonly diagnostic?: string
 }
 
-interface PlatformSessionEvent {
-  readonly type: 'platform-session'
-  readonly session: PlatformSession | null
-}
-
-type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
+type DesktopHostEvent = ReadyEvent | FatalEvent | {
   readonly type: 'starting'
   readonly runId: string
 } | { readonly type: 'shutdown-complete' } | {
@@ -115,6 +109,7 @@ export class DesktopHostFatalError extends Error {
 export interface PrivateHandoffPacket {
   readonly gatewayUrl?: string
   readonly capabilityToken?: string
+  readonly audio?: { readonly gatewayUrl: string; readonly capabilityToken: string }
   readonly image?: { readonly gatewayUrl: string; readonly capabilityToken: string }
   readonly modelService?: {
     readonly contractVersion: 1
@@ -154,7 +149,6 @@ export interface DesktopHostProcessOptions {
    */
   privateHandoff?: () => Promise<PrivateHandoffPacket | undefined> | PrivateHandoffPacket | undefined
   onFailure?: (error: Error) => void
-  onPlatformSession?: (session: PlatformSession | null) => void
   onPluginOperation?: (record: PluginOperationRecord) => void
   /** Raw child output, before the harness log prefixes it. */
   onOutput?: (source: 'stdout' | 'stderr', chunk: string) => void
@@ -386,7 +380,6 @@ export class DesktopHostProcess {
       this.readyReject(stopped)
       return
     }
-    this.options.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, error => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
     const graceful = await exitsWithin(exited, 10_000)
@@ -453,8 +446,7 @@ export class DesktopHostProcess {
           ...(event.enabledPlugins === undefined ? {} : { enabledPlugins: event.enabledPlugins })
         })
       }).catch((error: Error) => { this.fail(error); child.kill('SIGTERM') })
-    } else if (event.type === 'platform-session') this.options.onPlatformSession?.(event.session)
-    else if (event.type === 'shutdown-complete') {
+    } else if (event.type === 'shutdown-complete') {
       if (this.stopping) this.shutdownCompleted = true
       else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
     } else if (event.type === 'fatal') this.fail(new DesktopHostFatalError(event.message, event.diagnostic))
@@ -573,7 +565,6 @@ export class DesktopHostProcess {
     this.ready = false
     this.cancelModelHandoff?.(error)
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
-    this.options.onPlatformSession?.(null)
     this.readyReject(error)
     for (const request of this.controlRequests.values()) request.reject(error)
     this.controlRequests.clear()
@@ -610,8 +601,6 @@ export function readDesktopHostEvent(message: unknown): DesktopHostEvent | undef
         injections: injections(candidate.injections),
         ...pluginIds(candidate.enabledPlugins)
       } : undefined
-    case 'platform-session':
-      return platformSession(candidate.session)
     case 'fatal':
       return typeof candidate.message === 'string' && (candidate.diagnostic === undefined || typeof candidate.diagnostic === 'string')
         ? { type: 'fatal', message: candidate.message, ...(typeof candidate.diagnostic === 'string' ? { diagnostic: candidate.diagnostic } : {}) }
@@ -662,35 +651,6 @@ function injections(value: unknown): readonly unknown[] | undefined {
 function pluginIds(value: unknown): { readonly enabledPlugins: readonly string[] } | Record<string, never> {
   if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) return {}
   return { enabledPlugins: value }
-}
-
-function platformSession(session: unknown): PlatformSessionEvent | undefined {
-  if (!isPlatformSession(session)) return undefined
-  return { type: 'platform-session', session }
-}
-
-function isPlatformSession(session: unknown): session is PlatformSession | null {
-  if (session === null) return true
-  if (typeof session !== 'object' || !('origin' in session) || !('token' in session)) return false
-  if (typeof session.origin !== 'string' || typeof session.token !== 'string' || session.token.length === 0) return false
-  if (!('userId' in session) || (session.userId !== null && (typeof session.userId !== 'string' || session.userId.length === 0))) return false
-  if ('embeddedPageDist' in session && session.embeddedPageDist !== undefined && typeof session.embeddedPageDist !== 'string') return false
-  if ('requestHeaders' in session && session.requestHeaders !== undefined && !stringRecord(session.requestHeaders)) return false
-  try {
-    const url = new URL(session.origin)
-    if (url.origin !== session.origin || url.username !== '' || url.password !== '') return false
-    return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
-  } catch {
-    return false
-  }
-}
-
-function stringRecord(value: unknown): value is Readonly<Record<string, string>> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  return Object.entries(value).every(([name, item]) => typeof item === 'string'
-    && name === name.toLowerCase()
-    && !/[\r\n]/u.test(item)
-    && !['authorization', 'x-dsh-auth-token', 'host', 'content-length', 'transfer-encoding', 'connection', 'content-type'].includes(name))
 }
 
 function dragResource(candidate: Record<string, unknown>): DesktopHostEvent | undefined {

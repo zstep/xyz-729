@@ -36,9 +36,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:cordis-host-runner',
   'include:creation-recommendations',
   'include:credentials',
-  'include:deepseek-account',
   'include:deepseek-auth',
-  'include:deepseek-chat-import',
   'include:deepseek-llm-api-extensions',
   'include:deliverable-file-references',
   'include:device-hub',
@@ -69,7 +67,6 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:jobs',
   'include:llm',
   'include:llm-deepseek',
-  'include:llm-deepseek-account',
   'include:llm-pi-ai',
   'include:llm-retry',
   'include:locale',
@@ -252,7 +249,6 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:cordis-host-runner',
   'include:creation-recommendations',
   'include:credentials',
-  'include:deepseek-account',
   'include:deepseek-auth',
   'include:deepseek-llm-api-extensions',
   'include:deliverable-file-references',
@@ -272,7 +268,6 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:jobs',
   'include:llm',
   'include:llm-deepseek',
-  'include:llm-deepseek-account',
   'include:llm-pi-ai',
   'include:llm-retry',
   'include:locale',
@@ -460,7 +455,9 @@ const nativeComputerUse = [
   for (const id of nativeComputerUse) expect(ids, id).not.toContain(id)
   if (process.platform === 'linux') expect(ids).not.toContain('include:ui-cua')
   else expect(ids).toContain('include:ui-cua')
-  expect(ids.includes('include:deepseek-chat-import')).toBe(mode === 'desktop')
+  for (const id of ['deepseek-chat-import', 'deepseek-account', 'llm-deepseek-account']) {
+    expect(ids).not.toContain('include:' + id)
+  }
   expect(ids).not.toContain('include:remote-connection')
   for (const id of ['include:pengbao-desktop-office', 'include:pengbao-desktop-openui', 'include:dsh-ppt-composer', 'include:pengbao-desktop-workbenches', 'include:pengbao-desktop-web-search', 'include:pengbao-desktop-team-plugins', 'include:pengbao-desktop-bot-ui', 'include:pengbao-desktop-bots', 'include:pengbao-desktop-market-installer', 'include:dsh-image-generation', 'include:pengbao-desktop-package-services']) {
     expect(ids.includes(id)).toBe(mode === 'desktop')

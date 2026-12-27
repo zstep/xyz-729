@@ -1,3 +1,4 @@
+import { websiteAudio } from './audio'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
@@ -69,6 +70,7 @@ function transportCode(error: unknown): PengbaoGatewayFailure['transportCode'] {
 export interface PengbaoGatewayOptions {
   jwt: string
   fetch?: typeof fetch
+  decodeSpeech?: (audio: Buffer) => Promise<Buffer>
   maxBodyBytes?: number
   /**
    * Chat inference bodies carry the whole conversation (tool output included), so
@@ -106,6 +108,7 @@ export interface PengbaoGateway {
   port: number
   /** Legacy account-level chat credential; migrate consumers to runtime grants. */
   capabilityToken: string
+  createAudioLease: () => { capabilityToken: string, revoke(): void }
   /** Issue a private capability limited to the requested model-service scopes. */
   createModelServiceGrant: (capabilities: readonly ModelServiceCapability[]) => PengbaoModelServiceGrant
   /** Issue a runtime-scoped image-generation lease. */
@@ -433,7 +436,7 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
   }
   const manualToken = options.manualToken
   if (manualToken !== undefined && !CAPABILITY_TOKEN.test(manualToken)) throw new Error('Invalid manual token')
-  type ModelGrant = { credential: Buffer; capabilities: ReadonlySet<ModelServiceCapability | 'video.generate'>; models?: ReadonlySet<string>; manual?: boolean; active: Set<() => void>; revoked: boolean }
+  type ModelGrant = { credential: Buffer; capabilities: ReadonlySet<ModelServiceCapability | 'video.generate' | 'audio'>; models?: ReadonlySet<string>; manual?: boolean; active: Set<() => void>; revoked: boolean }
   const modelGrants = new Set<ModelGrant>()
   const defaultChatGrant: ModelGrant = {
     credential,
@@ -559,6 +562,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       ? new URL(req.url, 'http://gateway.local') : undefined
     const exactModels = req.method === 'GET' && req.url === '/v1/models'
     const imageModelsOnly = modelUrl?.pathname === '/v1/models' && modelUrl.searchParams.get('kind') === 'image'
+    const isAudio = req.method === 'POST' && req.url === '/v1/desktop/audio' && grant.capabilities.has('audio')
+    if (grant.capabilities.has('audio') && !isAudio) return fail(res, 403)
     const isManual = grant.manual === true
     const isModels = exactModels && !isManual && grant.models === undefined
     const isPluginModels = (isManual || grant.models !== undefined) && (
@@ -567,9 +572,9 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     const isPluginChat = req.method === 'POST' && req.url === '/v1/chat/completions' && grant.capabilities.has('chat.completions') && (grant.models !== undefined || isManual)
     const isChat = req.method === 'POST' && req.url === '/v1/chat/completions' && grant.capabilities.has('chat.completions')
     const isDefaults = req.method === 'GET' && req.url === '/v1/model-service/defaults' && grant.capabilities.has('chat.completions') && grant.models === undefined
-    if (!isModels && !isPluginModels && !isPluginChat && !isChat && !isDefaults) return fail(res, 404)
-    if (!grant.capabilities.has('chat.completions') && !isDefaults && !isPluginModels) return fail(res, 401)
-    const bodyLimit = isChat || isPluginChat ? maxChatBody : maxBody
+    if (!isAudio && !isModels && !isPluginModels && !isPluginChat && !isChat && !isDefaults) return fail(res, 404)
+    if (!isAudio && !grant.capabilities.has('chat.completions') && !isDefaults && !isPluginModels) return fail(res, 401)
+    const bodyLimit = isAudio ? 14 * 1024 * 1024 : isChat || isPluginChat ? maxChatBody : maxBody
     if (active.size >= maxConcurrent) return fail(res, 429)
     const started = Date.now()
     // One ID per network attempt, independent of user/session IDs and caller headers.
@@ -749,6 +754,20 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       if (req.headers['content-encoding']) throw new RequestFailure(415)
       const declaredBytes = Number(req.headers['content-length'] ?? 0)
       if (declaredBytes > bodyLimit) throw new BodySizeFailure(declaredBytes, 'declared')
+      if (isAudio) {
+        const input = await readBody(req, bodyLimit, controller.signal)
+        const output = await websiteAudio(input, jwt, controller.signal, upstreamFetch)
+        if ('audio' in output) {
+          if (!options.decodeSpeech) throw new RequestFailure(503)
+          const pcm = await abortable(options.decodeSpeech(output.audio), controller.signal)
+          res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' })
+          res.end(pcm)
+        } else {
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify(output))
+        }
+        return
+      }
       const body = isChat || isPluginChat ? chatBody(await readBody(req, bodyLimit, controller.signal)) : undefined
       if (body && (grant.models !== undefined || isManual)) {
         if (grant.models !== undefined && !grant.models.has(body.model as string)) denyLocal('not-granted', 'chat', body.model as string)
@@ -1100,6 +1119,15 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     url: `http://${authority}`,
     capabilityToken,
     createModelServiceGrant,
+    createAudioLease: () => {
+      if (stopping) throw new Error('Gateway is stopped')
+      const token = randomBytes(32).toString('base64url')
+      const grant: ModelGrant = {
+        credential: Buffer.from('Bearer ' + token), capabilities: new Set(['audio']), active: new Set(), revoked: false
+      }
+      modelGrants.add(grant)
+      return { capabilityToken: token, revoke: () => revokeModelGrant(grant) }
+    },
     createImageLease: () => images.createLease(),
     createVideoLease: models => videos.createLease({ models }),
     videoModels: signal => videos.models(signal ?? AbortSignal.timeout(10000)),

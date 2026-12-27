@@ -11,7 +11,7 @@
       ],
       "divergences": [
         "数据目录是 userData/harness，不用 ~/.dsh",
-        "不接入官方强制更新、欢迎窗、托盘和官方更新；启动页用现有鲸鱼页 splash.html",
+        "不接入官方强制更新、欢迎窗、托盘和官方更新；启动页用青鸟页 splash.html",
         "最小壳只接启动、协议、窗口安全和后端生命周期",
         "启动前发现并逐个检查所有普通 Profile（含 Enterprise 和自定义名称），只在闲置时定点清理冲突官方入口；不自动安装或整树备份，Safe Mode 提供单个/批量增量维修；这是官方 applyRelease 之外的产品差异",
         "普通启动在 registry 锁下移除目标目录已消失的 generation 指针并投影 desktop；安全模式跳过普通投影",
@@ -25,11 +25,12 @@
         "文件拖放只接受 Host 授权过的会话文件；渲染进程不能提交本机路径",
         "Host 离开就绪后清掉启动注入和认证 Cookie；boot 只返回仍处于就绪的那一次，失败的刷新不交回上一次",
         "启动 Host 前读取 POSIX 登录 shell 环境；Windows 使用继承的注册表环境，不读 PowerShell profile",
-        "账号视图接收真实运行平台；Linux 不冒充 macOS，也不启用未支持的上游账号页面协议",
         "Linux 与 Windows 复用隐藏标题栏、原生窗口按钮 overlay 及应用/编辑菜单；托盘仍仅 Windows 启用",
         "认证成功后清掉同一主机名上旧端口留下的 dsh-auth-* Cookie",
         "macOS 编辑菜单把粘贴并匹配样式绑到 Shift+Command+V，并保留 Option+Shift+Command+V 隐藏别名",
-        "P1 从 alpha.3 841f76d3 选择性接入私有认证、退出确认和有界诊断；原 9c267 壳及上述产品差异继续保留，不代表全壳同步"
+        "P1 从 alpha.3 841f76d3 选择性接入私有认证、退出确认和有界诊断；原 9c267 壳及上述产品差异继续保留，不代表全壳同步",
+        "登录鹏宝账号且 Host 就绪后，经 mobile/account-relay 向鹏宝同源 relay 登记本机；同账号手机端每次连接须本机确认，Host 离开就绪、注销、切号和退出即断开",
+        "模型网关另发仅限语音的私有租约，朗读音频由主窗口解码为 PCM；不保留官方 Platform 用量与充值视图"
       ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3"
@@ -63,7 +64,8 @@
         "停止按子进程 exit 而非 stdout/stderr close 确认结束，避免插件后代继承管道导致重启误超时；spawn error 同样结束等待",
         "argv[4] 始终传入安装目录里的 primary runtime。空字符串会让 Host 改找 runtime 旁边的目录，和 office-runtime 布局不一致",
         "P1 从 alpha.3 841f76d3 选择性移植父进程私有认证与退出检查 IPC，保留现有 spawn、停止及 primary-runtime 布局",
-        "Host 启动参数增加随包 pnpm、.desktop-bin 垫片目录与 lock-recovery runner，供 profileContext.packageManager 使用"
+        "Host 启动参数增加随包 pnpm、.desktop-bin 垫片目录与 lock-recovery runner，供 profileContext.packageManager 使用",
+        "私有 handoff 可带仅限语音的 audio 租约；不接收官方 Platform 会话事件"
       ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3"
@@ -114,21 +116,12 @@
       ]
     },
     {
-      "path": "src/main/shell/window/platform-view.ts",
-      "upstream": [
-        "apps/desktop/src/platform-view.ts"
-      ],
-      "divergences": [
-        "Linux 和其它未支持平台在创建分区、窗口或凭据请求前明确拒绝账号视图"
-      ]
-    },
-    {
       "path": "src/main/shell/window/ipc.ts",
       "upstream": [
         "apps/desktop/src/ipc.ts"
       ],
       "divergences": [
-        "Platform 通道先放在这个文件；文件、快捷键和浏览器 API 等对应模块移植",
+        "移除官方账号平台会话及用量和充值通道，仅保留鹏宝登录",
         "不暴露官方更新渠道读写桥，更新仍走产品自己的检查、下载和安装"
       ]
     },
@@ -145,7 +138,8 @@
         "响应壳的 file-drag-resource，用会话文件系统授权本地文件",
         "DSH_DESKTOP_PATCH_FILE 指向的补丁会附加到 runProfile",
         "不注册旧壳的 @deepseek-ai host fallback；缺少宿主 peer 保留原始模块错误",
-        "P1 从 alpha.3 841f76d3 选择性接入认证 provider、退出检查与 fatal diagnostic；原 profile、Office 和插件边界继续保留"
+        "P1 从 alpha.3 841f76d3 选择性接入认证 provider、退出检查与 fatal diagnostic；原 profile、Office 和插件边界继续保留",
+        "私有 handoff 的 audio 租约只用于注册 pengbao 语音提供方，凭据不进入客户端模块"
       ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3"
@@ -267,7 +261,8 @@
       ],
       "divergences": [
         "不安装强制更新遮罩，也不挂官方更新渠道桥；应用页挂上现有 desktop storage、快捷键桥和侧边栏浏览器，Safe Mode 时再盖上现有安全模式页；Linux 复用 Windows 命名的 Harness 标题栏接缝，保留真实平台标识",
-        "P1 从 alpha.3 841f76d3 选择性移植客人键盘校验和 about: 导航保护，拆到 guest-keyboard/app-navigation，保留上述产品注入"
+        "P1 从 alpha.3 841f76d3 选择性移植客人键盘校验和 about: 导航保护，拆到 guest-keyboard/app-navigation，保留上述产品注入",
+        "不暴露官方 dshPlatform 桥"
       ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
@@ -319,7 +314,8 @@
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
-        "认证 provider 注册和 Context 版本敏感调用集中在适配边界；原有文件拖放、诊断适配继续保留"
+        "认证 provider 注册和 Context 版本敏感调用集中在适配边界；原有文件拖放、诊断适配继续保留",
+        "语音提供方注册使用版本敏感的 SpeechProviderId / SynthesisProviderId 品牌类型"
       ],
       "splitUpstream": [
         "packages/host/authentication-desktop/src/index.ts"
@@ -478,6 +474,7 @@
     "apps/desktop/src/mandatory-update-ipc.ts",
     "apps/desktop/src/mandatory-update-policy.ts",
     "apps/desktop/src/mandatory-update-window.ts",
+    "apps/desktop/src/platform-view.ts",
     "apps/desktop/src/policy-test-auth.ts",
     "apps/desktop/src/preload-mandatory-overlay.ts",
     "apps/desktop/src/preload-mandatory.ts",

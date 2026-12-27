@@ -31,6 +31,39 @@ describe('Pengbao account lifecycle', () => {
     expect(activate).toHaveBeenCalledOnce()
   })
 
+  it('publishes the relay credential only while a verified account owns the workspace', async () => {
+    const { controller, fetcher, activate, deactivate } = setup()
+    expect(controller.relayCredential()).toBeUndefined()
+    fetcher.mockResolvedValueOnce(Response.json({ challenge_token: 'secret-challenge', next_step: 'verify' }))
+    await controller.signIn(login)
+    expect(controller.snapshot().phase).toBe('mfa')
+    // An unverified challenge is not an account and never reaches the phone relay.
+    expect(controller.relayCredential()).toBeUndefined()
+    activate.mockImplementationOnce(async () => {
+      // The relay is created while activation starts the workspace, so the credential is already there.
+      expect(controller.relayCredential()).toMatchObject({ token: 'private-token' })
+    })
+    expect(await controller.signIn(login)).toMatchObject({ phase: 'signed-in' })
+    const credential = controller.relayCredential()
+    expect(credential).toEqual({ token: 'private-token', expiresAt: undefined })
+    // Only the access token and its expiry are handed over; never the refresh token.
+    expect(JSON.stringify(credential)).not.toContain('refresh')
+    deactivate.mockImplementationOnce(async () => {
+      expect(controller.relayCredential()).toBeUndefined()
+    })
+    await controller.signOut()
+    expect(deactivate).toHaveBeenCalledOnce()
+    expect(controller.relayCredential()).toBeUndefined()
+  })
+
+  it('withholds the relay credential when activation fails', async () => {
+    const { controller, activate } = setup()
+    activate.mockRejectedValueOnce(new Error('Host unavailable'))
+    expect(await controller.signIn(login)).toMatchObject({ phase: 'error' })
+    expect(controller.relayCredential()).toBeUndefined()
+    expect(controller.snapshot()).not.toMatchObject({ phase: 'signed-in' })
+  })
+
   it('supports memory-only sessions after removing stale persisted credentials', async () => {
     const { controller, store } = setup()
     vi.mocked(store.save).mockRejectedValue(new Error('Encryption unavailable'))
@@ -239,6 +272,8 @@ describe('Pengbao account lifecycle', () => {
     expect(updateSession).toHaveBeenCalledWith(expect.objectContaining({ token: 'access-2', refreshToken: 'refresh-2' }))
     expect(store.save).toHaveBeenLastCalledWith('https://pengbao.ecombus.net', expect.objectContaining({ token: 'access-2', refreshToken: 'refresh-2' }))
     expect(controller.snapshot()).toMatchObject({ phase: 'signed-in' })
+    // The phone relay re-authenticates with the rotated access token, not the replaced one.
+    expect(controller.relayCredential()).toEqual({ token: 'access-2', expiresAt: now + 900 + 900 })
     expect(deactivate).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(900_000)
     expect(refreshCount).toBe(2)

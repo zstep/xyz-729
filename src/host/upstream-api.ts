@@ -1,4 +1,9 @@
 /** Version-sensitive Harness calls used by the desktop host. */
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type {} from '@deepseek-ai/dsh-experimental-speech-to-text'
+import type {} from '@deepseek-ai/dsh-text-to-speech'
+import type { SpeechProviderId } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
+import type { SynthesisProviderId } from '@deepseek-ai/dsh-text-to-speech/types'
 import type { Context } from '@deepseek-ai/cordis'
 import { acceptsDesktopCookie } from './authentication-provider'
 import type { QuitInspectionHost } from './quit-inspection'
@@ -111,4 +116,48 @@ export function quitInspectionHost(ctx: Context): QuitInspectionHost {
     activity: sessionId => ctx.waterfall('workspace/session-activity', { sessionId: SessionId(sessionId) }, () => Promise.resolve([])),
     onDispose(dispose) { ctx.effect(() => dispose) }
   }
+}
+
+/** Bind only the optional Harness speech services. No credentials reach client modules. */
+export function registerDesktopSpeech(ctx: Context, lease: { gatewayUrl: string, capabilityToken: string }): void {
+  const invoke = async (body: object, signal: AbortSignal) => {
+    const response = await fetch(lease.gatewayUrl + '/v1/desktop/audio', {
+      method: 'POST', redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+      headers: { authorization: 'Bearer ' + lease.capabilityToken, 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error('Pengbao speech unavailable')
+    }
+    return response
+  }
+  ctx.inject(['speechToText'], scope => {
+    scope.effect(() => scope.speechToText.register({
+      info: { id: brandString<SpeechProviderId>('pengbao'), name: 'Pengbao AI', location: 'cloud', languages: ['auto'] },
+      async transcribe(input, signal) {
+        const start = performance.now()
+        const response = await invoke({ wav: Buffer.from(input.audio).toString('base64') }, signal)
+        const result: unknown = await response.json()
+        if (!result || typeof result !== 'object' || !('text' in result) || typeof result.text !== 'string') {
+          throw new Error('Invalid transcript')
+        }
+        return { text: result.text, audioSeconds: Math.max(0, input.audio.byteLength - 44) / 32000,
+          inferenceSeconds: (performance.now() - start) / 1000 }
+      }
+    }))
+  })
+  ctx.inject(['textToSpeech'], scope => {
+    scope.effect(() => scope.textToSpeech.register({
+      info: { id: brandString<SynthesisProviderId>('pengbao'), name: 'Pengbao AI', location: 'cloud', voices: ['Pengbao AI'],
+        maxCharacters: 4096, audio: { encoding: 'pcm-s16le', sampleRate: 24000 } },
+      async *synthesize(input, signal) {
+        const response = await invoke({ text: input.text }, signal)
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (!bytes.length || bytes.length % 2) throw new Error('Invalid speech')
+        yield bytes
+      }
+    }))
+  })
 }

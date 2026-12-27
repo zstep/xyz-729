@@ -22,6 +22,8 @@ function fixture({ switching = true, quitting = false } = {}) {
   const removeBotRuntimeOverlay = vi.fn(async () => {})
   const removeWebSearchOverlay = vi.fn(async () => {})
   const context = {
+    accountRelay: { stop: vi.fn() },
+    stopLanBridge: vi.fn(async () => {}),
     accountCleanupBlocked: false,
     accountSwitching: switching,
     quitting,
@@ -53,12 +55,16 @@ afterEach(() => { vi.useRealTimers() })
 describe('account switch resource teardown', () => {
   it('revokes the gateway and stops the backend before clearing the identity', async () => {
     const f = fixture()
+    const relay = f.context.accountRelay
+    const stopLan = f.context.stopLanBridge
     f.backendStop.mockImplementation(async () => {
       expect(f.gatewayStop).toHaveBeenCalledOnce()
       expect(f.context.activeAccount).toBeDefined()
     })
     await f.deactivate()
     expect(f.gatewayStop).toHaveBeenCalledOnce()
+    expect(relay.stop).toHaveBeenCalledOnce()
+    expect(stopLan).toHaveBeenCalledOnce()
     expect(f.revokeLeases).toHaveBeenCalledOnce()
     expect(f.revokeMcpLease).toHaveBeenCalledOnce()
     expect(f.removeMcpOverlay).toHaveBeenCalledWith('fixture-home')

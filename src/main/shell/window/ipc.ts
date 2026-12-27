@@ -47,17 +47,6 @@ export const DESKTOP_IPC = {
   windowsMenu: 'pengbao-desktop:windows-menu'
 } as const
 
-/** Platform bridge channels. They live here until `platform-ipc.ts` is ported. */
-export const PLATFORM_IPC = {
-  bootstrap: 'dsh-platform:bootstrap',
-  localeChanged: 'dsh-platform:locale-changed',
-  open: 'dsh-platform:open',
-  bounds: 'dsh-platform:bounds',
-  close: 'dsh-platform:close'
-} as const
-
-export type PlatformLocale = 'en_US' | 'zh_CN'
-
 /** Scheme of desktop-owned application documents. */
 export const SCHEME = 'dsh-app'
 

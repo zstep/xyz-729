@@ -42,6 +42,12 @@ export class PengbaoAccountController {
 
   snapshot(): PengbaoAccountState { return { ...this.state } }
 
+  /** Only main may hand the current access token to the first-party relay. */
+  relayCredential(): Pick<PengbaoCredential, 'token' | 'expiresAt'> | undefined {
+    if (!this.active || this.signingOut || !this.session) return undefined
+    return { token: this.session.token, expiresAt: this.session.expiresAt }
+  }
+
   private run(action: () => Promise<void>, preserveActive = false): Promise<PengbaoAccountState> {
     const result = this.queue.then(async () => {
       const previous = this.state
@@ -235,9 +241,13 @@ export class PengbaoAccountController {
     }
     // Activation may partially start processes before rejecting. Keep the identity
     // locked until cleanup has positively completed.
+    // The session is published before activation so services started during
+    // activation (the phone relay) already see the credential they must use.
     this.active = true
+    this.session = session
     try { await this.options.activate(session) }
     catch (error) {
+      this.session = undefined
       this.options.client.clearToken()
       try { await this.options.deactivate() }
       catch { throw error }

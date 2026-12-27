@@ -48,7 +48,16 @@ const DESKTOP_PRODUCT_PATCH_BASE_ENTRIES: readonly DesktopPatchEntry[] = [
   { id: 'ui-settings-account', disabled: true },
   { id: 'ui-account-notifications', disabled: true },
   { id: 'ui-brand-official', disabled: true },
-  { id: 'deepseek-account', config: { desktopPlatform: null } },
+  // Disable the credential owner itself, including persisted sign-in and callback routes.
+  { id: 'deepseek-account', disabled: true },
+  { id: 'llm-deepseek-account', disabled: true },
+  { id: 'deepseek-chat-import', disabled: true },
+  // These entries apply only when the optional voice bundles are present.
+  { id: 'speech-to-text-deepseek', disabled: true },
+  { id: 'speech-to-text-sensevoice', disabled: true },
+  { id: 'speech-to-text', config: { defaultProvider: 'pengbao', autoOrder: ['pengbao'] } },
+  { id: 'text-to-speech-deepseek', disabled: true },
+  { id: 'text-to-speech', config: { defaultProvider: 'pengbao' } },
   { id: 'ui-plugin-market', disabled: true }
 ]
 
@@ -130,12 +139,6 @@ const WINDOWS_DEV_HMR_DISABLE_ENTRY: DesktopPatchEntry = {
   disabled: true
 }
 
-// Safe Mode keeps the stock web-app but does not import multi-gigabyte chat archives.
-const SAFE_MODE_CHAT_IMPORT_DISABLE_ENTRY: DesktopPatchEntry = {
-  id: 'deepseek-chat-import',
-  disabled: true
-}
-
 function desktopPatchEntries(
   mode: DesktopProductPatchMode,
   metadata?: unknown,
@@ -148,7 +151,6 @@ function desktopPatchEntries(
     : [DESKTOP_CLIENT_UI_ROW, PENGBAO_MODEL_SERVICE_ROW, ...declaredHostPluginRows(metadata), ...desktopNormalRows()]
   return [
     ...DESKTOP_PRODUCT_PATCH_BASE_ENTRIES,
-    ...(mode === 'safe' ? [SAFE_MODE_CHAT_IMPORT_DISABLE_ENTRY] : []),
     { insert: insertRows },
     ...(options?.skipBlockingHmr === true ? [WINDOWS_DEV_HMR_DISABLE_ENTRY] : [])
   ]

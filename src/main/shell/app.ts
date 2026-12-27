@@ -60,6 +60,8 @@ import { normalRelaunchArguments, relaunchArguments, shouldStartInSafeMode } fro
 import { RepairDrafts } from '../repair-drafts'
 import { RepairAgentService } from '../repair-agent'
 import { RepairSessionStore } from '../recovery/repair-agent-sessions'
+import { decodeSpeech } from './audio-decoder'
+import { AccountRelay } from '../mobile/account-relay'
 import { LanMobileBridge } from '../mobile/lan-mobile-bridge'
 import { createFilePairingPinStore, pairingPinStorePath } from '../mobile/pairing-pin-store'
 import { ensureSafeModeProfile, SAFE_MODE_PROFILE } from '../recovery/safe-mode-profile'
@@ -138,8 +140,7 @@ import { ensureProfilePnpmShim } from '../profile/profile-plugin-command'
 import { installedPluginVersion, pluginPnpmRunnerPath, pnpmEntryPath, upgradeTargets } from './plugin-maintenance'
 import { applyRepairNavigation, safeModeRepairPrompt, sidebarRepairPrompt } from './repair-session'
 import { runSafeModeManager } from './safe-mode-manager'
-import { DESKTOP_IPC, PLATFORM_IPC, SCHEME, assertDesktopSender } from './window/ipc'
-import { DesktopPlatformView, platformBounds } from './window/platform-view'
+import { DESKTOP_IPC, SCHEME, assertDesktopSender } from './window/ipc'
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateManager } from './window/window-state'
 import { dispatchAppDocument, removeLegacyHostCookies } from './window/web-document'
 import { LOOPBACK_SOCKET_FILTER, loopbackSocketHeaderPatch } from './window/loopback-socket-headers'
@@ -243,11 +244,14 @@ let accountClient: PengbaoClient | undefined
 let accountGateway: PengbaoGateway | undefined
 let accountModels: readonly PengbaoModel[] = []
 let accountCleanupBlocked = false
+let accountRelay: AccountRelay | undefined
+let stopLanBridge: (() => Promise<void>) | undefined
 let accountSwitching = false
 let accountPagePath: string | undefined
 let accountGateResolve: (() => void) | undefined
 let stopAccountBackend: (() => Promise<void>) | undefined
 let flushAccountStorage: (() => void) | undefined
+let privateAudioLease: { revoke(): void } | undefined
 let privateModelServiceGrant: { revoke(): void } | undefined
 let privateImageLease: { revoke(): void } | undefined
 let privatePluginConfigurationLease: { revoke(): void } | undefined
@@ -316,6 +320,11 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
   const manualToken = storedEndpoint?.token ?? randomBytes(32).toString('base64url')
   accountGateway = await startPengbaoGateway({
     jwt: signedIn.token,
+    decodeSpeech: async audio => {
+      const window = BrowserWindow.getAllWindows().find(view => tracksApplicationZoom(view.webContents.getURL()))
+      if (!window) throw new Error('Workspace unavailable')
+      return decodeSpeech(window.webContents, audio)
+    },
     listenPort: storedEndpoint?.port,
     manualToken,
     onFailure: failure => console.error('[pengbao-gateway]', JSON.stringify(failure)),
@@ -380,6 +389,8 @@ function revokePrivateLeases(): void {
   const image = privateImageLease
   privateImageLease = undefined
   image?.revoke()
+  privateAudioLease?.revoke()
+  privateAudioLease = undefined
   const grant = privateModelServiceGrant
   privateModelServiceGrant = undefined
   grant?.revoke()
@@ -393,6 +404,8 @@ function revokeMcpLease(): void {
 
 async function deactivateAccount(): Promise<void> {
   accountCleanupBlocked = true
+  accountRelay?.stop()
+  accountRelay = undefined
   const gateway = accountGateway
   const home = activeAccount?.home
   accountModels = []
@@ -402,7 +415,8 @@ async function deactivateAccount(): Promise<void> {
   try {
     await Promise.race([
       (async () => {
-        await gateway?.stop()
+        await Promise.all([gateway?.stop(), stopLanBridge?.()])
+        stopLanBridge = undefined
         if (home !== undefined) {
           await removePengbaoProviderOverlay(home)
           await removePengbaoMcpOverlay(home)
@@ -445,6 +459,7 @@ function acquirePengbaoAccount(): Promise<void> {
     activate: signedIn => activateAccount(signedIn),
     deactivate: () => deactivateAccount(),
     updateSession: session => {
+      accountRelay?.update(session)
       const gateway = accountGateway
       if (gateway === undefined) return
       try { gateway.updateJwt(session.token) }
@@ -514,6 +529,8 @@ async function buildPrivateHandoff(
   // Declared access is still enforced per consumer inside the service.
   const grant = profile === SAFE_MODE_PROFILE ? undefined : gateway.createModelServiceGrant(['chat.completions'])
   privateModelServiceGrant = grant
+  const audio = profile === SAFE_MODE_PROFILE ? undefined : gateway.createAudioLease()
+  privateAudioLease = audio
   const modelService: PrivateHandoffPacket['modelService'] = grant === undefined ? undefined : {
     contractVersion: 1,
     gatewayUrl: grant.gatewayUrl,
@@ -524,6 +541,7 @@ async function buildPrivateHandoff(
   return {
     gatewayUrl: gateway.url,
     capabilityToken: gateway.capabilityToken,
+    ...(audio === undefined ? {} : { audio: { gatewayUrl: gateway.url, capabilityToken: audio.capabilityToken } }),
     ...(image === undefined ? {} : { image }),
     ...(pluginConfiguration === undefined ? {} : { pluginConfiguration }),
     ...(modelService === undefined ? {} : { modelService }),
@@ -1227,14 +1245,6 @@ async function main(): Promise<void> {
     assertDesktopSender(event, ['app'])
     await sidebarBrowser.release(event.sender, lease)
   })
-  // No account session is applied, so usage and top-up stay closed.
-  const platformView = new DesktopPlatformView(
-    preload,
-    () => app.getLocale().toLowerCase().startsWith('zh') ? 'zh_CN' : 'en_US',
-    platform,
-    app.getVersion(),
-    () => false
-  )
   let startupRecoveryOpen = false
   async function presentStartupRecovery(owner: BrowserWindow, error: unknown): Promise<boolean> {
     const message = redactFatalText(error instanceof Error && error.message.length > 0 ? error.message : 'Desktop host failed')
@@ -1479,6 +1489,7 @@ async function main(): Promise<void> {
     }
   }, state => {
     retainDesktopBoot(bootSession, state.phase)
+    updateRelayHost()
     if (state.phase === 'ready') {
       crashUpload.hostReady()
       harnessLog.note('[desktop] Harness is ready')
@@ -1697,7 +1708,8 @@ async function main(): Promise<void> {
     console.info(`[desktop] built-in image generation ${enabled ? 'enabled' : 'disabled'}; Harness restart required`)
     return { ok: true, enabled, restartRequired: true }
   })
-  const iconPath = existsSync(packagedPagePath('app-icon.png')) ? packagedPagePath('app-icon.png') : undefined
+  const iconFile = packagedPagePath(app.isPackaged ? 'icon.png' : 'app-icon.png')
+  const iconPath = existsSync(iconFile) ? iconFile : undefined
   const brandLogos = desktopBrandLogoPaths([runtimeDir, primaryRuntime])
   async function explicitDesktopLocale(): Promise<string | undefined> {
     if (reportedLocale !== undefined) return reportedLocale
@@ -1779,6 +1791,17 @@ async function main(): Promise<void> {
       }
     })
   })
+  function updateRelayHost(): void {
+    const origin = loopbackHarnessOrigin(hostUrl())
+    const cookie = hostSessionCookie(hostCookie())
+    accountRelay?.setHost(origin && cookie ? { origin, cookie } : undefined)
+  }
+  function publishMobileStatus(): void {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return
+    window.webContents.send(DESKTOP_IPC.mobileStatusChanged, {
+      connected: Boolean(accountRelay?.connected || mobileBridge?.snapshot().connected)
+    })
+  }
   let mobileWindow: BrowserWindow | undefined
   const mobileBridge = safeMode ? undefined : new LanMobileBridge({
     // Constructed before startDesktopProduct. Resolve the extension when the
@@ -1799,12 +1822,10 @@ async function main(): Promise<void> {
     onReconnectRequested: () => {
       void openMobilePairing('reconnect').catch((error: unknown) => { console.error(error) })
     },
-    onConnectedChange: connected => {
-      if (window.isDestroyed()) return
-      window.webContents.send(DESKTOP_IPC.mobileStatusChanged, { connected })
-    },
+    onConnectedChange: publishMobileStatus,
     pairingPinStore: createFilePairingPinStore(pairingPinStorePath(app.getPath('userData')))
   })
+  if (mobileBridge) stopLanBridge = () => mobileBridge.stop()
   stopRecoveredHost = async () => {
     await backend.stop()
     await mobileBridge?.stop()
@@ -1848,7 +1869,7 @@ async function main(): Promise<void> {
     })
     ipcMain.handle(DESKTOP_IPC.mobileStatus, event => {
       assertMain(event)
-      return { connected: mobileBridge.snapshot().connected }
+      return { connected: Boolean(accountRelay?.connected || mobileBridge.snapshot().connected) }
     })
   }
   const repairDrafts = new RepairDrafts()
@@ -2121,19 +2142,6 @@ async function main(): Promise<void> {
     crashUpload.discardPendingPluginFailure()
     void reportFatal(new Error(message), 'web-boot')
   })
-  ipcMain.handle(PLATFORM_IPC.open, (event, page: unknown, bounds: unknown) => {
-    const owner = assertMain(event)
-    if (page !== 'usage' && page !== 'top-up') throw new Error('Invalid Platform page')
-    return platformView.open(owner, page, platformBounds(bounds))
-  })
-  ipcMain.handle(PLATFORM_IPC.bounds, (event, bounds: unknown) => {
-    assertMain(event)
-    platformView.setBounds(platformBounds(bounds))
-  })
-  ipcMain.handle(PLATFORM_IPC.close, event => {
-    assertMain(event)
-    platformView.close()
-  })
 let rewriteLoopbackSockets = true
   window.once('closed', () => { rewriteLoopbackSockets = false })
   const hostWebSocketHeaders = (details: Electron.OnBeforeSendHeadersListenerDetails, callback: (response: Electron.BeforeSendResponse) => void): void => {
@@ -2175,6 +2183,7 @@ let rewriteLoopbackSockets = true
       canCheckAutomatically: () => hostReady && !quitting && !safeMode,
       prepareToInstall: async () => {
         crashUpload.markCleanExit()
+        accountRelay?.stop()
         quitConfirmation.dispose()
         quitting = true
         await backend.stop()
@@ -2206,6 +2215,7 @@ let rewriteLoopbackSockets = true
   const finishQuit = (): void => {
     if (quitting) return
     quitting = true
+    accountRelay?.stop()
     quitConfirmation.dispose()
     crashUpload.markCleanExit()
     if (windowsTray !== undefined && !windowsTray.isDestroyed()) windowsTray.destroy()
@@ -2251,6 +2261,28 @@ let rewriteLoopbackSockets = true
   backendReady = true
   if (hostUrl() === undefined) throw new Error('Desktop Host is unavailable')
   if (mobileBridge !== undefined) {
+    const credential = accountController?.relayCredential()
+    if (credential && !accountCleanupBlocked) {
+      accountRelay = new AccountRelay({
+        directory: join(dirname(accountHome()), 'mobile'),
+        onChange: publishMobileStatus,
+        confirm: async (code, signal) => {
+          if (window.isDestroyed() || signal.aborted || quitting || accountSwitching) return false
+          const zh = legacyLocale(menuLocale) === 'zh'
+          const result = await dialog.showMessageBox(window, {
+            type: 'question', signal, defaultId: 0, cancelId: 0,
+            buttons: zh ? ['拒绝', '允许本次连接'] : ['Reject', 'Allow once'],
+            message: zh ? '允许同账号的鹏宝 AI 手机端连接？' : 'Allow Pengbao AI on your phone to connect?',
+            detail: zh
+              ? `请求编号 ${code}。仅在你刚刚发起连接时允许。手机可读取手机端创建的对话并在此电脑发起任务，工具审批仍在电脑上进行。连接最多持续一小时。`
+              : `Request ${code}. Only allow a connection you just requested. The phone can read mobile conversations and start tasks on this computer. Tool approvals stay here. Access lasts up to one hour.`
+          })
+          return result.response === 1 && !signal.aborted && !accountSwitching && !quitting
+        }
+      })
+      accountRelay.update(credential)
+      updateRelayHost()
+    }
     void mobileBridge.start().catch((error: unknown) => { console.error(error) })
   }
   const opened = await loadDesktopPage(window, `${SCHEME}://app/`)

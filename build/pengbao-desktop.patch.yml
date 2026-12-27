@@ -19,6 +19,12 @@
   disabled: true
 
 # Keep the v0.9.2 settings launcher and model setup without upstream account UI.
+- id: deepseek-account
+  disabled: true
+- id: llm-deepseek-account
+  disabled: true
+- id: deepseek-chat-import
+  disabled: true
 - id: ui-settings-account
   disabled: true
 - id: ui-account-notifications

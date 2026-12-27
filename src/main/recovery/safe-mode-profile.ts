@@ -30,7 +30,6 @@ export const SAFE_MODE_MODEL_ENTRY_IDS: ReadonlySet<string> = new Set([
   'llm-pi-ai',
   'agent-default-model',
   'llm-deepseek',
-  'llm-deepseek-account',
   'llm',
   'llm-retry',
   'deepseek-llm-api-extensions'

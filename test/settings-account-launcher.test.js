@@ -35,7 +35,7 @@ describe('Desktop account UI composition', () => {
       const entries = composeEntries([base, web, shell])
       expect(entries.find((entry) => entry.id === 'ui-settings-account')?.disabled).toBe(true)
       expect(entries.find((entry) => entry.id === 'ui-account-notifications')?.disabled).toBe(true)
-      expect(entries.find((entry) => entry.id === 'deepseek-account')?.config).toMatchObject({ desktopPlatform: null })
+      expect(entries.find((entry) => entry.id === 'deepseek-account')?.disabled).toBe(true)
       expect(entries.find((entry) => entry.id === 'desktop-product-telemetry')?.disabled).toBe(true)
       expect(entries.find((entry) => entry.id === 'product-analytics')?.disabled).toBe(true)
       expect(entries.find((entry) => entry.id === 'ui-brand-official')?.disabled).toBe(true)

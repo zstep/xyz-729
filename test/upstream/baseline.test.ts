@@ -50,6 +50,7 @@ const productDecision = [
   'apps/desktop/src/command-installation.ts',
   'apps/desktop/src/command-management.ts',
   'apps/desktop/src/command-manager-entry.ts',
+  'apps/desktop/src/platform-view.ts',
   'apps/desktop/src/preload-platform-account.ts',
   'apps/desktop/src/preload-welcome.ts',
   'apps/desktop/src/welcome-api.ts',

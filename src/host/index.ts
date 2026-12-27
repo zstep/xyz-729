@@ -5,7 +5,7 @@ import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagn
 import { localDragResource } from './file-drag'
 import { installOperationDiagnostics } from './operation-diagnostics'
 import { createRequire } from 'node:module'
-import { authenticateDesktopHost, enabledPluginIds, pluginOperationHost, quitInspectionHost, runHostProfile } from './upstream-api'
+import { registerDesktopSpeech, authenticateDesktopHost, enabledPluginIds, pluginOperationHost, quitInspectionHost, runHostProfile } from './upstream-api'
 import { delimiter, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerOfficeEngineResolution } from '../../build/office-engine-resolution.mjs'
@@ -190,6 +190,8 @@ async function main(): Promise<void> {
   if (authentication.signal.aborted) onAuthenticationEnd()
   process.once('disconnect', () => { void stop() })
   const { ctx } = await application
+  const audio = privateDelivery?.handoff.audio
+  if (audio) registerDesktopSpeech(ctx, audio)
   inspectQuit = installDesktopQuitInspection(quitInspectionHost(ctx))
   const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
   if (!canPublish()) return
@@ -264,7 +266,7 @@ interface PrivateModelServicePacket {
   readonly capabilities: readonly ['chat.completions']
 }
 
-interface PrivateImagePacket {
+interface PrivateMediaPacket {
   readonly gatewayUrl: string
   readonly capabilityToken: string
 }
@@ -281,7 +283,8 @@ interface PrivateModelHandoff {
   readonly modelService?: PrivateModelServicePacket
   readonly consumers?: readonly PrivateModelConsumer[]
   readonly pluginConfiguration?: PrivatePluginConfigurationPacket
-  readonly image?: PrivateImagePacket
+  readonly audio?: PrivateMediaPacket
+  readonly image?: PrivateMediaPacket
 }
 
 interface PrivateModelDelivery {
@@ -347,7 +350,7 @@ function validPluginConfiguration(value: unknown): value is PrivatePluginConfigu
     packet.contractVersion === 1 && validGateway(packet.gatewayUrl) && validToken(packet.capabilityToken)
 }
 
-function validImage(value: unknown): value is PrivateImagePacket {
+function validMedia(value: unknown): value is PrivateMediaPacket {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const packet = value as Record<string, unknown>
   return exactKeys(packet, ['gatewayUrl', 'capabilityToken']) &&
@@ -385,14 +388,15 @@ async function receivePrivateModelHandoff(signal: AbortSignal): Promise<PrivateM
         (message as { kind?: unknown }).kind !== PRIVATE_HANDOFF_KIND) return
       settled = true
       const raw = message as Record<string, unknown>
-      const { gatewayUrl, capabilityToken, image, modelService, consumers, pluginConfiguration } = raw
+      const { gatewayUrl, capabilityToken, audio, image, modelService, consumers, pluginConfiguration } = raw
       const hasLegacy = gatewayUrl !== undefined || capabilityToken !== undefined
       const valid = (hasLegacy && validGateway(gatewayUrl) && validToken(capabilityToken)) ||
         (!hasLegacy && (modelService !== undefined || image !== undefined || consumers !== undefined || pluginConfiguration !== undefined))
       if (!valid || (pluginConfiguration !== undefined && !validPluginConfiguration(pluginConfiguration)) ||
         (modelService !== undefined && !validModelService(modelService)) || !validConsumers(consumers) ||
-        (image !== undefined && !validImage(image)) ||
-        !hasOnlyKeys(raw, ['kind', 'gatewayUrl', 'capabilityToken', 'modelService', 'consumers', 'image', 'pluginConfiguration'])) {
+        (audio !== undefined && !validMedia(audio)) ||
+        (image !== undefined && !validMedia(image)) ||
+        !hasOnlyKeys(raw, ['kind', 'gatewayUrl', 'capabilityToken', 'modelService', 'consumers', 'image', 'audio', 'pluginConfiguration'])) {
         cleanup()
         send({ kind: 'pengbao-desktop:private-model-rejected' })
         reject(new Error('Invalid private model handoff'))
@@ -401,6 +405,7 @@ async function receivePrivateModelHandoff(signal: AbortSignal): Promise<PrivateM
       cleanup()
       let acknowledged = false
       const handoff: PrivateModelHandoff = Object.freeze({
+        ...(validMedia(audio) ? { audio: Object.freeze(audio) } : {}),
         ...(hasLegacy ? { gatewayUrl, capabilityToken } : {}),
         ...(modelService === undefined ? {} : { modelService: Object.freeze({
           contractVersion: 1 as const,
@@ -421,8 +426,8 @@ async function receivePrivateModelHandoff(signal: AbortSignal): Promise<PrivateM
           capabilityToken: (pluginConfiguration as PrivatePluginConfigurationPacket).capabilityToken
         }) }),
         ...(image === undefined ? {} : { image: Object.freeze({
-          gatewayUrl: (image as PrivateImagePacket).gatewayUrl,
-          capabilityToken: (image as PrivateImagePacket).capabilityToken
+          gatewayUrl: (image as PrivateMediaPacket).gatewayUrl,
+          capabilityToken: (image as PrivateMediaPacket).capabilityToken
         }) })
       })
       resolve(Object.freeze({
@@ -518,7 +523,7 @@ async function resolveImageDesktopBridge(anchor: string): Promise<{
   }
 }
 
-async function registerPrivateImageCredential(anchor: string, image: PrivateImagePacket): Promise<void> {
+async function registerPrivateImageCredential(anchor: string, image: PrivateMediaPacket): Promise<void> {
   const bridge = await resolveImageDesktopBridge(anchor)
   if (typeof bridge.registerDesktopImageBridge !== 'function') throw new Error('Private image bridge is unavailable')
   bridge.registerDesktopImageBridge(image)

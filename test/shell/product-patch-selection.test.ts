@@ -26,13 +26,14 @@ function insertRows(entries: unknown[]): Array<{ id?: string, name?: string, con
 }
 
 describe('explicit Desktop product plugin selection', () => {
-  it('disables official remote connection in both modes and chat import only in Safe Mode', () => {
+  it('disables official remote connection in both modes and removes account services', () => {
     const normal = parse(buildDesktopProductPatch({})) as Array<{ id?: string, disabled?: boolean }>
     const safe = parse(DESKTOP_SAFE_PRODUCT_PATCH) as Array<{ id?: string, disabled?: boolean }>
     expect(normal).toContainEqual({ id: 'remote-connection', disabled: true })
     expect(safe).toContainEqual({ id: 'remote-connection', disabled: true })
-    expect(normal.some(entry => entry.id === 'deepseek-chat-import')).toBe(false)
-    expect(safe).toContainEqual({ id: 'deepseek-chat-import', disabled: true })
+    for (const id of ['deepseek-chat-import', 'deepseek-account', 'llm-deepseek-account']) {
+      for (const entries of [normal, safe]) expect(entries).toContainEqual({ id, disabled: true })
+    }
   })
 
   it('disables URL token authentication in normal and Safe Mode composition', () => {
