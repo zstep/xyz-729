@@ -29,8 +29,10 @@ import {
 } from '../enterprise/bot-runtime-overlay'
 import { preparePengbaoWebSearchOverlay, removePengbaoWebSearchOverlay } from '../enterprise/web-search-overlay'
 import { createPengbaoKnowledgeClient, type PengbaoKnowledgeClient } from '../enterprise/knowledge'
+import { createPengbaoEcombusBindingClient, type PengbaoEcombusBindingClient } from '../enterprise/ecombus-binding'
 import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
 import { createKnowledgeIpc } from './knowledge-ipc'
+import { createEcombusBindingIpc } from './ecombus-binding-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
@@ -247,6 +249,7 @@ let accountClient: PengbaoClient | undefined
 let accountGateway: PengbaoGateway | undefined
 let knowledgeClient: PengbaoKnowledgeClient | undefined
 let knowledgePluginKey: string | undefined
+let ecombusBindingClient: PengbaoEcombusBindingClient | undefined
 let accountModels: readonly PengbaoModel[] = []
 let accountCleanupBlocked = false
 let accountRelay: AccountRelay | undefined
@@ -337,6 +340,7 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
     onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial))
   })
   knowledgeClient = createPengbaoKnowledgeClient({ token: signedIn.token })
+  ecombusBindingClient = createPengbaoEcombusBindingClient({ token: signedIn.token })
   if (storedEndpoint === undefined || storedEndpoint.port !== accountGateway.port || storedEndpoint.token !== manualToken) {
     try {
       await endpointStore.save({ port: accountGateway.port, token: manualToken })
@@ -458,6 +462,7 @@ async function deactivateAccount(): Promise<void> {
   }
   accountGateway = undefined
   knowledgeClient = undefined
+  ecombusBindingClient = undefined
   knowledgePluginKey = undefined
   flushAccountStorage?.()
   stopAccountBackend = undefined
@@ -492,6 +497,10 @@ function acquirePengbaoAccount(): Promise<void> {
       try { knowledgeClient?.updateToken(session.token) }
       catch (error) {
         console.warn('[pengbao-knowledge] credential refresh failed', error instanceof Error ? error.message : 'unknown')
+      }
+      try { ecombusBindingClient?.updateToken(session.token) }
+      catch (error) {
+        console.warn('[pengbao-ecombus-binding] credential refresh failed', error instanceof Error ? error.message : 'unknown')
       }
     }
   })
@@ -1735,6 +1744,12 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.knowledgeRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)
     return knowledgeIpc.handle(action, payload)
+  })
+  const ecombusBindingIpc = createEcombusBindingIpc(() => ecombusBindingClient)
+  ipcMain.removeHandler(DESKTOP_IPC.ecombusBindingRequest)
+  ipcMain.handle(DESKTOP_IPC.ecombusBindingRequest, async (event, action: unknown, payload: unknown) => {
+    assertMain(event)
+    return ecombusBindingIpc.handle(action, payload)
   })
   ipcMain.removeHandler('desktop-host-plugin:status')
   ipcMain.handle('desktop-host-plugin:status', async event => {

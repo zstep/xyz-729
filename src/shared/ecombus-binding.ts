@@ -1,0 +1,46 @@
+/** Shared contracts for the ecombus connector's account binding. */
+
+/** Normalized binding state the Main process exposes to the connector UI. */
+export type EcombusBindingPhase = 'bound' | 'unbound' | 'expired'
+
+/** One shop (or store) the bound ecombus user is authorized to query. */
+export interface EcombusShopScope {
+  id: string
+  name?: string
+}
+
+/**
+ * Binding state after the Main-process adapter normalizes the pengbao-data
+ * payload. Only identifiers and display labels cross the preload bridge; the
+ * ecombus access token never leaves the Main process.
+ */
+export interface EcombusBindingState {
+  bound: boolean
+  phase: EcombusBindingPhase
+  /** Raw server status when provided, such as `active`, `expired`, or `unbound`. */
+  status: string
+  ecombusUserId?: string
+  ecombusUsername?: string
+  orgId?: string
+  orgName?: string
+  shops: EcombusShopScope[]
+  updatedAt?: string
+  lastSyncedAt?: string
+}
+
+/** Result envelope returned by the ecombus binding IPC handler. */
+export interface EcombusBindingIpcResult {
+  ok: boolean
+  result?: unknown
+  error?: string
+  status?: number
+}
+
+export const ECOMMBUS_BINDING_ACTIONS = {
+  get: 'binding.get',
+  bind: 'binding.bind',
+  refresh: 'binding.refresh',
+  unbind: 'binding.unbind'
+} as const
+
+export type EcombusBindingAction = typeof ECOMMBUS_BINDING_ACTIONS[keyof typeof ECOMMBUS_BINDING_ACTIONS]
