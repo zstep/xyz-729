@@ -49,11 +49,14 @@ async function deviceId(directory: string): Promise<string> {
 
 /** A readable label for the account's own device list; never a serial number or a local path. */
 function deviceName(id: string): string {
-  let computer = hostname().normalize('NFKC').replace(/[^\p{L}\p{N} ._-]+/gu, '').trim().slice(0, 60)
+  let computer = hostname().normalize('NFKC').replace(/[^\p{L}\p{N} ._-]+/gu, '').trim()
   // Some networks hand out an address instead of a name; keep local network details out of the account's device list.
   if (/^[\d.]+$/u.test(computer) || computer.includes(':')) computer = ''
   const system = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux'
-  return ('Pengbao AI · ' + (computer || system) + ' · ' + id.slice(0, 6)).slice(0, 80)
+  const prefix = 'Pengbao AI · '
+  const suffix = ' · ' + id.slice(0, 6)
+  const label = (computer || system).slice(0, Math.max(0, 80 - prefix.length - suffix.length))
+  return prefix + label + suffix
 }
 
 /** One outbound connection per verified account and live Host generation. */
