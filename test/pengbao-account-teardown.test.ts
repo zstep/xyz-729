@@ -21,7 +21,16 @@ function fixture({ switching = true, quitting = false } = {}) {
   const removeBotMarketOverlay = vi.fn(async () => {})
   const removeBotRuntimeOverlay = vi.fn(async () => {})
   const removeWebSearchOverlay = vi.fn(async () => {})
+  const revokeKnowledgePluginKey = vi.fn(async () => {})
+  const knowledgeStore = { load: async () => undefined, save: async () => {}, clear: async () => {} }
   const context = {
+    knowledgeClient: { updateToken: vi.fn() },
+    dirname: () => 'fixture-account-root',
+    join: (...parts: string[]) => parts.join('/'),
+    safeStorage: {},
+    pengbaoSecretStore: () => ({}),
+    createKnowledgePluginKeyStore: () => knowledgeStore,
+    revokeKnowledgePluginKey,
     accountRelay: { stop: vi.fn() },
     stopLanBridge: vi.fn(async () => {}),
     accountCleanupBlocked: false,
@@ -47,7 +56,7 @@ function fixture({ switching = true, quitting = false } = {}) {
     clearTimeout
   }
   const deactivate: () => Promise<void> = runInNewContext(code + ';deactivateAccount', context)
-  return { context, gatewayStop, backendStop, flush, showAccountWindow, revokeLeases, revokeMcpLease, revokeWorkbenchMarketLease, removeMcpOverlay, removeWorkbenchMarketOverlay, removeTeamPluginMarketOverlay, removeBotMarketOverlay, removeBotRuntimeOverlay, removeWebSearchOverlay, deactivate }
+  return { context, gatewayStop, backendStop, flush, showAccountWindow, revokeLeases, revokeMcpLease, revokeWorkbenchMarketLease, removeMcpOverlay, removeWorkbenchMarketOverlay, removeTeamPluginMarketOverlay, removeBotMarketOverlay, removeBotRuntimeOverlay, removeWebSearchOverlay, revokeKnowledgePluginKey, deactivate }
 }
 
 afterEach(() => { vi.useRealTimers() })
@@ -73,6 +82,8 @@ describe('account switch resource teardown', () => {
     expect(f.removeBotMarketOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.removeBotRuntimeOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.removeWebSearchOverlay).toHaveBeenCalledWith('fixture-home')
+    expect(f.revokeKnowledgePluginKey).toHaveBeenCalledOnce()
+    expect(f.context.knowledgeClient).toBeUndefined()
     expect(f.backendStop).toHaveBeenCalledOnce()
     expect(f.flush).toHaveBeenCalledOnce()
     expect(f.context.activeAccount).toBeUndefined()

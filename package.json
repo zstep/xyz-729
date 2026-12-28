@@ -24,8 +24,8 @@
   ],
   "scripts": {
     "postinstall": "patch-package && node scripts/release/install-brand-assets.mjs && install-electron --no",
-    "dev": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && electron-vite dev",
-    "build": "npm run imagegen:prepare && npm run openui:build && npm run bot:prepare && npm run brand:generate && npm run icons:generate && npm run loader:generate && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && electron-vite build",
+    "dev": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && electron-vite dev",
+    "build": "npm run imagegen:prepare && npm run openui:build && npm run bot:prepare && npm run brand:generate && npm run icons:generate && npm run loader:generate && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && electron-vite build",
     "cua:windows:verify": "node scripts/cua-windows/verify-official-payload.mjs",
     "icons:generate": "node scripts/release/generate-app-icons.mjs",
     "loader:generate": "node scripts/release/generate-loader-gifs.mjs",
@@ -45,8 +45,8 @@
     "package:dev:linux:x64": "node scripts/verify/verify-target.mjs linux x64 && npm run build && electron-builder --linux deb --x64 --publish never --config electron-builder.linux-dev.cjs",
     "package:win": "node scripts/verify/verify-target.mjs win32 x64 && npm run build && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never",
     "ppt:build": "node scripts/ppt/prepare-ppt-runtime.mjs",
-    "pretest": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build",
-    "pretest:watch": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build",
+    "pretest": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build",
+    "pretest:watch": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run knowledge:ui:build",
     "office:prepare": "node scripts/office-runtime/prepare.mjs && node scripts/office-runtime/prepare-templates.mjs",
     "imagegen:prepare": "node scripts/prepare-imagegen.mjs",
     "brand:generate": "node scripts/generate-brand-assets.mjs",
@@ -59,7 +59,8 @@
     "bot:prepare": "node scripts/bot/prepare-pengbao-bot.mjs",
     "bot:ui:vendor": "node scripts/bot/vendor-pengbao-bot-ui.mjs",
     "bot:ui:prepare": "node scripts/bot/prepare-bot-ui.mjs",
-    "bot:ui:build": "node scripts/bot/build-bots-ui.mjs"
+    "bot:ui:build": "node scripts/bot/build-bots-ui.mjs",
+    "knowledge:ui:build": "node scripts/knowledge/build-knowledge-ui.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.2.0",
@@ -294,10 +295,12 @@
     "@deepseek-ai/dsh-workspace": "0.3.0-rc.2",
     "@deepseek-ai/libreoffice-kit-wasm": "0.2.4",
     "@deepseek-ai/schemastery": "3.20.0",
+    "@wxg-prc-cpg/dsh-weknora": "0.1.0",
     "css-tree": "3.2.1",
     "pengbao-desktop-bot-ui": "file:packages/pengbao-desktop-bot-ui",
     "pengbao-desktop-bots": "file:packages/pengbao-desktop-bots",
     "pengbao-desktop-client-ui": "file:packages/pengbao-desktop-client-ui",
+    "pengbao-desktop-knowledge": "file:packages/pengbao-desktop-knowledge",
     "pengbao-desktop-hmr-fallback": "file:packages/pengbao-desktop-hmr-fallback",
     "pengbao-desktop-imagegen": "file:packages/pengbao-desktop-imagegen",
     "pengbao-desktop-log-bridge": "file:packages/pengbao-desktop-log-bridge",
@@ -358,7 +361,8 @@
         "pengbao-desktop-model-service",
         "dsh-image-generation",
         "pengbao-desktop-imagegen",
-        "pengbao-desktop-bots"
+        "pengbao-desktop-bots",
+        "pengbao-desktop-knowledge"
       ],
       "dshDesktopUpdates": {
         "updatesBaseUrl": "https://pengbao.ecombus.net/api/desktop/downloads/",
@@ -655,6 +659,7 @@
     "pengbao-desktop-model-service",
     "dsh-image-generation",
     "pengbao-desktop-imagegen",
-    "pengbao-desktop-bots"
+    "pengbao-desktop-bots",
+    "pengbao-desktop-knowledge"
   ]
 }

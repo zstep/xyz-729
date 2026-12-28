@@ -105,6 +105,9 @@ const desktopBridge: {
   }>
   getRepairDraft?: (sessionId: string) => Promise<{ text?: string; token?: string }>
   acknowledgeRepairDraft?: (sessionId: string, token: string) => Promise<{ ok: boolean }>
+  knowledge?: {
+    request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, status?: number }>
+  }
   publishHtmlWorkspace?: (
     path: string,
     read: ShareWorkspaceRead,
@@ -193,6 +196,14 @@ if (appDocument) {
     if (typeof token !== 'string' || !/^[a-f0-9]{16}$/.test(token)) throw new Error('Invalid published page token')
     if (password !== null && typeof password !== 'string') throw new Error('Invalid published page password')
     return ipcRenderer.invoke(DESKTOP_IPC.publishHtmlPassword, token, password) as Promise<{ has_password: boolean }>
+  }
+  desktopBridge.knowledge = {
+    request: (action, payload) => ipcRenderer.invoke(DESKTOP_IPC.knowledgeRequest, action, payload) as Promise<{
+      ok: boolean
+      result?: unknown
+      error?: string
+      status?: number
+    }>
   }
 }
 if (appDocument && !isSafeModeRenderer(process.argv)) {

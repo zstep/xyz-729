@@ -50,3 +50,29 @@ Apache License, Version 2.0.
 - 品牌 logo 资源：`pengbao-ui/assets/pengbao-logo.png`（128×128 PNG）源自鹏宝桌面端自有品牌标志 `build/pengbao-b2-mark.png`，未使用 DS-Bot 品牌素材，构建时内联为 data URL 进入 `pengbao-bot-ui-client.js`；资源来源、哈希与生成命令记录在随包 `pengbao-bot/ui/README.md` 与 `NOTICE` 的修改说明中。
 
 产物通过 DSH 平台模块 `react` / `react-dom`（MIT，Copyright (c) Meta Platforms, Inc. and affiliates）与 `@deepseek-ai/dsh-client-ui-primitives`（随 DSH，MIT）在运行时解析，不内联进该 bundle；bundle 内联的 DS-Bot 组件代码、7 语言文案与样式来自上述 Apache-2.0 上游，其中涉及的第三方许可见随包 `NOTICE`。
+
+## dsh-weknora
+
+`@wxg-prc-cpg/dsh-weknora` `0.1.0` (MIT License)
+
+Copyright (c) WeKnora contributors
+
+来源：[Tencent/WeKnora](https://github.com/Tencent/WeKnora) 的 `packages/dsh-weknora`（npm `@wxg-prc-cpg/dsh-weknora@0.1.0`）。桌面端通过根依赖打包该插件，由主机进程按当前登录用户注入只读知识库插件 Key 后启用。
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

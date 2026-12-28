@@ -42,7 +42,8 @@ function fixture({ stored, port = 1234 }: { stored?: { port: number; token: stri
     randomBytes: (length: number) => ({ toString: () => manualToken.slice(0, length) }),
     safeStorage: {},
     pengbaoSecretStore: () => ({}),
-    createManualEndpointStore: () => endpointStore
+    createManualEndpointStore: () => endpointStore,
+    createPengbaoKnowledgeClient: () => ({ updateToken: () => {} })
   }
   const activate: ConstructorParameters<typeof PengbaoAccountController>[0]['activate'] =
     runInNewContext(code + ';activateAccount', context)
