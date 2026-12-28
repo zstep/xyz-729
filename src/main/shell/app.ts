@@ -28,6 +28,9 @@ import {
   removePengbaoBotRuntimeOverlay
 } from '../enterprise/bot-runtime-overlay'
 import { preparePengbaoWebSearchOverlay, removePengbaoWebSearchOverlay } from '../enterprise/web-search-overlay'
+import { createPengbaoKnowledgeClient, type PengbaoKnowledgeClient } from '../enterprise/knowledge'
+import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
+import { createKnowledgeIpc } from './knowledge-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
@@ -242,6 +245,8 @@ let accountWindow: BrowserWindow | undefined
 let accountController: PengbaoAccountController | undefined
 let accountClient: PengbaoClient | undefined
 let accountGateway: PengbaoGateway | undefined
+let knowledgeClient: PengbaoKnowledgeClient | undefined
+let knowledgePluginKey: string | undefined
 let accountModels: readonly PengbaoModel[] = []
 let accountCleanupBlocked = false
 let accountRelay: AccountRelay | undefined
@@ -331,6 +336,7 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
     onImageFailure: failure => console.error('[pengbao-image-gateway]', JSON.stringify(failure)),
     onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial))
   })
+  knowledgeClient = createPengbaoKnowledgeClient({ token: signedIn.token })
   if (storedEndpoint === undefined || storedEndpoint.port !== accountGateway.port || storedEndpoint.token !== manualToken) {
     try {
       await endpointStore.save({ port: accountGateway.port, token: manualToken })
@@ -403,6 +409,11 @@ function revokeMcpLease(): void {
 }
 
 async function deactivateAccount(): Promise<void> {
+  const currentAccount = activeAccount
+  const knowledgeStore = currentAccount === undefined
+    ? undefined
+    : createKnowledgePluginKeyStore(join(dirname(currentAccount.home), 'knowledge-plugin-key.json'), pengbaoSecretStore(safeStorage))
+  const keyClient = knowledgeClient
   accountCleanupBlocked = true
   accountRelay?.stop()
   accountRelay = undefined
@@ -415,6 +426,16 @@ async function deactivateAccount(): Promise<void> {
   try {
     await Promise.race([
       (async () => {
+        if (knowledgeStore !== undefined) {
+          await Promise.race([
+            revokeKnowledgePluginKey({
+              store: knowledgeStore,
+              client: keyClient,
+              log: line => { console.warn(line) }
+            }),
+            new Promise<void>(resolve => { const timer = setTimeout(resolve, 5_000); timer.unref?.() })
+          ])
+        }
         await Promise.all([gateway?.stop(), stopLanBridge?.()])
         stopLanBridge = undefined
         if (home !== undefined) {
@@ -436,6 +457,8 @@ async function deactivateAccount(): Promise<void> {
     if (timeout !== undefined) clearTimeout(timeout)
   }
   accountGateway = undefined
+  knowledgeClient = undefined
+  knowledgePluginKey = undefined
   flushAccountStorage?.()
   stopAccountBackend = undefined
   flushAccountStorage = undefined
@@ -465,6 +488,10 @@ function acquirePengbaoAccount(): Promise<void> {
       try { gateway.updateJwt(session.token) }
       catch (error) {
         console.warn('[pengbao-gateway] credential refresh failed', error instanceof Error ? error.message : 'unknown')
+      }
+      try { knowledgeClient?.updateToken(session.token) }
+      catch (error) {
+        console.warn('[pengbao-knowledge] credential refresh failed', error instanceof Error ? error.message : 'unknown')
       }
     }
   })
@@ -1431,6 +1458,7 @@ async function main(): Promise<void> {
       environment: {
         ...hostEnvironment,
         ...(safeMode ? {} : readDesktopProductEnvironment()),
+        ...(safeMode ? {} : { WEKNORA_API_KEY: knowledgePluginKey ?? '' }),
         DSH_DESKTOP_PRODUCT_NAME: app.getName(),
         DSH_CLIENT_VERSION: app.getVersion(),
         DSH_DESKTOP_PATCH_FILE: desktopHostPatch,
@@ -1509,6 +1537,7 @@ async function main(): Promise<void> {
   async function prepareDesktopHost(): Promise<void> {
     const result = await loginShell
     hostEnvironment = result.environment
+    knowledgePluginKey = undefined
     if (!safeMode) {
       // The market and the upstream plugin manager reach pnpm by name, so a
       // global pnpm wins over the bundled runtime unless PATH says otherwise.
@@ -1653,6 +1682,19 @@ async function main(): Promise<void> {
         throw error
       }
     }
+    if (hostProfile !== SAFE_MODE_PROFILE && knowledgeClient !== undefined) {
+      try {
+        knowledgePluginKey = await ensureKnowledgePluginKey({
+          store: createKnowledgePluginKeyStore(join(dirname(accountHome()), 'knowledge-plugin-key.json'), pengbaoSecretStore(safeStorage)),
+          client: knowledgeClient,
+          log: line => { console.warn(line); harnessLog.note(line) }
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'unknown error'
+        console.warn(`[knowledge] plugin key setup skipped: ${message}`)
+        harnessLog.note(`[knowledge] plugin key setup skipped: ${message}`)
+      }
+    }
     additionalPatchFiles = [providerPatchPath, disabledPluginsPatch, mcpPatchPath, workbenchMarketPatchPath, teamPluginMarketPatchPath, botMarketPatchPath, botRuntimePatchPath, webSearchPatchPath]
       .filter((path): path is string => path !== undefined)
     if (!safeMode) {
@@ -1688,6 +1730,12 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
+  const knowledgeIpc = createKnowledgeIpc(() => knowledgeClient)
+  ipcMain.removeHandler(DESKTOP_IPC.knowledgeRequest)
+  ipcMain.handle(DESKTOP_IPC.knowledgeRequest, async (event, action: unknown, payload: unknown) => {
+    assertMain(event)
+    return knowledgeIpc.handle(action, payload)
+  })
   ipcMain.removeHandler('desktop-host-plugin:status')
   ipcMain.handle('desktop-host-plugin:status', async event => {
     assertMain(event)

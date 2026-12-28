@@ -42,6 +42,7 @@ export const DESKTOP_IPC = {
   nativeThemeSet: 'pengbao-desktop:native-theme-set',
   publishHtml: 'pengbao-desktop:publish-html',
   publishHtmlPassword: 'pengbao-desktop:publish-html-password',
+  knowledgeRequest: 'pengbao-desktop:knowledge-request',
   windowFullscreen: 'pengbao-desktop:window-fullscreen',
   windowsAppearance: 'pengbao-desktop:windows-appearance',
   windowsMenu: 'pengbao-desktop:windows-menu'

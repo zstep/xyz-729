@@ -1,0 +1,28 @@
+{
+  "name": "pengbao-desktop-knowledge",
+  "version": "0.1.0",
+  "description": "Pengbao knowledge library panel and citation views for DSH Desktop.",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-tool"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1 || ^4.0.6-alpha.1 || ^4.1.0 || 4.2.0-alpha.2 || 4.2.0-alpha.3 || 4.2.0"
+  },
+  "license": "MIT"
+}

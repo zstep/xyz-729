@@ -26,7 +26,7 @@ function declaredHostPluginRows(metadata: unknown): DesktopInsertRow[] {
   // Pengbao's built-ins and the desktop bots host have their own composition
   // and disable rules. The Studio wrapper is installation-resolved but is
   // mounted by the Profile.
-  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots'])
+  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots', 'pengbao-desktop-knowledge'])
   return (parseDeclaredHostPlugins(metadata) ?? [])
     .filter(name => !managed.has(name))
     .map(name => ({ id: name, name }))
@@ -115,6 +115,34 @@ function desktopNormalRows(): DesktopInsertRow[] {
     // Vendored DS-Bot UI client plugin. Normal profile only: Safe Mode never
     // loads the Bot UI bundle.
     { id: 'pengbao-desktop-bot-ui', name: 'pengbao-desktop-bot-ui' },
+    // Knowledge library panel and conversation citation views. The host half
+    // only exposes the client manifest; data requests go through main IPC.
+    { id: 'pengbao-desktop-knowledge', name: 'pengbao-desktop-knowledge' },
+    // Official WeKnora retrieval plugin pointed at the Pengbao read-only
+    // adapter. The per-account read-only plugin key is injected by main through
+    // WEKNORA_API_KEY; no agentId is configured because custom agents bypass
+    // platform space ACLs.
+    {
+      id: 'weknora',
+      name: '@wxg-prc-cpg/dsh-weknora',
+      config: {
+        baseUrl: 'https://data.ecombus.net/weknora',
+        apiKey: jsExpr('process.env.WEKNORA_API_KEY'),
+        knowledgeBaseIds: [],
+        maxResults: 8,
+        maxChunkChars: 1200,
+        requestTimeoutMs: 30000,
+        chatTimeoutMs: 300000,
+        resourceUrls: 'handle',
+        toolPrefix: 'weknora',
+        tools: {
+          listKnowledgeBases: true,
+          search: true,
+          readDocument: true,
+          ask: true
+        }
+      }
+    },
     {
       id: 'pengbao-desktop-office',
       name: 'pengbao-desktop-office',
