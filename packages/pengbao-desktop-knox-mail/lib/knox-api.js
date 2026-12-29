@@ -136,10 +136,10 @@ function normalizeAttachment(raw, index) {
     index: Number.isFinite(Number(raw.index)) ? Number(raw.index) : index,
     fileName,
     fileSize: num(raw.fileSize ?? raw.size ?? 0),
-    fileType: str(raw.fileType ?? raw.type),
+    fileType: str(raw.fileType ?? raw.type ?? raw.extension),
     attachType: str(raw.attachType),
     filePath,
-    pathEcpt: str(raw.pathEcpt),
+    pathEcpt: raw.pathEcpt === undefined || raw.pathEcpt === null ? '' : raw.pathEcpt,
     savName,
     savUser: raw.savUser === undefined ? undefined : str(raw.savUser),
     savContainer: raw.savContainer === undefined ? undefined : str(raw.savContainer),
@@ -191,31 +191,77 @@ function normalizeRecipients(value, fallback) {
   return splitAddresses(fallback, [])
 }
 
+function normalizeRecipientVos(value) {
+  if (!Array.isArray(value)) return []
+  const out = []
+  for (const item of value) {
+    if (!isObject(item)) continue
+    const email = str(item.email ?? item.emailAddr ?? item.address).trim()
+    if (email === '') continue
+    const type = str(item.recipientType ?? item.type?.mail ?? item.mailType ?? 'TO').toUpperCase()
+    out.push({
+      name: str(item.name ?? item.displayName ?? item.rcvrName ?? item.enName ?? item.fnm),
+      email,
+      type: ['TO', 'CC', 'BCC'].includes(type) ? type : 'TO'
+    })
+  }
+  return out
+}
+
+function splitRecipientVos(list, type) {
+  return list.filter(item => item.type === type).map(item => ({ name: item.name, email: item.email }))
+}
+
 function normalizeMailHeader(item) {
   if (!isObject(item)) return null
   const folderId = num(item.folderID ?? item.folderId)
   const mailSeq = num(item.mailSeq ?? item.seq)
   const attachments = normalizeAttachmentList(item.atchs ?? item.attaches ?? item.attachments ?? item.attachList)
+  const fromObject = isObject(item.from) ? item.from : {}
+  const recipientVos = normalizeRecipientVos(item.recipientVOs)
+  const firstRecipient = isObject(item.firstRecp)
+    ? {
+        name: str(item.firstRecp.displayName ?? item.firstRecp.name ?? item.firstRecp.rcvrName ?? item.firstRecp.enName),
+        email: str(item.firstRecp.email ?? item.firstRecp.emailAddr)
+      }
+    : undefined
+  let to = recipientVos.length
+    ? splitRecipientVos(recipientVos, 'TO')
+    : splitAddresses(item.toAddrs ?? item.toAddress ?? item.to, item.toNms ?? item.toNames)
+  if (to.length === 0 && firstRecipient && firstRecipient.email !== '') to = [firstRecipient]
+  const cc = recipientVos.length
+    ? splitRecipientVos(recipientVos, 'CC')
+    : splitAddresses(item.ccAddrs ?? item.ccAddress ?? item.cc, item.ccNms ?? item.ccNames)
+  const bcc = recipientVos.length
+    ? splitRecipientVos(recipientVos, 'BCC')
+    : splitAddresses(item.bccAddrs ?? item.bccAddress ?? item.bcc, item.bccNms ?? item.bccNames)
+  const mailID = item.mailID ?? item.mailId
   return {
     id: `${folderId}:${mailSeq}`,
+    mailID: mailID === undefined || mailID === null ? undefined : String(mailID),
     folderId,
     mailSeq,
-    subject: str(item.title ?? item.subject ?? item.subjectText),
+    subject: str(item.subject ?? item.title ?? item.reducedSubject ?? item.originalSubject ?? item.subjectText),
     from: {
-      name: str(item.sndrNm ?? item.sndrEnNm ?? item.fromName ?? item.senderName ?? item.name),
-      email: str(item.sndrAddr ?? item.fromAddress ?? item.senderAddr ?? item.email)
+      name: str(fromObject.name ?? fromObject.enName ?? item.fromName ?? item.sndrNm ?? item.sndrEnNm ?? item.senderName ?? item.name),
+      email: str(fromObject.email ?? item.fromAddress ?? item.sndrAddr ?? item.envelopeSenderAddress ?? item.senderAddr ?? item.email)
     },
-    to: splitAddresses(item.toAddrs ?? item.toAddress ?? item.to, item.toNms ?? item.toNames),
-    cc: splitAddresses(item.ccAddrs ?? item.ccAddress ?? item.cc, item.ccNms ?? item.ccNames),
-    bcc: splitAddresses(item.bccAddrs ?? item.bccAddress ?? item.bcc, item.bccNms ?? item.bccNames),
+    to,
+    cc,
+    bcc,
     date: item.localdate ?? item.date ?? item.sendDate ?? item.receivedDate ?? item.regDate ?? null,
     read: bool(item.openYN ?? item.open ?? item.read),
     flagged: bool(item.importantYN ?? item.important ?? item.flagYN ?? item.flag),
     pinned: bool(item.pinYN ?? item.pinned),
     hasAttachments: attachments.length > 0 || bool(item.attachYN ?? item.attachYn ?? item.hasAttachment),
-    attachments: attachments.map(a => ({ index: a.index, fileName: a.fileName, fileSize: a.fileSize })),
-    size: num(item.mailSize ?? item.size ?? item.totalSize ?? 0),
-    preview: str(item.content ?? item.textPreview ?? item.preview ?? item.noteCn),
+    attachments: attachments.map(a => ({
+      index: a.index,
+      fileName: a.fileName,
+      fileSize: a.fileSize,
+      ...(a.attachType ? { attachType: a.attachType } : {})
+    })),
+    size: num(item.realSize ?? item.mailSize ?? item.size ?? item.totalSize ?? 0),
+    preview: str(item.contentSummary ?? item.content ?? item.textPreview ?? item.preview ?? item.noteCn),
     priority: item.priority ?? undefined,
     docSecuType: item.docSecuType ?? undefined,
     threadId: item.threadID ?? item.threadId ?? undefined,
@@ -491,8 +537,9 @@ export function createKnoxApi(options = {}) {
   }
 
   async function listFolders(listOptions = {}) {
+    const includeMyFolder = listOptions.myFolderEnabled === true || listOptions.myFolderEnabled === 'Y' || listOptions.myFolderEnabled === 'y'
     const raw = await callJson('POST', MAIL_ENDPOINTS.folders, {
-      query: { myFolderEnabled: listOptions.myFolderEnabled !== false },
+      query: { myFolderEnabled: includeMyFolder ? 'Y' : 'N' },
       body: {},
       label: 'folders/list'
     })
@@ -518,20 +565,20 @@ export function createKnoxApi(options = {}) {
       filterVOList.push({ filterType: 'IMPORTANT', filterValue: 'Y' })
     }
     const body = {
-      folderID: folderId,
       pageNo,
-      count,
       sortOrder,
       sortType,
-      sortValue: [],
-      cursor: '',
-      filterType: 'RNS_TYPE',
-      filterValue: '',
+      currentPage: pageNo,
       filterVOList,
+      folderID: folderId,
       subFolderCheck: listOptions.includeSubFolders === true,
       searchVOList: [],
       searchType: 'detail',
-      and: true
+      and: true,
+      cursor: '',
+      relatedView: false,
+      count,
+      pageNavigation: 'S'
     }
     const raw = await callJson('POST', MAIL_ENDPOINTS.mailList, {
       query: { form: listOptions.form ?? 'lnb' },
@@ -622,22 +669,26 @@ export function createKnoxApi(options = {}) {
     const folderId = await resolveFolderId(readOptions.folder ?? readOptions.folderId ?? FOLDER.INBOX)
     const mailSeq = num(readOptions.mailSeq ?? readOptions.seq, NaN)
     if (!Number.isFinite(mailSeq)) throw new KnoxApiError('缺少有效的邮件序号 mailSeq。')
-    return await callJson('POST', MAIL_ENDPOINTS.mailOriginRead, {
+    const raw = await callJson('POST', MAIL_ENDPOINTS.mailOriginRead, {
       query: { folderID: folderId, mailSeq },
       body: {},
       label: 'mails/origin/read'
     })
+    if (isObject(raw) && typeof raw.resultStr === 'string') return raw.resultStr
+    return raw
   }
 
   async function readMailHeaders(readOptions = {}) {
     const folderId = await resolveFolderId(readOptions.folder ?? readOptions.folderId ?? FOLDER.INBOX)
     const mailSeq = num(readOptions.mailSeq ?? readOptions.seq, NaN)
     if (!Number.isFinite(mailSeq)) throw new KnoxApiError('缺少有效的邮件序号 mailSeq。')
-    return await callJson('POST', MAIL_ENDPOINTS.mailHeadersRead, {
+    const raw = await callJson('POST', MAIL_ENDPOINTS.mailHeadersRead, {
       query: { folderID: folderId, mailSeq },
       body: {},
       label: 'mails/headers/read'
     })
+    if (isObject(raw) && isObject(raw.resultMap)) return raw.resultMap
+    return raw
   }
 
   async function downloadMessageDownload(readOptions = {}) {
@@ -674,7 +725,9 @@ export function createKnoxApi(options = {}) {
     const destKind = attach.destKind || (isLink ? 'attach' : 'swift')
     const getfile = [savUser, savContainer, savPath, savName, encodedName, destKind].join('|')
     const separator = base.includes('?') ? '&' : '?'
-    return `${base}${separator}getfile=${getfile}&filename=${encodedName}`
+    // The backend expects the whole pipe-delimited getfile value URL-encoded
+    // once (so pathEcpt filePath tokens keep their own encoding for its decode).
+    return `${base}${separator}getfile=${encodeURIComponent(getfile)}&filename=${encodedName}`
   }
 
   async function downloadAttachment(downloadOptions = {}) {
@@ -704,7 +757,7 @@ export function createKnoxApi(options = {}) {
     const disposition = response.contentDisposition
     let filename = chosen.fileName
     const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition)
-    if (match && match[1]) {
+    if (filename === '' && match && match[1]) {
       try {
         filename = decodeURIComponent(match[1].replace(/"/g, '').trim())
       } catch {

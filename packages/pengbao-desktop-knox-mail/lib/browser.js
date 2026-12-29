@@ -1,6 +1,11 @@
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { KNOX_MAILAPP_URL } from './constants.js'
+import {
+  KNOX_LOGIN_URL,
+  KNOX_SSO_COOKIE,
+  KNOX_SSO_HANDSHAKE_POLL_MS,
+  KNOX_SSO_HANDSHAKE_TIMEOUT_MS
+} from './constants.js'
 import { KnoxAuthError, KnoxMailError, safeDetail } from './errors.js'
 import { acquireProfileLock } from './lock.js'
 import { createKnoxApi, normalizeUserInfoPayload } from './knox-api.js'
@@ -9,6 +14,22 @@ import { resolveProfileDir } from './profile.js'
 const LOGIN_POLL_MS = 1500
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Resolve the interactive SSO entry URL: option > env override > default www.samsung.net. */
+export function resolveLoginUrl(options = {}) {
+  const raw = options.loginUrl ?? options.env?.KNOX_MAIL_LOGIN_URL ?? process.env.KNOX_MAIL_LOGIN_URL ?? KNOX_LOGIN_URL
+  if (typeof raw !== 'string' || raw.trim() === '') return KNOX_LOGIN_URL
+  let parsed
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    throw new KnoxMailError('INVALID_LOGIN_URL', `登录入口 URL 无效：${raw}`, { hint: `请提供 https:// 开头的登录入口地址，例如 ${KNOX_LOGIN_URL}` })
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new KnoxMailError('INVALID_LOGIN_URL', `不支持的登录入口 URL：${raw}`, { hint: `登录入口必须是 http/https 地址，例如 ${KNOX_LOGIN_URL}` })
+  }
+  return parsed.toString()
+}
 
 async function loadChromium() {
   try {
@@ -34,6 +55,66 @@ function launchCandidates(options) {
     return [{ channel: 'msedge' }, { channel: 'chrome' }, {}]
   }
   return [{ channel: 'msedge' }, { channel: 'chrome' }, {}]
+}
+
+async function hasUsableSsoCookie(context) {
+  if (!context || typeof context.cookies !== 'function') return false
+  let cookies
+  try {
+    cookies = await context.cookies()
+  } catch {
+    return false
+  }
+  if (!Array.isArray(cookies)) return false
+  return cookies.some(cookie => {
+    if (!cookie || cookie.name !== KNOX_SSO_COOKIE || typeof cookie.value !== 'string' || cookie.value === '') return false
+    if (typeof cookie.expires === 'number' && cookie.expires > 0 && cookie.expires * 1000 <= Date.now()) return false
+    return true
+  })
+}
+
+/**
+ * The mail REST API reads `usertoken` from the HttpOnly `EP6_UTOKEN` cookie,
+ * which is minted only after the browser visits https://www.samsung.net/ (its
+ * login page JS calls the Knox SSO endpoint). Opening the profile context alone
+ * never performs that request, so status/read/write clients run this handshake
+ * once per context before their first API call.
+ */
+export async function ensureSsoSession(context, options = {}) {
+  const loginUrl = resolveLoginUrl(options)
+  const timeoutMs = options.handshakeTimeoutMs ?? KNOX_SSO_HANDSHAKE_TIMEOUT_MS
+  const pollMs = options.handshakePollMs ?? KNOX_SSO_HANDSHAKE_POLL_MS
+  if (await hasUsableSsoCookie(context)) return { loginUrl, navigated: false, ready: true }
+
+  let page
+  try {
+    const pages = typeof context.pages === 'function' ? context.pages() : []
+    page = Array.isArray(pages) ? pages[0] : undefined
+    if (!page && typeof context.newPage === 'function') page = await context.newPage()
+  } catch {
+    page = undefined
+  }
+  let navigation
+  if (page && typeof page.goto === 'function') {
+    navigation = page.goto(loginUrl, {
+      waitUntil: 'domcontentloaded',
+      timeout: Math.max(1000, timeoutMs)
+    }).catch(() => {})
+  }
+  const deadline = Date.now() + Math.max(0, timeoutMs)
+  let ready = false
+  while (Date.now() < deadline) {
+    if (await hasUsableSsoCookie(context)) {
+      ready = true
+      break
+    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    await sleep(Math.min(Math.max(1, pollMs), remaining))
+  }
+  if (navigation) await navigation
+  if (!ready) ready = await hasUsableSsoCookie(context)
+  return { loginUrl, navigated: true, ready }
 }
 
 /** Launch an isolated persistent Chromium context; never touches the user's default Edge profile. */
@@ -107,6 +188,7 @@ export async function openBrowserKnoxClient(options = {}) {
   try {
     const launched = await launchPersistentContext({ ...options, profileDir, headless: options.headless !== false })
     context = launched.context
+    await ensureSsoSession(context, options)
     const api = createKnoxApi({
       request: createBrowserRequest(context),
       origin: options.origin,
@@ -185,8 +267,11 @@ export async function readAuthStatus(options = {}) {
  */
 export async function loginToKnox(options = {}) {
   const profileDir = resolveProfileDir(options)
+  const loginUrl = resolveLoginUrl(options)
   await mkdir(profileDir, { recursive: true })
   const timeoutMs = options.timeoutMs ?? 300_000
+  const pollMs = options.pollMs ?? LOGIN_POLL_MS
+  const progressMs = options.progressMs ?? 5000
   const lock = await acquireProfileLock(profileDir, { waitMs: options.lockWaitMs ?? 10_000 })
   let context
   let closed = false
@@ -202,7 +287,7 @@ export async function loginToKnox(options = {}) {
     })
     try {
       const page = context.pages()[0] ?? await context.newPage()
-      await page.goto(options.mailappUrl ?? KNOX_MAILAPP_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {})
+      await page.goto(loginUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {})
     } catch {
       // Navigation errors are non-fatal; login cookies are checked by polling.
     }
@@ -222,7 +307,7 @@ export async function loginToKnox(options = {}) {
           name: user.name,
           userId: user.userId,
           locale: user.locale,
-          profilePath,
+          profilePath: profileDir,
           checkedAt: new Date().toISOString()
         }
       } catch (error) {
@@ -236,20 +321,20 @@ export async function loginToKnox(options = {}) {
       }
       const remaining = deadline - Date.now()
       if (remaining <= 0) break
-      if (typeof options.onProgress === 'function' && Date.now() - lastProgress > 5000) {
+      if (typeof options.onProgress === 'function' && Date.now() - lastProgress > progressMs) {
         lastProgress = Date.now()
         options.onProgress({
           phase: 'waiting',
-          profilePath,
+          profilePath: profileDir,
           remainingMs: remaining,
           ...(lastError ? { detail: safeDetail(lastError.message) } : {})
         })
       }
-      await sleep(Math.min(LOGIN_POLL_MS, remaining))
+      await sleep(Math.min(pollMs, remaining))
     }
     throw new KnoxMailError(
       'LOGIN_TIMEOUT',
-      `等待 Knox Mail 登录超时（${Math.round(timeoutMs / 1000)} 秒）。请确认已在打开的浏览器窗口完成公司 SSO 及二次验证，然后重试。`,
+      `等待 Knox Mail 登录超时（${Math.round(timeoutMs / 1000)} 秒）。请确认已在打开的浏览器窗口（${loginUrl}）完成公司 SSO 及二次验证，然后重试。`,
       lastError ? { cause: lastError } : undefined
     )
   } catch (error) {

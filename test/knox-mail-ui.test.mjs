@@ -112,6 +112,7 @@ describe('Knox Mail settings UI', () => {
     expect(loading).toContain('role="switch"')
     expect(loading).toContain('aria-checked="true"')
     expect(loading).toContain('打开登录窗口')
+    expect(loading).toContain('https://www.samsung.net/')
     expect(loading).toContain('刷新状态')
     expect(loading).toContain('可用工具')
     expect(loading).toContain('send_mail')
@@ -123,6 +124,7 @@ describe('Knox Mail settings UI', () => {
     expect(english).toContain('Knox Mail')
     expect(english).toContain('Enable Knox Mail tools')
     expect(english).toContain('Open sign-in window')
+    expect(english).toContain('https://www.samsung.net/')
     expect(english).toContain('Security: Knox Mail keeps its session only in an isolated browser profile')
   })
 
