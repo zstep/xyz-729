@@ -1,12 +1,13 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WebSocket, { WebSocketServer } from 'ws'
 import { AccountRelay } from '../../src/main/mobile/account-relay'
-import { isObject } from '../../src/main/mobile/mobile-conversation'
+import { isObject, type HostTarget } from '../../src/main/mobile/mobile-conversation'
 
 interface Peer {
   socket: WebSocket
@@ -64,13 +65,89 @@ class FakeRelay {
   }
 }
 
+/** Minimal Host: records dsBot/call RPCs and speaks the Remote stream mux. */
+class FakeBotHost {
+  readonly calls: Array<{ method: string; args: Record<string, unknown>; cookie?: string }> = []
+  readonly opens: Array<{ streamId: string; endpoint: string; args: unknown }> = []
+  readonly cancels: string[] = []
+  readonly sockets = new Set<WebSocket>()
+  readonly server = createServer((request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+    request.on('end', () => {
+      if (request.url !== '/api/dsBot/call' || request.method !== 'POST') {
+        response.writeHead(404)
+        response.end()
+        return
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
+      const args = isObject(body.payload) && isObject(body.payload.args) ? body.payload.args : {}
+      this.calls.push({
+        method: String(body.method), args,
+        ...(typeof request.headers.cookie === 'string' ? { cookie: request.headers.cookie } : {})
+      })
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        type: 'server-response', rpcId: body.rpcId,
+        result: { ok: true, value: { ok: true, value: { received: args } } }
+      }))
+    })
+  })
+  private readonly wss = new WebSocketServer({ noServer: true })
+  origin = ''
+
+  constructor() {
+    this.server.on('upgrade', (request, socket, head) => {
+      const path = new URL(request.url ?? '', 'http://localhost').pathname
+      if (path !== '/api/remote.mux') {
+        socket.destroy()
+        return
+      }
+      this.wss.handleUpgrade(request, socket, head, peer => this.wss.emit('connection', peer, request))
+    })
+    this.wss.on('connection', peer => {
+      this.sockets.add(peer)
+      peer.on('close', () => this.sockets.delete(peer))
+      peer.on('message', data => {
+        const frame = JSON.parse(data.toString()) as Record<string, unknown>
+        const streamId = typeof frame.streamId === 'string' ? frame.streamId : ''
+        if (frame.type === 'open' && typeof frame.endpoint === 'string') {
+          const args = isObject(frame.payload) ? frame.payload.args : undefined
+          this.opens.push({ streamId, endpoint: frame.endpoint, args })
+        } else if (frame.type === 'cancel') this.cancels.push(streamId)
+      })
+    })
+  }
+
+  async start(): Promise<HostTarget> {
+    await new Promise<void>((resolve, reject) => {
+      this.server.once('error', reject)
+      this.server.listen(0, '127.0.0.1', () => resolve())
+    })
+    const address = this.server.address()
+    if (typeof address !== 'object' || !address) throw new Error('missing host address')
+    this.origin = `http://127.0.0.1:${address.port}`
+    return { origin: this.origin, cookie: 'host-cookie' }
+  }
+
+  send(frame: object): void {
+    for (const peer of this.sockets) peer.send(JSON.stringify(frame))
+  }
+
+  async stop(): Promise<void> {
+    for (const peer of this.sockets) peer.terminate()
+    this.wss.close()
+    await new Promise<void>(resolve => this.server.close(() => resolve()))
+  }
+}
+
 const cleanups: Array<() => Promise<void> | void> = []
 afterEach(async () => {
   vi.useRealTimers()
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-async function setup(options: { acceptTimeoutMs?: number } = {}) {
+async function setup(options: { acceptTimeoutMs?: number; host?: HostTarget } = {}) {
   const relay = new FakeRelay()
   await once(relay.server, 'listening')
   const address = relay.server.address()
@@ -91,7 +168,7 @@ async function setup(options: { acceptTimeoutMs?: number } = {}) {
     await relay.stop()
     await rm(home, { recursive: true, force: true })
   })
-  const host = { origin: 'http://127.0.0.1:1', cookie: 'host-cookie' }
+  const host = options.host ?? { origin: 'http://127.0.0.1:1', cookie: 'host-cookie' }
   const hello = async (token = 'access-token', accountId = 'account-a', name = 'account') => {
     account.update({ token, accountId })
     account.setHost(host)
@@ -362,5 +439,160 @@ describe('account relay credential lifetime', () => {
     account.setHost(undefined)
     await vi.waitFor(() => expect(relay.peers[0]?.socket.readyState).toBe(WebSocket.CLOSED))
     expect(account.connected).toBe(false)
+  })
+})
+
+describe('dsBot tunnel on the account relay', () => {
+  it('forwards dsBot calls and feed frames with cancel, end and error cleanup', async () => {
+    const botHost = new FakeBotHost()
+    const target = await botHost.start()
+    cleanups.push(() => botHost.stop())
+    const { relay, account, hello } = await setup({ host: target })
+    const { peer, deviceId } = await hello()
+    relay.send({ type: 'ready', device_id: deviceId })
+    const session = randomUUID()
+    relay.send({ type: 'connect', session_id: session })
+    await relay.frame(peer, frame => frame.type === 'accept')
+    relay.send({ type: 'connected', session_id: session })
+    await vi.waitFor(() => expect(account.connected).toBe(true))
+
+    let seq = 0
+    const data = (payload: object) => relay.send({ type: 'data', session_id: session, seq: ++seq, payload })
+    const replies = () => peer.frames.filter(frame => frame.type === 'data').map(frame => frame.payload as Record<string, unknown>)
+
+    const rpcId = randomUUID()
+    data({ type: 'client-request', method: 'dsBot/call', rpcId, payload: { args: { endpoint: 'hello', payload: { client: { name: 'phone' } } } } })
+    await vi.waitFor(() => expect(replies().find(row => row.rpcId === rpcId)).toBeDefined())
+    expect(botHost.calls).toHaveLength(1)
+    expect(botHost.calls[0]).toMatchObject({
+      method: 'dsBot/call', cookie: 'host-cookie',
+      args: { endpoint: 'hello', payload: { client: { name: 'phone' } } }
+    })
+    expect(replies().find(row => row.rpcId === rpcId)).toMatchObject({
+      type: 'server-response', result: { ok: true, value: { ok: true, value: { received: { endpoint: 'hello' } } } }
+    })
+
+    // Feed opens on the Host mux and forwards items, end, errors and cancel.
+    data({ type: 'open', endpoint: 'dsBot/feed', streamId: 'feed', payload: { args: {} } })
+    await vi.waitFor(() => expect(botHost.opens).toEqual([{ streamId: 'feed', endpoint: 'dsBot/feed', args: {} }]))
+    botHost.send({ type: 'item', streamId: 'feed', value: { event: 'hello', data: { revision: 1 } } })
+    await vi.waitFor(() => expect(replies().find(row => row.streamId === 'feed')).toMatchObject({
+      type: 'item', value: { event: 'hello', data: { revision: 1 } }
+    }))
+    botHost.send({ type: 'item', streamId: 'feed', value: { event: 'message', data: { item: { text: 'hi' }, tokens: 12 } } })
+    await vi.waitFor(() => expect(replies().filter(row => row.streamId === 'feed')).toHaveLength(2))
+    expect(replies().filter(row => row.streamId === 'feed')[1]).toMatchObject({
+      type: 'item', value: { event: 'message', data: { item: { text: 'hi' }, tokens: 12 } }
+    })
+    botHost.send({ type: 'end', streamId: 'feed' })
+    await vi.waitFor(() => expect(replies().find(row => row.streamId === 'feed' && row.type === 'end')).toBeDefined())
+    const afterEnd = replies().length
+    botHost.send({ type: 'item', streamId: 'feed', value: { event: 'late', data: {} } })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(replies()).toHaveLength(afterEnd)
+    expect(account.connected).toBe(true)
+
+    data({ type: 'open', endpoint: 'dsBot/feed', streamId: 'broken', payload: { args: {} } })
+    await vi.waitFor(() => expect(botHost.opens.some(open => open.streamId === 'broken')).toBe(true))
+    botHost.send({ type: 'error', streamId: 'broken', error: { code: 'gateway/failed', message: 'internal detail', details: {} } })
+    await vi.waitFor(() => expect(replies().find(row => row.streamId === 'broken')).toEqual({
+      type: 'error', streamId: 'broken', error: { code: 'HOST_ERROR', message: 'Desktop request failed' }
+    }))
+    expect(JSON.stringify(replies())).not.toContain('internal detail')
+    expect(account.connected).toBe(true)
+
+    data({ type: 'open', endpoint: 'dsBot/feed', streamId: 'cancelled', payload: { args: {} } })
+    await vi.waitFor(() => expect(botHost.opens.some(open => open.streamId === 'cancelled')).toBe(true))
+    data({ type: 'cancel', streamId: 'cancelled' })
+    await vi.waitFor(() => expect(botHost.cancels).toContain('cancelled'))
+
+    // Invalid feed arguments are rejected without touching the Host mux.
+    data({ type: 'open', endpoint: 'dsBot/feed', streamId: 'bad-args', payload: { args: { extra: true } } })
+    await vi.waitFor(() => expect(replies().find(row => row.streamId === 'bad-args')).toMatchObject({
+      type: 'error', error: { code: 'METHOD_NOT_ALLOWED' }
+    }))
+    expect(botHost.opens.some(open => open.streamId === 'bad-args')).toBe(false)
+
+    // Disallowed endpoints and unsafe approvals are refused before reaching the Host.
+    for (const [args, code] of [
+      [{ endpoint: 'phone-remove' }, 'bot/refused'],
+      [{ endpoint: 'api-create' }, 'bot/refused'],
+      [{ endpoint: 'approval-answer', payload: { id: 'a', choice: 'always' } }, 'bot/refused'],
+      [{ endpoint: 'computer-app-answer', payload: { id: 'a', answer: 'full' } }, 'bot/refused'],
+      [{ endpoint: 'image', payload: { botId: 'b', parent: 'p' } }, 'bot/refused'],
+      [{ endpoint: 'hello', payload: 'not-an-object' }, 'METHOD_NOT_ALLOWED']
+    ] as const) {
+      const callId = randomUUID()
+      data({ type: 'client-request', method: 'dsBot/call', rpcId: callId, payload: { args } })
+      await vi.waitFor(() => expect(replies().find(row => row.rpcId === callId)).toBeDefined())
+      const result = (replies().find(row => row.rpcId === callId) as { result: Record<string, unknown> }).result
+      if (code === 'bot/refused') expect(result).toMatchObject({ ok: true, value: { ok: false, error: { code } } })
+      else expect(result).toMatchObject({ ok: false, error: { code } })
+    }
+    expect(botHost.calls).toHaveLength(1)
+  })
+
+  it('closes Bot feed streams on Host change, account switch and sign-out', async () => {
+    const botHost = new FakeBotHost()
+    const target = await botHost.start()
+    cleanups.push(() => botHost.stop())
+    const { relay, account, hello } = await setup({ host: target })
+    const { deviceId } = await hello('token-a', 'account-a')
+    relay.send({ type: 'ready', device_id: deviceId })
+
+    const connectSession = async (streamId: string): Promise<{ session: string; send: (payload: object) => void }> => {
+      const session = randomUUID()
+      relay.send({ type: 'connect', session_id: session })
+      await relay.frame(relay.current, frame => frame.type === 'accept' && frame.session_id === session)
+      relay.send({ type: 'connected', session_id: session })
+      await vi.waitFor(() => expect(account.connected).toBe(true))
+      let seq = 0
+      const send = (payload: object) => relay.send({ type: 'data', session_id: session, seq: ++seq, payload })
+      send({ type: 'open', endpoint: 'dsBot/feed', streamId, payload: { args: {} } })
+      await vi.waitFor(() => expect(botHost.opens.some(open => open.streamId === streamId)).toBe(true))
+      return { session, send }
+    }
+
+    await connectSession('feed-a')
+    expect(botHost.sockets.size).toBe(1)
+    // Restarting the Host drops the phone mux and its Bot feed.
+    account.setHost(undefined)
+    await vi.waitFor(() => expect(botHost.sockets.size).toBe(0))
+    await vi.waitFor(() => expect(account.connected).toBe(false))
+
+    account.setHost(target)
+    const next = await relay.next(1)
+    relay.send({ type: 'ready', device_id: deviceId }, next)
+    await connectSession('feed-b')
+    await vi.waitFor(() => expect(botHost.sockets.size).toBe(1))
+
+    // A different account takes over: the previous phone's Bot feed and session are gone.
+    const oldSession = randomUUID()
+    account.update({ token: 'token-b', accountId: 'account-b' })
+    await vi.waitFor(() => expect(botHost.sockets.size).toBe(0))
+    await vi.waitFor(() => expect(account.connected).toBe(false))
+    const third = await relay.next(2)
+    relay.send({ type: 'ready', device_id: deviceId }, third)
+    relay.send({ type: 'data', session_id: oldSession, seq: 1, payload: {
+      type: 'client-request', method: 'dsBot/call', rpcId: randomUUID(), payload: { args: { endpoint: 'hello' } }
+    } }, third)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(botHost.calls).toHaveLength(0)
+    expect(third.frames.some(frame => frame.type === 'accept')).toBe(false)
+
+    // The new account can open a Bot feed, and signing out closes it.
+    const fresh = randomUUID()
+    relay.send({ type: 'connect', session_id: fresh }, third)
+    await relay.frame(third, frame => frame.type === 'accept' && frame.session_id === fresh)
+    relay.send({ type: 'connected', session_id: fresh }, third)
+    await vi.waitFor(() => expect(account.connected).toBe(true))
+    relay.send({ type: 'data', session_id: fresh, seq: 1, payload: {
+      type: 'open', endpoint: 'dsBot/feed', streamId: 'feed-c', payload: { args: {} }
+    } }, third)
+    await vi.waitFor(() => expect(botHost.opens.some(open => open.streamId === 'feed-c')).toBe(true))
+    await vi.waitFor(() => expect(botHost.sockets.size).toBe(1))
+    account.stop()
+    await vi.waitFor(() => expect(botHost.sockets.size).toBe(0))
+    await vi.waitFor(() => expect(account.connected).toBe(false))
   })
 })

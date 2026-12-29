@@ -13,6 +13,66 @@ function identifier(value: unknown): value is string {
 
 const denied = { code: 'METHOD_NOT_ALLOWED', message: 'Operation unavailable on this link' }
 const failed = { code: 'HOST_ERROR', message: 'Desktop request failed' }
+const botUnavailable = { code: 'gateway/invocation-unavailable', message: 'DS Bot is not reachable on this host' }
+const botFeed = 'dsBot/feed'
+
+// Desktop-side allowlist for same-account phones. Endpoints are drawn from the
+// DS Bot team/remote set; computer-only families and unclassified endpoints stay
+// refused. Keep this explicit and fail closed: the Host's own remote policy is a
+// second line of defence, not a replacement.
+const BOT_ENDPOINTS = new Set([
+  'abandon-work', 'answer-question', 'approval-answer', 'avatar',
+  'bot-task-read', 'cancel-work', 'chat', 'computer-app-answer', 'create-bot',
+  'create-room', 'delete-bot', 'delete-room', 'dismiss-blocked',
+  'dismiss-question', 'dismiss-view', 'duplicate-bot', 'file-download',
+  'file-text', 'folder-list', 'folder-mkdir', 'folders', 'goal-control',
+  'goal-draft', 'group-relay-replies', 'group-rows', 'group-search', 'hello',
+  'image', 'markdown-image', 'memory-add', 'memory-ask', 'memory-edit',
+  'memory-forget', 'memory-history', 'memory-layer', 'memory-pin',
+  'memory-view', 'models', 'notices', 'presets', 'providers', 'push-register',
+  'push-unregister', 'resume', 'resume-room-pause', 'resume-work',
+  'room-chat', 'room-continue', 'room-progress', 'room-todo', 'run-stats',
+  'schedule-create', 'schedule-delete', 'schedule-pause', 'schedule-run',
+  'schedules', 'send', 'set-main', 'stage-file', 'stage-image',
+  'stage-upload-abort', 'stage-upload-chunk', 'stage-upload-finish',
+  'stage-upload-start', 'state', 'stop-chat', 'stop-member-work',
+  'stop-room-work', 'task-cancel', 'task-note', 'team-workspace',
+  'update-bot', 'update-room', 'usage', 'usage-summary', 'view-reply'
+])
+
+// Families whose whole purpose is the desktop computer. Kept here as a second
+// guard even though the allowlist already fails closed.
+const BOT_COMPUTER_ONLY_PREFIXES = [
+  'phone-', 'cloud-auth-', 'session-', 'job-', 'api-', 'mcp-', 'workspace-',
+  'terminal-', 'engine-', 'plugins-', 'speech-', 'telemetry-', 'computer-'
+]
+const BOT_COMPUTER_PREFIX_EXCEPTIONS = new Set(['computer-stop', 'computer-app-answer'])
+
+function botEndpointAllowed(endpoint: string): boolean {
+  if (!BOT_ENDPOINTS.has(endpoint)) return false
+  if (BOT_COMPUTER_PREFIX_EXCEPTIONS.has(endpoint)) return true
+  return !BOT_COMPUTER_ONLY_PREFIXES.some(prefix => endpoint.startsWith(prefix))
+}
+
+function botRefusal(message = 'Operation unavailable on this link'): Message {
+  return { ok: false, error: { code: 'bot/refused', message, details: {} } }
+}
+
+/** Same one-shot refusals the Host enforces for remote clients; repeated so a
+ * phone can never reach a desktop-only grant even if the Host policy changes. */
+function botGuardRefusal(endpoint: string, payload: Message): string | undefined {
+  if (endpoint === 'approval-answer' && payload.choice === 'always') {
+    return 'Always allow is available on the computer'
+  }
+  if (endpoint === 'computer-app-answer' && payload.answer === 'full') {
+    return 'Full access is available on the computer'
+  }
+  if (endpoint === 'image' && payload.parent !== undefined && payload.parent !== null &&
+    String(payload.parent).trim() !== '') {
+    return 'Session logs are read on the computer'
+  }
+  return undefined
+}
 
 // Never expose the local home, working directory, or credential fields in a snapshot.
 function publicValue(value: unknown): unknown {
@@ -36,12 +96,32 @@ function publicValue(value: unknown): unknown {
     .map(([key, item]) => [key, publicValue(item)]))
 }
 
+// DS Bot payloads legitimately carry fields such as `tokens` / `tokenUsage` and
+// connector capability descriptors like `auth: { token: true }`; keep those and
+// strip only credential values and host-local path fields.
+const BOT_CREDENTIAL_KEYS = /^(?:authorization|cookie|token|apiKey|accessToken|refreshToken|credentials|headers|baseURL|password|privateKey|identityKey|identityFile)$/iu
+const BOT_LOCAL_PATH_KEYS = /^(?:home|cwd|workingDirectory|workDir|workdir)$/u
+
+function botValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(botValue)
+  if (!isObject(value)) return value
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key, item]) => {
+      if (BOT_LOCAL_PATH_KEYS.test(key)) return false
+      if (!BOT_CREDENTIAL_KEYS.test(key)) return true
+      return typeof item === 'boolean'
+    })
+    .map(([key, item]) => [key, botValue(item)]))
+}
+
 /** Each same-account mobile socket owns one authenticated Host mux and bounded RPCs. */
 export class MobileConversation {
   private readonly abort = new AbortController()
   private readonly streams = new Map<string, string>()
+  private readonly pendingOpens = new Map<string, string>()
   private readonly active = new Set<string>()
   private socket?: WebSocket
+  private eventsId?: string
   private ready = false
 
   constructor(
@@ -53,7 +133,12 @@ export class MobileConversation {
   close(): void {
     this.abort.abort()
     this.streams.clear()
-    this.socket?.terminate()
+    this.pendingOpens.clear()
+    this.eventsId = undefined
+    this.ready = false
+    const socket = this.socket
+    this.socket = undefined
+    socket?.terminate()
   }
 
   receive(frame: Message): void {
@@ -71,24 +156,51 @@ export class MobileConversation {
     const id = frame.streamId
     if (!identifier(id)) return this.disconnect()
     if (frame.type === 'cancel') {
-      if (this.streams.delete(id) && this.socket?.readyState === WebSocket.OPEN) {
-        this.socket.send(JSON.stringify({ type: 'cancel', streamId: id }))
+      if (this.streams.delete(id)) {
+        if (this.eventsId === id) { this.eventsId = undefined; this.ready = false }
+        if (this.pendingOpens.delete(id)) return
+        if (this.socket?.readyState === WebSocket.OPEN) {
+          this.socket.send(JSON.stringify({ type: 'cancel', streamId: id }))
+        }
       }
       return
     }
     if (frame.type !== 'open' || this.streams.has(id) || this.streams.size >= 32) return this.disconnect()
-    if (frame.endpoint === '$events' && !this.socket) {
+    if (frame.endpoint === '$events') {
+      if (this.eventsId !== undefined) return this.send({ type: 'error', streamId: id, error: denied })
+      const args = isObject(frame.payload) && isObject(frame.payload.args) ? frame.payload.args : {}
+      if (Object.keys(args).length !== 0) return this.send({ type: 'error', streamId: id, error: denied })
       this.streams.set(id, '$events')
-      this.openEvents(id)
+      this.eventsId = id
+      this.openOnMux(id, '$events', {})
       return
     }
-    if (this.ready && frame.endpoint === 'session/follow') {
+    if (frame.endpoint === 'session/follow') {
+      if (!this.ready) return this.send({ type: 'error', streamId: id, error: denied })
       this.streams.set(id, frame.endpoint)
       void this.follow(id, frame).catch(this.disconnect)
-    } else this.send({ type: 'error', streamId: id, error: denied })
+      return
+    }
+    if (frame.endpoint === botFeed) {
+      const args = isObject(frame.payload) && Object.keys(frame.payload).length === 1 && isObject(frame.payload.args)
+        ? frame.payload.args
+        : undefined
+      if (args === undefined || Object.keys(args).length !== 0) {
+        return this.send({ type: 'error', streamId: id, error: denied })
+      }
+      this.streams.set(id, botFeed)
+      this.openOnMux(id, botFeed, {})
+      return
+    }
+    this.send({ type: 'error', streamId: id, error: denied })
   }
 
   private allowed(method: string, args: Message): boolean {
+    if (method === 'dsBot/call') {
+      if (!Object.keys(args).every(key => key === 'endpoint' || key === 'payload')) return false
+      if (!identifier(args.endpoint)) return false
+      return !Object.hasOwn(args, 'payload') || args.payload === undefined || isObject(args.payload)
+    }
     if (method === 'session/list' || method === 'models/catalog') return true
     const request = args.request
     if (!isObject(request) || Object.keys(args).length !== 1) return false
@@ -113,6 +225,14 @@ export class MobileConversation {
     const { method, rpcId, payload } = frame
     const args = isObject(payload) ? payload.args : undefined
     if (typeof method !== 'string' || !isObject(args) || !this.allowed(method, args)) return { ok: false, error: denied }
+    const botCall = method === 'dsBot/call'
+    if (botCall) {
+      const endpoint = args.endpoint as string
+      if (!botEndpointAllowed(endpoint)) return { ok: true, value: botRefusal() }
+      const botPayload = isObject(args.payload) ? args.payload : {}
+      const refusal = botGuardRefusal(endpoint, botPayload)
+      if (refusal !== undefined) return { ok: true, value: botRefusal(refusal) }
+    }
     const input = method === 'session/list' ? { _request: {} } : method === 'models/catalog' ? {} : args
     const response = await fetch(new URL('/api/' + method, this.host.origin), {
       method: 'POST', redirect: 'error',
@@ -122,12 +242,26 @@ export class MobileConversation {
     })
     if (!response.ok) {
       await response.body?.cancel()
+      // A Host without the ds-bot remote methods answers 404; report it in the
+      // same shape the Remote carrier uses so the phone treats DS Bot as missing.
+      if (botCall && response.status === 404) return { ok: false, error: botUnavailable }
       return { ok: false, error: failed }
     }
     const body: unknown = await response.json()
-    if (!isObject(body) || body.type !== 'server-response' || body.rpcId !== rpcId ||
-      !isObject(body.result) || body.result.ok !== true) return { ok: false, error: failed }
+    if (!isObject(body) || body.type !== 'server-response' || body.rpcId !== rpcId || !isObject(body.result)) {
+      return { ok: false, error: failed }
+    }
+    if (body.result.ok !== true) {
+      if (botCall && isObject(body.result.error) && body.result.error.code === botUnavailable.code) {
+        return { ok: false, error: botUnavailable }
+      }
+      return { ok: false, error: failed }
+    }
     const value = body.result.value
+    if (botCall) {
+      if (!isObject(value) || typeof value.ok !== 'boolean') return { ok: false, error: failed }
+      return { ok: true, value: botValue(value) }
+    }
     if (method === 'session/create') {
       if (!isObject(value) || !identifier(value.sessionId)) return { ok: false, error: failed }
     }
@@ -141,36 +275,55 @@ export class MobileConversation {
     return { ok: true, value: publicValue(value) }
   }
 
-  private openEvents(id: string): void {
-    const url = new URL('/api/remote.mux', this.host.origin)
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = new WebSocket(url, { headers: { cookie: this.host.cookie }, handshakeTimeout: 10_000 })
-    this.socket = socket
-    socket.on('error', () => socket.terminate())
-    socket.on('close', () => { if (!this.abort.signal.aborted) this.disconnect() })
-    socket.on('open', () => socket.send(JSON.stringify({
-      type: 'open', streamId: id, endpoint: '$events', payload: { args: {} }
-    })))
-    socket.on('message', data => {
-      try {
-        const frame: unknown = JSON.parse(data.toString())
-        if (!isObject(frame) || !identifier(frame.streamId) || !this.streams.has(frame.streamId)) return
-        if (frame.streamId === id) {
-          if (frame.type !== 'item') return this.disconnect()
-          const value = frame.value
-          if (isObject(value) && value.type === 'ready') {
-            this.ready = true
-            this.send({ type: 'item', streamId: id, value: { type: 'ready', clientId: value.clientId, host: {} } })
-          }
-          return
+  private openOnMux(id: string, endpoint: string, args: Message): void {
+    if (!this.socket) {
+      const url = new URL('/api/remote.mux', this.host.origin)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      const socket = new WebSocket(url, { headers: { cookie: this.host.cookie }, handshakeTimeout: 10_000 })
+      this.socket = socket
+      socket.on('error', () => socket.terminate())
+      socket.on('close', () => { if (!this.abort.signal.aborted) this.disconnect() })
+      socket.on('open', () => {
+        if (this.socket !== socket) return
+        for (const [streamId, text] of this.pendingOpens) {
+          if (socket.readyState !== WebSocket.OPEN) break
+          socket.send(text)
+          this.pendingOpens.delete(streamId)
         }
-        if (frame.type === 'error' || frame.type === 'end') this.streams.delete(frame.streamId)
-        if (frame.type === 'error') this.send({ type: 'error', streamId: frame.streamId, error: failed })
-        else this.send({ type: frame.type, streamId: frame.streamId, value: publicValue(frame.value) })
-      } catch {
-        this.disconnect()
+      })
+      socket.on('message', data => { this.receiveMux(data) })
+    }
+    if (!this.streams.has(id)) return
+    const text = JSON.stringify({ type: 'open', streamId: id, endpoint, payload: { args } })
+    if (this.socket.readyState === WebSocket.OPEN) this.socket.send(text)
+    else this.pendingOpens.set(id, text)
+  }
+
+  private receiveMux(data: WebSocket.RawData): void {
+    try {
+      const frame: unknown = JSON.parse(data.toString())
+      if (!isObject(frame) || !identifier(frame.streamId) || !this.streams.has(frame.streamId)) return
+      if (frame.streamId === this.eventsId) {
+        if (frame.type !== 'item') return this.disconnect()
+        const value = frame.value
+        if (isObject(value) && value.type === 'ready') {
+          this.ready = true
+          this.send({ type: 'item', streamId: frame.streamId, value: { type: 'ready', clientId: value.clientId, host: {} } })
+        }
+        return
       }
-    })
+      const endpoint = this.streams.get(frame.streamId)
+      if (frame.type === 'error' || frame.type === 'end') this.streams.delete(frame.streamId)
+      if (frame.type === 'error') this.send({ type: 'error', streamId: frame.streamId, error: failed })
+      else {
+        this.send({
+          type: frame.type, streamId: frame.streamId,
+          value: endpoint === botFeed ? botValue(frame.value) : publicValue(frame.value)
+        })
+      }
+    } catch {
+      this.disconnect()
+    }
   }
 
   private async follow(id: string, frame: Message): Promise<void> {
@@ -182,6 +335,6 @@ export class MobileConversation {
       this.send({ type: 'error', streamId: id, error: denied })
       return
     }
-    this.socket?.send(JSON.stringify({ type: 'open', streamId: id, endpoint: 'session/follow', payload: { args } }))
+    this.openOnMux(id, 'session/follow', args)
   }
 }
