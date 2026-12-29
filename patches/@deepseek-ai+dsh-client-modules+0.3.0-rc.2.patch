@@ -9,10 +9,24 @@ index f13f305..4d391fd 100644
  //# sourceMappingURL=client.js.map
 \ No newline at end of file
 diff --git a/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js b/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js
-index d358809..2561923 100644
+index d358809..5fb946b 100644
 --- a/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js
-@@ -649,7 +649,7 @@ function readSourceMap(clientPath) {
+@@ -617,8 +617,12 @@ function partitionComboRecords(records) {
+ 	return chunks;
+ }
+ /** Remove bundle-local debug directives and retain their stable generated-file name. */
++function lazyClientBundle(load) {
++	let value;
++	return () => value ??= load();
++}
+ function prepareSource(resource) {
+-	let source = resource.bundle.toString("utf8");
++	let source = resource.bundle().toString("utf8");
+ 	const sourceUrl = SOURCE_URL_TRAILER.exec(source)?.[1];
+ 	source = source.replace(SOURCE_URL_TRAILER, "").replace(SOURCE_MAP_TRAILER, "");
+ 	if (!source.endsWith("\n")) source += "\n";
+@@ -649,7 +653,7 @@ function readSourceMap(clientPath) {
  /** Count generated lines while assembling indexed-map section offsets. */
  function newlineCount(value) {
  	let count = 0;
@@ -21,7 +35,7 @@ index d358809..2561923 100644
  	return count;
  }
  /** Resolve section sources against their original per-plugin map URL before combo relocation. */
-@@ -671,7 +671,8 @@ function comboSectionMap(resource, original) {
+@@ -671,7 +675,8 @@ function comboSectionMap(resource, original) {
  }
  /** Map each generated line to the same line in a bundled JavaScript source. */
  function identitySectionMap(source, sourceUrl) {
@@ -31,7 +45,7 @@ index d358809..2561923 100644
  	return {
  		version: 3,
  		names: [],
-@@ -750,6 +751,16 @@ function buildCombo(records, sourceMapOf, revision) {
+@@ -750,6 +755,16 @@ function buildCombo(records, sourceMapOf, revision) {
  		sourceMapBody: lazyBody(() => buildComboSourceMap(resources, sourceMapOf))
  	};
  }
@@ -48,7 +62,16 @@ index d358809..2561923 100644
  /** Add initial-load scheduling metadata to a combo artifact. */
  function buildBatch(phase, records, sourceMapOf) {
  	const artifact = buildCombo(records, sourceMapOf);
-@@ -1086,7 +1097,7 @@ var ClientModuleRegistry = class extends Service {
+@@ -1029,7 +1044,7 @@ var ClientModuleRegistry = class extends Service {
+ 			rev,
+ 			url: comboReference([id], rev)
+ 		};
+-		record.bundle = bundle;
++		record.bundle = () => bundle;
+ 		this.composed = this.compose();
+ 		for (const notify of this.rebuildListeners) try {
+ 			notify(id, rev);
+@@ -1086,7 +1101,7 @@ var ClientModuleRegistry = class extends Service {
  		}
  		const responses = new Map(batchResponses);
  		for (const record of this.table.values()) {
@@ -57,7 +80,7 @@ index d358809..2561923 100644
  			responses.set(artifact.url, responses.get(artifact.url) ?? this.responses.get(artifact.url) ?? {
  				body: artifact.scriptBody,
  				contentType: "text/javascript; charset=utf-8"
-@@ -1178,7 +1189,15 @@ var ClientModuleRegistry = class extends Service {
+@@ -1178,7 +1193,15 @@ var ClientModuleRegistry = class extends Service {
  				attributes: {}
  			}).url : internal.resolveSync(loaderName, baseUrl, {}).url;
  		} catch {
@@ -74,3 +97,12 @@ index d358809..2561923 100644
  		}
  		return this.nearestPackage(moduleUrl, expectedPackageName);
  	}
+@@ -1310,7 +1333,7 @@ var ClientModuleRegistry = class extends Service {
+ 			loaderName: source.loaderName,
+ 			sourceKey: source.sourceKey,
+ 			meta: source.meta,
+-			bundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),
++			bundle: lazyClientBundle(() => this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath))),
+ 			baseline
+ 		});
+ 		return true;

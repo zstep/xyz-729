@@ -24,8 +24,10 @@ function dshHome() {
  * out of the default composition.
  */
 function hasPackageServices(ctx) {
+  // Include services provided by a sibling plugin whose apply is still
+  // settling; strict `get` hides them until that fiber becomes active.
   return typeof ctx.get === 'function' && ['desktopProfiles', 'desktopPnpm', 'profileBundlePackageBackend']
-    .some(name => ctx.get(name) !== undefined)
+    .some(name => ctx.get(name, false) !== undefined)
 }
 
 export async function apply(ctx) {

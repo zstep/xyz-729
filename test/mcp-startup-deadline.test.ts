@@ -54,6 +54,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       page++;
       setTimeout(() => reply({ tools: [], nextCursor: String(page) }), Number(pageDelay));
     } else if (mode === 'slow-connect') setTimeout(() => reply({ tools: [tool] }), Number(startupBudget) * 0.75);
+    else if (mode === 'delayed') setTimeout(() => reply({ tools: [{ ...tool, name: 'delayed' }] }), 1500);
     else reply({ tools: [tool] });
   }
 });
@@ -65,11 +66,12 @@ interface FixtureOptions {
   strict?: boolean
   startupTimeoutMs?: number
   pageDelayMs?: number
+  waitForStartup?: boolean
 }
 
 // Include cold Node startup headroom: this fixture exercises real stdio children,
 // whose initialization can exceed a subsecond budget under full-suite load.
-async function runProfile({ mode = 'hang', strict = false, startupTimeoutMs = 4000, pageDelayMs = 150 }: FixtureOptions = {}) {
+async function runProfile({ mode = 'hang', strict = false, startupTimeoutMs = 4000, pageDelayMs = 150, waitForStartup = true }: FixtureOptions = {}) {
   const home = await mkdtemp(join(tmpdir(), 'dsh-mcp-deadline-'))
   try {
     const profile = join(home, 'profiles', 'fixture')
@@ -79,7 +81,7 @@ async function runProfile({ mode = 'hang', strict = false, startupTimeoutMs = 40
     await writeFile(server, serverSource)
     const config = (serverName: string, serverMode: string) => ({
       transport: 'stdio', serverName, command: process.execPath,
-      args: [server, serverMode, trace, String(pageDelayMs), String(startupTimeoutMs)], startupTimeoutMs,
+      args: [server, serverMode, trace, String(pageDelayMs), String(startupTimeoutMs)], startupTimeoutMs, waitForStartup,
       ...(serverName === 'stalled' && strict ? { failOnStartupError: true } : {}),
       reconnect: { enabled: false }
     })
@@ -112,6 +114,7 @@ async function runProfile({ mode = 'hang', strict = false, startupTimeoutMs = 40
         } });
       });
       console.log('PROFILE_READY:' + JSON.stringify([...live]));
+      ${mode === 'delayed' ? `const deadline = Date.now() + 5000; while (!live.has('mcp__stalled__delayed') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25)); console.log('BACKGROUND_READY:' + JSON.stringify([...live]));` : ''}
       ${mode.startsWith('runtime-') ? `await triggerRuntime(); await runtimeReady.promise; console.log('RUNTIME_READY:' + JSON.stringify([...live]));` : ''}
       await ctx.fiber.dispose();
       console.log('PROFILE_DISPOSED:' + live.size);
@@ -184,12 +187,14 @@ describe('MCP entry startup deadline through the real Profile loader', () => {
     expect(result.stderr).not.toContain('startup deadline exceeded')
   }, 15_000)
 
-  it('exposes a 20s default for both transports and rejects invalid programmatic budgets', () => {
+  it('exposes a 20s default and background startup by default for both transports', () => {
     const source = `
       import assert from 'node:assert/strict';
       import { Config, apply } from './node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js';
       assert.equal(Config({ transport: 'stdio', serverName: 'x', command: 'node' }).startupTimeoutMs, 20000);
       assert.equal(Config({ transport: 'streamable-http', serverName: 'x', url: 'http://localhost' }).startupTimeoutMs, 20000);
+      assert.equal(Config({ transport: 'stdio', serverName: 'x', command: 'node' }).waitForStartup, false);
+      assert.equal(Config({ transport: 'streamable-http', serverName: 'x', url: 'http://localhost' }).waitForStartup, false);
       for (const value of [0, -1, NaN, Infinity, 2147483648]) {
         await assert.rejects(apply({}, { serverName: 'x', startupTimeoutMs: value }), /startupTimeoutMs must be a positive finite number/);
         if (!Number.isNaN(value)) assert.throws(() => Config({ transport: 'stdio', serverName: 'x', command: 'node', startupTimeoutMs: value }));
@@ -199,6 +204,18 @@ describe('MCP entry startup deadline through the real Profile loader', () => {
     expect(result.error).toBeUndefined()
     expect(result.status, result.stderr).toBe(0)
   })
+
+  it('returns profile readiness before a slow MCP server finishes in the background', async () => {
+    const result = await runProfile({ mode: 'delayed', waitForStartup: false })
+    expect(result.status, result.stderr).toBe(0)
+    const readyLine = result.stdout.split('\n').find(line => line.startsWith('PROFILE_READY:'))
+    expect(readyLine).toBeDefined()
+    expect(JSON.parse(readyLine!.slice('PROFILE_READY:'.length))).not.toContain('mcp__stalled__delayed')
+    const backgroundLine = result.stdout.split('\n').find(line => line.startsWith('BACKGROUND_READY:'))
+    expect(backgroundLine).toBeDefined()
+    expect(JSON.parse(backgroundLine!.slice('BACKGROUND_READY:'.length))).toContain('mcp__stalled__delayed')
+    expect(result.stderr).not.toContain('startup deadline exceeded')
+  }, 15_000)
 
   it('contains a tools/list stall after successful initialize and boots a healthy entry', async () => {
     const result = await runProfile()

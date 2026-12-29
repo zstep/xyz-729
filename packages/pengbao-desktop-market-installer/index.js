@@ -255,7 +255,15 @@ export async function stagePnpmRunner(directory) {
   }
 }
 
-export async function ensurePnpmShim(home = dshHome(), options = {}) {
+const pendingPnpmShims = new Map()
+const preparedPnpmShims = new Map()
+
+function hasPnpmShim(directory) {
+  const suffix = process.platform === 'win32' ? '.cmd' : ''
+  return existsSync(join(directory, `pnpm${suffix}`)) && existsSync(join(directory, `node${suffix}`))
+}
+
+async function ensurePnpmShimImpl(home, options) {
   const directory = join(home, '.desktop-bin')
   await mkdir(directory, { recursive: true })
   const pnpmEntry = resolvePnpmEntry()
@@ -356,6 +364,30 @@ export async function ensurePnpmShim(home = dshHome(), options = {}) {
     }
   }
   return directory
+}
+
+/**
+ * Ensure the pnpm/node shims exist without duplicate startup writes. Both
+ * package-services and market-installer mount this service at startup; their
+ * calls share one preparation and later callers reuse a still-present shim.
+ * @param home - Harness home whose `.desktop-bin` holds the shims.
+ * @param options - Optional console-hide bootstrap path.
+ * @returns the shim directory.
+ */
+export function ensurePnpmShim(home = dshHome(), options = {}) {
+  const key = `${home}\0${options.hideConsoleBootstrapPath ?? process.env.DSH_DESKTOP_HIDE_CONSOLE_BOOTSTRAP ?? ''}`
+  const pending = pendingPnpmShims.get(key)
+  if (pending !== undefined) return pending
+  const prepared = preparedPnpmShims.get(key)
+  if (prepared !== undefined && hasPnpmShim(prepared)) return Promise.resolve(prepared)
+  const task = ensurePnpmShimImpl(home, options).then(directory => {
+    preparedPnpmShims.set(key, directory)
+    return directory
+  }).finally(() => {
+    if (pendingPnpmShims.get(key) === task) pendingPnpmShims.delete(key)
+  })
+  pendingPnpmShims.set(key, task)
+  return task
 }
 
 function processPath(environment) {
@@ -865,7 +897,7 @@ export async function apply(ctx) {
     profile
   })
   const hasPackageServices = typeof ctx.get === 'function' && ['desktopProfiles', 'desktopPnpm', 'profileBundlePackageBackend']
-    .some(name => ctx.get(name) !== undefined)
+    .some(name => ctx.get(name, false) !== undefined)
   if (!hasPackageServices) {
     ctx.provide('desktopProfiles', desktopProfiles)
     ctx.provide('desktopPnpm', desktopPnpm)
