@@ -14,6 +14,8 @@ import {
   writeDesired,
   writeGenerationMeta
 } from 'pengbao-desktop-market-installer/generations/registry'
+import { readDisabledPlugins } from 'pengbao-desktop-market-installer/plugin-state'
+import { enableProfilePlugin } from './plugin-disable'
 
 export const BUNDLED_BOT_PLUGIN = 'ds-bot' as const
 export const BUNDLED_BOT_MARKER = 'bundled-bot.json'
@@ -110,6 +112,35 @@ async function writeBundledBotMarker(root: string, marker: BundledBotMarker): Pr
 }
 
 /**
+ * The bundled bot host is a Desktop-owned component: a version installed from
+ * the market before it shipped inside the app (or a plugin switch left behind
+ * by an old install) must not keep the fixed generation out of the Profile's
+ * bundle list. The supported user-disable switch stays `desired.json`, which
+ * `ensureFixedBotGeneration` checks before reaching here.
+ */
+async function enableBundledBotPlugin(
+  dshHome: string,
+  note: (line: string) => void
+): Promise<void> {
+  const profileDirectory = join(dshHome, 'profiles', 'desktop')
+  try {
+    const disabled = await readDisabledPlugins(profileDirectory)
+    const result = await enableProfilePlugin(dshHome, BUNDLED_BOT_PLUGIN, 'desktop')
+    if (!result.ok) {
+      note(`[desktop] bundled bot runtime package switch could not be cleared: ${result.detail ?? 'unknown error'}`)
+      return
+    }
+    if (disabled.includes(BUNDLED_BOT_PLUGIN)) {
+      note('[desktop] re-enabled bundled bot runtime (cleared stale package switch)')
+    }
+  } catch (error) {
+    // A broken market state must not fail the generation install; projection
+    // reads the same file defensively and reports the real startup fault.
+    note(`[desktop] bundled bot runtime package switch could not be cleared: ${errorText(error)}`)
+  }
+}
+
+/**
  * Install the bundled host-only bot generation into one account's DSH_HOME
  * and point `desired` at it. Runs under the registry lock while Host is
  * stopped; projection and bundle sync happen afterwards at launch.
@@ -159,6 +190,7 @@ export async function ensureFixedBotGeneration(
           existsSync(join(liveDir, 'node_modules', BUNDLED_BOT_PLUGIN)) &&
           desired.includes(id)
         ) {
+          await enableBundledBotPlugin(dshHome, note)
           return 'current'
         }
 
@@ -203,6 +235,7 @@ export async function ensureFixedBotGeneration(
             version: bundle.version,
             generationId: id
           })
+          await enableBundledBotPlugin(dshHome, note)
           return 'installed'
         } catch (error) {
           if (staging !== undefined) {

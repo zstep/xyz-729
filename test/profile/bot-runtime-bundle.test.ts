@@ -18,6 +18,7 @@ import {
   registryLayout,
   writeDesired
 } from '../../packages/pengbao-desktop-market-installer/generations/registry'
+import { readDisabledPlugins } from '../../packages/pengbao-desktop-market-installer/plugin-state'
 
 // The shared list is the single source of truth validated at install time.
 const REQUIRED_DEPENDENCIES = (botRuntimeValidation as unknown as {
@@ -118,6 +119,72 @@ describe('bundled bot runtime generation', () => {
     await writeDesired(home, [])
     expect(await ensureFixedBotGeneration(home, bundle, silent)).toBe('disabled')
     expect(await readDesired(home)).toEqual([])
+  })
+
+  it('clears a stale market package switch when installing the bundled bot runtime', async () => {
+    const home = await tempDir('bot-bundle-home-')
+    const bundle = await fakeBundle(await tempDir('bot-bundle-src-'))
+    const profileDir = join(home, 'profiles', 'desktop')
+    await mkdir(join(profileDir, '.dsh-market'), { recursive: true })
+    await writeFile(
+      join(profileDir, '.dsh-market', 'state.json'),
+      JSON.stringify({ disabled: ['ds-bot', 'kip-follow-tracker'], groups: { keep: true } })
+    )
+    const notes: string[] = []
+
+    expect(await ensureFixedBotGeneration(home, bundle, line => notes.push(line))).toBe('installed')
+    expect(await readDisabledPlugins(profileDir)).toEqual(['kip-follow-tracker'])
+    expect(JSON.parse(await readFile(join(profileDir, '.dsh-market', 'state.json'), 'utf8')))
+      .toMatchObject({ groups: { keep: true } })
+    expect(notes).toContain('[desktop] re-enabled bundled bot runtime (cleared stale package switch)')
+
+    await prepareGenerationsForLaunch(home, silent, 'desktop')
+    const manifest = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
+    expect(manifest.dsh.profile.bundles).toContain('ds-bot')
+  })
+
+  it('repairs an already-current bundled bot runtime switched off in the market', async () => {
+    const home = await tempDir('bot-bundle-home-')
+    const bundle = await fakeBundle(await tempDir('bot-bundle-src-'))
+    const profileDir = join(home, 'profiles', 'desktop')
+    expect(await ensureFixedBotGeneration(home, bundle, silent)).toBe('installed')
+    await prepareGenerationsForLaunch(home, silent, 'desktop')
+
+    // A plugin-manager toggle records the shared package switch, and the next
+    // launch projection drops the generation from the composed bundle list.
+    await mkdir(join(profileDir, '.dsh-market'), { recursive: true })
+    await writeFile(
+      join(profileDir, '.dsh-market', 'state.json'),
+      JSON.stringify({ disabled: ['ds-bot'], groups: {} })
+    )
+    await prepareGenerationsForLaunch(home, silent, 'desktop')
+    const broken = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
+    expect(broken.dsh.profile.bundles).not.toContain('ds-bot')
+
+    const notes: string[] = []
+    expect(await ensureFixedBotGeneration(home, bundle, line => notes.push(line))).toBe('current')
+    expect(await readDisabledPlugins(profileDir)).toEqual([])
+    expect(notes).toContain('[desktop] re-enabled bundled bot runtime (cleared stale package switch)')
+
+    await prepareGenerationsForLaunch(home, silent, 'desktop')
+    const repaired = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
+    expect(repaired.dsh.profile.bundles).toContain('ds-bot')
+  })
+
+  it('keeps a desired.json removal disabled instead of clearing its package switch', async () => {
+    const home = await tempDir('bot-bundle-home-')
+    const bundle = await fakeBundle(await tempDir('bot-bundle-src-'))
+    const profileDir = join(home, 'profiles', 'desktop')
+    expect(await ensureFixedBotGeneration(home, bundle, silent)).toBe('installed')
+    await writeDesired(home, [])
+    await mkdir(join(profileDir, '.dsh-market'), { recursive: true })
+    await writeFile(
+      join(profileDir, '.dsh-market', 'state.json'),
+      JSON.stringify({ disabled: ['ds-bot'], groups: {} })
+    )
+
+    expect(await ensureFixedBotGeneration(home, bundle, silent)).toBe('disabled')
+    expect(await readDisabledPlugins(profileDir)).toEqual(['ds-bot'])
   })
 
   it('upgrade_replaces_previous_generation_in_desired', async () => {
