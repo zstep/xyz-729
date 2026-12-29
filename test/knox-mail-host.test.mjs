@@ -80,7 +80,7 @@ describe('Knox mail host plugin', () => {
     expect(mail.attachments[0].fileName).toBe('file.txt')
 
     const attachments = await host.tools.list_attachments.execute({ folder: 'INBOX', mail_seq: 42 }, {})
-    expect(attachments.attachments).toEqual([{ index: 0, fileName: 'file.txt', fileSize: 4, attachType: undefined, fileType: undefined }])
+    expect(attachments.attachments).toEqual([{ index: 0, fileName: 'file.txt', fileSize: 4 }])
   })
 
   it('downloads attachments inside the workspace and rejects path escape', async () => {

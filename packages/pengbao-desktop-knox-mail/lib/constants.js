@@ -50,6 +50,7 @@ export const MAIL_ENDPOINTS = Object.freeze({
   folderRename: '/folders/rename',
   folderRemove: '/folders/remove',
   mailList: '/mails/list',
+  filterSearch: '/filters/search',
   mailSearch: (type) => `/mails/${encodeURIComponent(type)}/search`,
   mailKeyinSearch: '/mails/keyin/search',
   mailRead: '/mails/read',

@@ -106,7 +106,7 @@ function normalizeFolder(folder) {
     totalCount: num(folder.totalCount ?? folder.mailCount ?? folder.totalCnt ?? folder.folderSize ?? folder.count ?? 0),
     unreadCount: num(folder.unreadCount ?? folder.unreadCnt ?? folder.unreadMailCount ?? folder.unread ?? folder.newMailCount ?? 0),
     size: num(folder.folderSize ?? folder.size ?? folder.usedSize ?? 0),
-    type: folder.folderType ?? folder.type ?? undefined,
+    ...((folder.folderType ?? folder.type) === undefined ? {} : { type: folder.folderType ?? folder.type }),
     raw: folder
   }
 }
@@ -141,12 +141,12 @@ function normalizeAttachment(raw, index) {
     filePath,
     pathEcpt: raw.pathEcpt === undefined || raw.pathEcpt === null ? '' : raw.pathEcpt,
     savName,
-    savUser: raw.savUser === undefined ? undefined : str(raw.savUser),
-    savContainer: raw.savContainer === undefined ? undefined : str(raw.savContainer),
-    savPath: raw.savPath === undefined ? undefined : str(raw.savPath),
-    destKind: raw.destKind === undefined ? undefined : str(raw.destKind),
-    url: typeof raw.url === 'string' ? raw.url : undefined,
-    mailID: raw.mailID ?? raw.mailId ?? undefined
+    ...(raw.savUser === undefined ? {} : { savUser: str(raw.savUser) }),
+    ...(raw.savContainer === undefined ? {} : { savContainer: str(raw.savContainer) }),
+    ...(raw.savPath === undefined ? {} : { savPath: str(raw.savPath) }),
+    ...(raw.destKind === undefined ? {} : { destKind: str(raw.destKind) }),
+    ...(typeof raw.url === 'string' ? { url: raw.url } : {}),
+    ...((raw.mailID ?? raw.mailId) === undefined ? {} : { mailID: raw.mailID ?? raw.mailId })
   }
 }
 
@@ -165,10 +165,10 @@ function publicAttachment(item) {
     index: item.index,
     fileName: item.fileName,
     fileSize: item.fileSize,
-    fileType: item.fileType || undefined,
-    attachType: item.attachType || undefined,
-    filePath: item.filePath || undefined,
-    pathEcpt: item.pathEcpt || undefined
+    ...(item.fileType ? { fileType: item.fileType } : {}),
+    ...(item.attachType ? { attachType: item.attachType } : {}),
+    ...(item.filePath ? { filePath: item.filePath } : {}),
+    ...(item.pathEcpt === undefined || item.pathEcpt === null || item.pathEcpt === '' || item.pathEcpt === false ? {} : { pathEcpt: item.pathEcpt })
   }
 }
 
@@ -238,7 +238,7 @@ function normalizeMailHeader(item) {
   const mailID = item.mailID ?? item.mailId
   return {
     id: `${folderId}:${mailSeq}`,
-    mailID: mailID === undefined || mailID === null ? undefined : String(mailID),
+    ...(mailID === undefined || mailID === null ? {} : { mailID: String(mailID) }),
     folderId,
     mailSeq,
     subject: str(item.subject ?? item.title ?? item.reducedSubject ?? item.originalSubject ?? item.subjectText),
@@ -262,10 +262,10 @@ function normalizeMailHeader(item) {
     })),
     size: num(item.realSize ?? item.mailSize ?? item.size ?? item.totalSize ?? 0),
     preview: str(item.contentSummary ?? item.content ?? item.textPreview ?? item.preview ?? item.noteCn),
-    priority: item.priority ?? undefined,
-    docSecuType: item.docSecuType ?? undefined,
-    threadId: item.threadID ?? item.threadId ?? undefined,
-    topMailId: item.topMailID ?? item.topMailId ?? undefined
+    ...(item.priority === undefined || item.priority === null ? {} : { priority: item.priority }),
+    ...(item.docSecuType === undefined || item.docSecuType === null ? {} : { docSecuType: item.docSecuType }),
+    ...((item.threadID ?? item.threadId) === undefined ? {} : { threadId: item.threadID ?? item.threadId }),
+    ...((item.topMailID ?? item.topMailId) === undefined ? {} : { topMailId: item.topMailID ?? item.topMailId })
   }
 }
 
@@ -319,16 +319,16 @@ function normalizeMailDetail(raw) {
     read: bool(raw.openYN ?? raw.open ?? raw.read),
     flagged: bool(raw.importantYN ?? raw.important ?? raw.flagYN ?? raw.flag),
     pinned: bool(raw.pinYN ?? raw.pinned),
-    docSecuType: raw.docSecuType ?? undefined,
-    priority: raw.priority ?? undefined,
+    ...(raw.docSecuType === undefined || raw.docSecuType === null ? {} : { docSecuType: raw.docSecuType }),
+    ...(raw.priority === undefined || raw.priority === null ? {} : { priority: raw.priority }),
     attachments: attachments.map(item => ({
       index: item.index,
       fileName: item.fileName,
       fileSize: item.fileSize,
-      fileType: item.fileType || undefined,
-      attachType: item.attachType || undefined,
-      filePath: item.filePath || undefined,
-      pathEcpt: item.pathEcpt || undefined,
+      ...(item.fileType ? { fileType: item.fileType } : {}),
+      ...(item.attachType ? { attachType: item.attachType } : {}),
+      ...(item.filePath ? { filePath: item.filePath } : {}),
+      ...(item.pathEcpt === undefined || item.pathEcpt === null || item.pathEcpt === '' || item.pathEcpt === false ? {} : { pathEcpt: item.pathEcpt }),
       ...(item.savName ? { savName: item.savName } : {}),
       ...(item.savUser !== undefined ? { savUser: item.savUser } : {}),
       ...(item.savContainer !== undefined ? { savContainer: item.savContainer } : {}),
@@ -340,9 +340,9 @@ function normalizeMailDetail(raw) {
     bodyHtml: html,
     bodyText: text,
     markdown,
-    mailID: raw.mailID ?? raw.mailId ?? undefined,
-    externalYN: raw.externalYN ?? undefined,
-    noteText: raw.noteText ?? undefined
+    ...((raw.mailID ?? raw.mailId) === undefined ? {} : { mailID: raw.mailID ?? raw.mailId }),
+    ...(raw.externalYN === undefined ? {} : { externalYN: raw.externalYN }),
+    ...(raw.noteText === undefined ? {} : { noteText: raw.noteText })
   }
 }
 
@@ -580,11 +580,13 @@ export function createKnoxApi(options = {}) {
       count,
       pageNavigation: 'S'
     }
-    const raw = await callJson('POST', MAIL_ENDPOINTS.mailList, {
-      query: { form: listOptions.form ?? 'lnb' },
-      body,
-      label: 'mails/list'
-    })
+    const raw = filterVOList.length > 0
+      ? await callJson('POST', MAIL_ENDPOINTS.filterSearch, { body, label: 'filters/search' })
+      : await callJson('POST', MAIL_ENDPOINTS.mailList, {
+          query: { form: listOptions.form ?? 'lnb' },
+          body,
+          label: 'mails/list'
+        })
     const normalized = normalizeMailList(raw)
     return { ...normalized, folderId, page: pageNo, limit: count }
   }
@@ -809,13 +811,42 @@ export function createKnoxApi(options = {}) {
   }
 
   async function resolveCurrentUserId(composeResponse) {
-    const id = composeResponse?.userProfile?.userId
+    const id = composeResponse?.userProfile?.userId ?? composeResponse?.userId
     if (typeof id === 'string' && id !== '') return id
     try {
       const info = await userInfo()
       return str(info?.resourceVOModel?.userID ?? info?.resourceVOModel?.userId ?? info?.userProfile?.userId)
     } catch {
       return ''
+    }
+  }
+
+  function composeHasSenderEmail(composeResponse, options) {
+    if (typeof options.from === 'string' && options.from.trim() !== '') return true
+    const user = composeResponse?.userProfile
+    if (isObject(user) && (typeof user.emailAddr === 'string' && user.emailAddr !== '' || typeof user.email === 'string' && user.email !== '')) return true
+    const commonFrom = composeResponse?.domainModel?.common?.from
+    if (typeof commonFrom === 'string' && commonFrom.includes('@')) return true
+    if (isObject(commonFrom) && typeof commonFrom.email === 'string' && commonFrom.email !== '') return true
+    const resource = composeResponse?.resourceVOModel
+    if (isObject(resource) && typeof resource.email === 'string' && resource.email !== '') return true
+    const policy = composeResponse?.viewModel?.mailPolicy
+    if (isObject(policy)) {
+      if (Array.isArray(policy.usingDomains) && policy.usingDomains.some(item => isObject(item) && typeof item.address === 'string' && item.address.includes('@'))) return true
+      if (typeof policy.defaultUseSendEmail === 'string' && policy.defaultUseSendEmail.includes('@')) return true
+      if (typeof policy.senderEmailAddress === 'string' && policy.senderEmailAddress.includes('@')) return true
+    }
+    return false
+  }
+
+  async function ensureComposeSender(composeResponse, options) {
+    if (composeHasSenderEmail(composeResponse, options)) return composeResponse
+    try {
+      const info = await userInfo()
+      const resource = isObject(info?.resourceVOModel) ? info.resourceVOModel : isObject(info?.resource) ? info.resource : info
+      return { ...composeResponse, resourceVOModel: resource }
+    } catch {
+      return composeResponse
     }
   }
 
@@ -849,11 +880,17 @@ export function createKnoxApi(options = {}) {
 
   async function sendPrepared(composeParams, options, endpoint) {
     const composeResponse = await composeMail(composeParams)
-    const userId = await resolveCurrentUserId(composeResponse)
+    const withSender = await ensureComposeSender(composeResponse, options)
+    const userId = await resolveCurrentUserId(withSender)
     const uploaded = await uploadAllAttachments(options.attachments, userId)
-    const payload = buildSendPayload(composeResponse, { ...options, sendType: endpoint === MAIL_ENDPOINTS.mailDraftSave ? 'SAVE' : 'SEND' }, uploaded)
+    const payload = buildSendPayload(withSender, {
+      ...options,
+      userId,
+      query: { ...(isObject(options.query) ? options.query : {}), userId },
+      sendType: endpoint === MAIL_ENDPOINTS.mailDraftSave ? 'SAVE' : 'SEND'
+    }, uploaded)
     const raw = await callJson('POST', endpoint, { body: payload, label: endpoint })
-    return { ok: true, response: raw, payload, compose: composeResponse, uploaded }
+    return { ok: true, response: raw, payload, compose: withSender, uploaded }
   }
 
   async function sendMail(options = {}) {
@@ -928,7 +965,7 @@ export function createKnoxApi(options = {}) {
       ...result,
       draft: isObject(response)
         ? { folderId: num(response.folderID ?? response.folderId ?? FOLDER.DRAFTS), mailSeq: num(response.mailSeq ?? response.seq), draftYN: response.draftYN }
-        : undefined
+        : null
     }
   }
 
