@@ -42,11 +42,20 @@ describe('ecombus connector client bundle contract', () => {
       }
     })
     expect(manifest.dsh?.client?.platform).toBe('web')
-    expect(manifest.dsh.client.inject).toEqual(expect.arrayContaining(['@deepseek-ai/dsh-client-locale']))
+    expect(manifest.dsh.client.inject).toEqual(expect.arrayContaining([
+      '@deepseek-ai/dsh-client-locale',
+      '@deepseek-ai/dsh-client-ui-conversation',
+      '@deepseek-ai/dsh-api-session-controller'
+    ]))
 
     const source = await readFile(path.join(projectRoot, 'packages/pengbao-desktop-ecombus/client.js'), 'utf8')
     expect(source).toContain('window.__ModuleLoader__.load({')
     expect(source).toMatch(/id:\s*'pengbao-desktop-ecombus'/)
+    expect(source).toContain('conversation.chat.node')
+    expect(source).toContain('ecombus-confirm-card')
+    expect(source).toContain('pending_confirmation')
+    expect(source).toContain('preview_action')
+    expect(source).toContain('execute_action')
     const requires = [...new Set([...source.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/gu)].map(match => match[1]))]
     expect(requires).toEqual(['react'])
 
@@ -67,13 +76,27 @@ describe('ecombus connector client bundle contract', () => {
       throw new Error(`unexpected require ${name}`)
     })
     expect(typeof plugin.apply).toBe('function')
-    expect(plugin.inject).toEqual(['slots', 'locale'])
+    expect(plugin.inject).toEqual(['slots', 'locale', 'uiConversation', 'sessions'])
 
     const registrations = []
+    const definitions = []
+    const prompts = []
     const locale = fakeLocale('zh-CN')
+    const sessions = {
+      binding: sessionId => ({
+        session: {
+          prompt: vi.fn(async (blocks, mode) => {
+            prompts.push({ sessionId, blocks, mode })
+            return { ok: true }
+          })
+        }
+      })
+    }
     const ctx = {
       locale,
       effect: setup => setup(),
+      get: name => (name === 'sessions' ? sessions : undefined),
+      uiConversation: { events: { register: value => { definitions.push(value); return () => undefined } } },
       slots: {
         inject: (_name, callback) => callback(),
         register: (config, component) => {
@@ -83,8 +106,10 @@ describe('ecombus connector client bundle contract', () => {
       }
     }
     plugin.apply(ctx)
-    expect(registrations).toHaveLength(1)
-    const registration = registrations[0]
+    expect(registrations).toHaveLength(2)
+    expect(definitions).toHaveLength(1)
+    expect(definitions[0]).toMatchObject({ kind: 'ecombus-confirm-card', target: 'chat' })
+    const registration = registrations.find(entry => entry.config.name === 'connectors.connector')
     expect(registration.config).toMatchObject({
       name: 'connectors.connector',
       key: 'ecombus',
@@ -95,6 +120,20 @@ describe('ecombus connector client bundle contract', () => {
     expect(injected.t('title')).toBe('ecombus')
     locale.setActive('en-US')
     expect(injected.t('statusConnected')).toBe('Authorized')
+
+    const cardRegistration = registrations.find(entry => entry.config.name === 'conversation.chat.node')
+    expect(cardRegistration.config).toMatchObject({
+      name: 'conversation.chat.node',
+      key: 'ecombus-confirm-card',
+      locale: 'pengbao-desktop-ecombus'
+    })
+    const cardInjected = cardRegistration.config.inject('session-1')
+    expect(typeof cardInjected.api.getPending).toBe('function')
+    expect(typeof cardInjected.api.confirmPending).toBe('function')
+    expect(typeof cardInjected.api.cancelPending).toBe('function')
+    expect(cardInjected.t('confirmAction')).toBe('Confirm')
+    await cardInjected.sendPrompt('hello')
+    expect(prompts).toEqual([{ sessionId: 'session-1', blocks: [{ type: 'text', text: 'hello' }], mode: 'queue' }])
   })
 
   it('renders the unconnected state clearly in both languages', () => {

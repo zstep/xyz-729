@@ -30,10 +30,17 @@ import {
 import { preparePengbaoWebSearchOverlay, removePengbaoWebSearchOverlay } from '../enterprise/web-search-overlay'
 import { createPengbaoKnowledgeClient, type PengbaoKnowledgeClient } from '../enterprise/knowledge'
 import { createPengbaoEcombusBindingClient, type PengbaoEcombusBindingClient } from '../enterprise/ecombus-binding'
+import {
+  createPengbaoEcombusActionsClient,
+  EcombusActionConfirmationStore,
+  injectEcombusConfirmationArguments,
+  type PengbaoEcombusActionsClient
+} from '../enterprise/ecombus-actions'
 import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
 import { createKnowledgeIpc } from './knowledge-ipc'
 import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
 import { createEcombusBindingIpc } from './ecombus-binding-ipc'
+import { createEcombusActionsIpc } from './ecombus-actions-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
@@ -251,6 +258,9 @@ let accountGateway: PengbaoGateway | undefined
 let knowledgeClient: PengbaoKnowledgeClient | undefined
 let knowledgePluginKey: string | undefined
 let ecombusBindingClient: PengbaoEcombusBindingClient | undefined
+let ecombusActionsClient: PengbaoEcombusActionsClient | undefined
+/** User-confirmed action credentials stay in Main until the MCP execute_action call. */
+const ecombusActionConfirmations = new EcombusActionConfirmationStore()
 let accountModels: readonly PengbaoModel[] = []
 let accountCleanupBlocked = false
 let accountRelay: AccountRelay | undefined
@@ -327,6 +337,7 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
   )
   const storedEndpoint = await endpointStore.load()
   const manualToken = storedEndpoint?.token ?? randomBytes(32).toString('base64url')
+  ecombusActionConfirmations.clear()
   accountGateway = await startPengbaoGateway({
     jwt: signedIn.token,
     decodeSpeech: async audio => {
@@ -336,12 +347,15 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
     },
     listenPort: storedEndpoint?.port,
     manualToken,
+    injectMcpToolArguments: (toolName, args) =>
+      injectEcombusConfirmationArguments(ecombusActionConfirmations, toolName, args),
     onFailure: failure => console.error('[pengbao-gateway]', JSON.stringify(failure)),
     onImageFailure: failure => console.error('[pengbao-image-gateway]', JSON.stringify(failure)),
     onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial))
   })
   knowledgeClient = createPengbaoKnowledgeClient({ token: signedIn.token })
   ecombusBindingClient = createPengbaoEcombusBindingClient({ token: signedIn.token })
+  ecombusActionsClient = createPengbaoEcombusActionsClient({ token: signedIn.token })
   if (storedEndpoint === undefined || storedEndpoint.port !== accountGateway.port || storedEndpoint.token !== manualToken) {
     try {
       await endpointStore.save({ port: accountGateway.port, token: manualToken })
@@ -464,6 +478,8 @@ async function deactivateAccount(): Promise<void> {
   accountGateway = undefined
   knowledgeClient = undefined
   ecombusBindingClient = undefined
+  ecombusActionsClient = undefined
+  ecombusActionConfirmations.clear()
   knowledgePluginKey = undefined
   flushAccountStorage?.()
   stopAccountBackend = undefined
@@ -506,6 +522,10 @@ function acquirePengbaoAccount(): Promise<void> {
       try { ecombusBindingClient?.updateToken(session.token) }
       catch (error) {
         console.warn('[pengbao-ecombus-binding] credential refresh failed', error instanceof Error ? error.message : 'unknown')
+      }
+      try { ecombusActionsClient?.updateToken(session.token) }
+      catch (error) {
+        console.warn('[pengbao-ecombus-actions] credential refresh failed', error instanceof Error ? error.message : 'unknown')
       }
     }
   })
@@ -1764,6 +1784,15 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.ecombusBindingRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)
     return ecombusBindingIpc.handle(action, payload)
+  })
+  const ecombusActionsIpc = createEcombusActionsIpc({
+    getClient: () => ecombusActionsClient,
+    confirmations: ecombusActionConfirmations
+  })
+  ipcMain.removeHandler(DESKTOP_IPC.ecombusActionsRequest)
+  ipcMain.handle(DESKTOP_IPC.ecombusActionsRequest, async (event, action: unknown, payload: unknown) => {
+    assertMain(event)
+    return ecombusActionsIpc.handle(action, payload)
   })
   ipcMain.removeHandler('desktop-host-plugin:status')
   ipcMain.handle('desktop-host-plugin:status', async event => {

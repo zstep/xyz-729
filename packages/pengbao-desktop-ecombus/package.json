@@ -1,7 +1,7 @@
 {
   "name": "pengbao-desktop-ecombus",
   "version": "0.1.0",
-  "description": "Pengbao ecombus connector: account binding UI in the Connectors tab for DSH Desktop.",
+  "description": "Pengbao ecombus connector: account binding UI and pending action confirmation cards for DSH Desktop.",
   "private": true,
   "type": "module",
   "main": "./index.js",
@@ -14,7 +14,9 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-session-controller"
       ]
     }
   },

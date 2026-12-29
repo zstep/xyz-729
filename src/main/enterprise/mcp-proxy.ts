@@ -25,6 +25,13 @@ export interface PengbaoMcpProxyOptions {
   timeoutMs?: number
   /** Gateway authority (`127.0.0.1:<port>`) or a getter for the authority bound at listen time. */
   allowedAuthority?: string | (() => string)
+  /**
+   * Optional host-side argument rewrite for one MCP tools/call request. The
+   * callback returns the new arguments object to forward, or undefined to keep
+   * the original body untouched. Used to attach user-confirmed action
+   * credentials without exposing them to the model.
+   */
+  injectToolArguments?: (toolName: string, args: Record<string, unknown>) => Record<string, unknown> | undefined
 }
 
 export interface PengbaoMcpProxy {
@@ -148,6 +155,44 @@ function readBody(req: IncomingMessage, limit: number, signal: AbortSignal): Pro
   })
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Rewrite matching tools/call arguments in one JSON-RPC body. Anything that
+ * is not a matching call (batches, other methods, malformed bodies) either
+ * keeps its own message verbatim or is forwarded byte-for-byte.
+ */
+function rewriteToolCallBody(
+  body: Buffer,
+  inject: PengbaoMcpProxyOptions['injectToolArguments']
+): Buffer {
+  if (inject === undefined || body.length === 0) return body
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body.toString('utf8')) as unknown
+  } catch {
+    return body
+  }
+  let changed = false
+  const rewriteMessage = (message: unknown): unknown => {
+    if (!isRecord(message) || message.method !== 'tools/call') return message
+    const params = message.params
+    if (!isRecord(params) || typeof params.name !== 'string') return message
+    const rawArgs = params.arguments
+    if (rawArgs !== undefined && !isRecord(rawArgs)) return message
+    const current = rawArgs === undefined ? {} : rawArgs
+    const next = inject(params.name, current)
+    if (next === undefined || next === current) return message
+    changed = true
+    return { ...message, params: { ...params, arguments: next } }
+  }
+  const rewritten = Array.isArray(parsed) ? parsed.map(rewriteMessage) : rewriteMessage(parsed)
+  if (!changed) return body
+  return Buffer.from(JSON.stringify(rewritten), 'utf8')
+}
+
 export function createMcpProxy(options: PengbaoMcpProxyOptions): PengbaoMcpProxy {
   const upstreamUrl = fixedUpstreamUrl(options.upstreamUrl)
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
@@ -235,6 +280,9 @@ export function createMcpProxy(options: PengbaoMcpProxyOptions): PengbaoMcpProxy
       const method = req.method
       const body = method === 'GET' ? undefined : await readBody(req, maxBodyBytes, controller.signal)
       controller.signal.throwIfAborted()
+      const forwardedBody = method === 'POST' && body !== undefined
+        ? rewriteToolCallBody(body, options.injectToolArguments)
+        : body
 
       const query = queryIndex === -1 ? '' : rawUrl.slice(queryIndex + 1)
       const target = `${upstreamUrl}${query.length > 0 ? `?${query}` : ''}`
@@ -251,7 +299,7 @@ export function createMcpProxy(options: PengbaoMcpProxyOptions): PengbaoMcpProxy
         credentials: 'omit',
         signal: controller.signal,
         headers,
-        ...(body !== undefined && body.length > 0 ? { body: new Uint8Array(body) } : {})
+        ...(forwardedBody !== undefined && forwardedBody.length > 0 ? { body: new Uint8Array(forwardedBody) } : {})
       })
       // A transport that completes after cancellation must not leave its body open.
       void operation.then(upstream => {

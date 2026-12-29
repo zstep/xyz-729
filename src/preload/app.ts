@@ -114,6 +114,9 @@ const desktopBridge: {
   ecombusBinding?: {
     request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, status?: number }>
   }
+  ecombusActions?: {
+    request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string, status?: number }>
+  }
   publishHtmlWorkspace?: (
     path: string,
     read: ShareWorkspaceRead,
@@ -224,6 +227,15 @@ if (appDocument) {
       ok: boolean
       result?: unknown
       error?: string
+      status?: number
+    }>
+  }
+  desktopBridge.ecombusActions = {
+    request: (action, payload) => ipcRenderer.invoke(DESKTOP_IPC.ecombusActionsRequest, action, payload) as Promise<{
+      ok: boolean
+      result?: unknown
+      error?: string
+      code?: string
       status?: number
     }>
   }
