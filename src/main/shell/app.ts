@@ -32,6 +32,7 @@ import { createPengbaoKnowledgeClient, type PengbaoKnowledgeClient } from '../en
 import { createPengbaoEcombusBindingClient, type PengbaoEcombusBindingClient } from '../enterprise/ecombus-binding'
 import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
 import { createKnowledgeIpc } from './knowledge-ipc'
+import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
 import { createEcombusBindingIpc } from './ecombus-binding-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
@@ -1748,6 +1749,15 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.knowledgeRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)
     return knowledgeIpc.handle(action, payload)
+  })
+  const knoxMailIpc = createKnoxMailIpc({
+    runCli: createNodeCliRunner({ resolveCli: () => resolveKnoxMailCli(import.meta.url) }),
+    dshHome
+  })
+  ipcMain.removeHandler(DESKTOP_IPC.knoxMailRequest)
+  ipcMain.handle(DESKTOP_IPC.knoxMailRequest, async (event, action: unknown, payload: unknown) => {
+    assertMain(event)
+    return knoxMailIpc.handle(action, payload)
   })
   const ecombusBindingIpc = createEcombusBindingIpc(() => ecombusBindingClient)
   ipcMain.removeHandler(DESKTOP_IPC.ecombusBindingRequest)

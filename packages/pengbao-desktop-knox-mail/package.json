@@ -1,0 +1,24 @@
+{
+  "name": "pengbao-desktop-knox-mail",
+  "version": "0.1.0",
+  "description": "Knox Mail CLI and host tools for Samsung Knox Portal (kor3.samsung.net) company mail on Pengbao AI Desktop.",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "bin": {
+    "knox-mail": "./bin/knox-mail.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./cli": "./bin/knox-mail.mjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "playwright-core": "1.64.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4 || ^4.0.6-alpha.1 || ^4.1.0 || 4.2.0-alpha.2 || 4.2.0-alpha.3 || 4.2.0",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.3 || 0.2.3-alpha.4 || 0.3.0-rc.1 || 0.3.0-rc.2"
+  },
+  "license": "MIT"
+}

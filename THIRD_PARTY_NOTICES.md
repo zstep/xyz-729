@@ -76,3 +76,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Playwright (playwright-core)
+
+Copyright (c) Microsoft Corporation.
+
+Apache License, Version 2.0. 根依赖 `playwright-core@1.64.1` 用于 Knox Mail 独立浏览器 profile 的登录与无头 API 访问；随 npm 包保留的 `LICENSE` 文件位于 `node_modules/playwright-core/LICENSE`。

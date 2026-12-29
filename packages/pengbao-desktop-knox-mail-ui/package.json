@@ -1,0 +1,27 @@
+{
+  "name": "pengbao-desktop-knox-mail-ui",
+  "version": "0.1.0",
+  "description": "Knox Mail settings section for Pengbao AI Desktop. Kept in a separate always-mounted package so the page can re-enable the toggled host tool plugin.",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-modules",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4 || ^4.0.6-alpha.1 || ^4.1.0 || 4.2.0-alpha.2 || 4.2.0-alpha.3 || 4.2.0"
+  },
+  "license": "MIT"
+}
