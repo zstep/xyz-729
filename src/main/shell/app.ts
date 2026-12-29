@@ -31,6 +31,7 @@ import { preparePengbaoWebSearchOverlay, removePengbaoWebSearchOverlay } from '.
 import { createPengbaoKnowledgeClient, type PengbaoKnowledgeClient } from '../enterprise/knowledge'
 import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
 import { createKnowledgeIpc } from './knowledge-ipc'
+import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
@@ -1735,6 +1736,14 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.knowledgeRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)
     return knowledgeIpc.handle(action, payload)
+  })
+  const knoxMailIpc = createKnoxMailIpc({
+    runCli: createNodeCliRunner({ resolveCli: () => resolveKnoxMailCli(import.meta.url) })
+  })
+  ipcMain.removeHandler(DESKTOP_IPC.knoxMailRequest)
+  ipcMain.handle(DESKTOP_IPC.knoxMailRequest, async (event, action: unknown, payload: unknown) => {
+    assertMain(event)
+    return knoxMailIpc.handle(action, payload)
   })
   ipcMain.removeHandler('desktop-host-plugin:status')
   ipcMain.handle('desktop-host-plugin:status', async event => {

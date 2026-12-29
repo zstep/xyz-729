@@ -26,7 +26,7 @@ function declaredHostPluginRows(metadata: unknown): DesktopInsertRow[] {
   // Pengbao's built-ins and the desktop bots host have their own composition
   // and disable rules. The Studio wrapper is installation-resolved but is
   // mounted by the Profile.
-  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots', 'pengbao-desktop-knowledge'])
+  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots', 'pengbao-desktop-knowledge', 'pengbao-desktop-knox-mail'])
   return (parseDeclaredHostPlugins(metadata) ?? [])
     .filter(name => !managed.has(name))
     .map(name => ({ id: name, name }))
@@ -118,6 +118,9 @@ function desktopNormalRows(): DesktopInsertRow[] {
     // Knowledge library panel and conversation citation views. The host half
     // only exposes the client manifest; data requests go through main IPC.
     { id: 'pengbao-desktop-knowledge', name: 'pengbao-desktop-knowledge' },
+    // Samsung Knox Portal company mailbox tools and settings section. The host
+    // registers mailbox tools; login state/status requests go through main IPC.
+    { id: 'pengbao-desktop-knox-mail', name: 'pengbao-desktop-knox-mail' },
     // Official WeKnora retrieval plugin pointed at the Pengbao read-only
     // adapter. The per-account read-only plugin key is injected by main through
     // WEKNORA_API_KEY; no agentId is configured because custom agents bypass
