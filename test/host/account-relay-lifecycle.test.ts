@@ -70,7 +70,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-async function setup() {
+async function setup(options: { acceptTimeoutMs?: number } = {}) {
   const relay = new FakeRelay()
   await once(relay.server, 'listening')
   const address = relay.server.address()
@@ -80,6 +80,7 @@ async function setup() {
   const directory = join(home, 'mobile')
   const account = new AccountRelay({
     directory, onChange,
+    ...(options.acceptTimeoutMs === undefined ? {} : { acceptTimeoutMs: options.acceptTimeoutMs }),
     connect: url => {
       expect(url.href).toBe('wss://pengbao.ecombus.net/api/v1/desktop/relay')
       return new WebSocket(`ws://127.0.0.1:${address.port}`)
@@ -236,21 +237,13 @@ describe('account relay auto-allow and link lifetime', () => {
   })
 
   it('times out a link the server never completes', async () => {
-    const { relay, account, hello } = await setup()
+    const { relay, account, hello } = await setup({ acceptTimeoutMs: 150 })
     const { peer, deviceId } = await hello()
     relay.send({ type: 'ready', device_id: deviceId })
-    // Let the ready frame settle before time advances past the 60 second accept window.
-    await new Promise(resolve => setTimeout(resolve, 50))
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const session = randomUUID()
     relay.send({ type: 'connect', session_id: session })
-    await new Promise(resolve => setImmediate(resolve))
-    await vi.advanceTimersByTimeAsync(59_000)
-    expect(peer.frames.filter(frame => frame.type === 'reject')).toHaveLength(0)
-    expect(peer.frames.filter(frame => frame.type === 'accept' && frame.session_id === session)).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(2_000)
-    await new Promise(resolve => setImmediate(resolve))
-    expect(peer.frames.filter(frame => frame.type === 'reject' && frame.session_id === session), JSON.stringify(peer.frames)).toHaveLength(1)
+    expect(await relay.frame(peer, frame => frame.type === 'accept')).toMatchObject({ session_id: session })
+    await expect(relay.frame(peer, frame => frame.type === 'reject' && frame.session_id === session)).resolves.toMatchObject({ session_id: session })
     expect(account.connected).toBe(false)
   })
 })

@@ -21,6 +21,8 @@ interface RelayOptions {
   directory: string
   onChange: (connected: boolean) => void
   connect?: (url: URL) => WebSocket
+  /** Seconds-scale acceptance window before a pending phone link is refused. */
+  acceptTimeoutMs?: number
 }
 
 interface Link {
@@ -236,7 +238,7 @@ export class AccountRelay {
       if (this.links.size >= MAX_LINKS) return this.send({ type: 'reject', session_id: id })
       const pending: Link = {
         abort: new AbortController(), incoming: 0, outgoing: 0,
-        timer: setTimeout(() => this.remove(id, true), 60_000)
+        timer: setTimeout(() => this.remove(id, true), this.options.acceptTimeoutMs ?? 60_000)
       }
       this.links.set(id, pending)
       // Same-account phones are allowed while this desktop is signed in and
