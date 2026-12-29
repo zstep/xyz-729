@@ -87,6 +87,11 @@
     - id: pengbao-desktop-openui
       name: pengbao-desktop-openui
 
+    # ecombus connector binding UI for the Connectors tab; binding requests
+    # go through the desktop main-process bridge.
+    - id: pengbao-desktop-ecombus
+      name: pengbao-desktop-ecombus
+
     # DSH PPT owns one direct PPTD workflow and one standard Composer client.
     # The package contains no Tencent editor runtime or SlideP route.
     - id: dsh-ppt-composer
