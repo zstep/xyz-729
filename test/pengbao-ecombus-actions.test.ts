@@ -404,7 +404,7 @@ describe('ecombus actions IPC', () => {
           title: '销售单审核通过',
           risk: 'medium' as const,
           summary: pending!.summary,
-          expiresAt: '2026-12-29T10:04:00+00:00',
+          expiresAt: '2099-12-29T10:04:00+00:00',
           requiresApproval: false,
           approved: false
         },
