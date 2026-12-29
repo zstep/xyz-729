@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { openBrowserKnoxClient } from './lib/browser.js'
 import { normalizeUserInfoPayload } from './lib/knox-api.js'
+import { toLosslessJson } from './lib/lossless-json.js'
 import { resolveProfileDir } from './lib/profile.js'
 
 export const name = 'pengbao-desktop-knox-mail'
@@ -300,8 +301,8 @@ export function createKnoxMailHost(options = {}) {
           index: item.index,
           fileName: item.fileName,
           fileSize: item.fileSize,
-          attachType: item.attachType,
-          fileType: item.fileType
+          ...(item.attachType === undefined || item.attachType === null ? {} : { attachType: item.attachType }),
+          ...(item.fileType === undefined || item.fileType === null ? {} : { fileType: item.fileType })
         }))
       }
     }
@@ -606,6 +607,18 @@ export function createKnoxMailHost(options = {}) {
       })
     }
   })
+
+  // DSH's tool runtime rejects non-lossless JSON (undefined properties, sparse
+  // arrays, NaN, class instances, ...). Normalize every tool's result once at
+  // this boundary so API payload quirks cannot fail model-facing tool calls.
+  for (const [toolName, tool] of Object.entries(tools)) {
+    tools[toolName] = {
+      ...tool,
+      async execute(args, exec) {
+        return toLosslessJson(await tool.execute(args, exec))
+      }
+    }
+  }
 
   return { tools, withApi, profileDir }
 }

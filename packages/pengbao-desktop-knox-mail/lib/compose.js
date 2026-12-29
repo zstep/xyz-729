@@ -143,6 +143,15 @@ function senderEmailOf(composeResponse, options) {
   if (isObject(commonFrom) && typeof commonFrom.email === 'string') return commonFrom.email
   const resource = composeResponse?.resourceVOModel
   if (isObject(resource) && typeof resource.email === 'string') return resource.email
+  const policy = composeResponse?.viewModel?.mailPolicy
+  if (isObject(policy)) {
+    const domains = Array.isArray(policy.usingDomains) ? policy.usingDomains : []
+    const preferred = domains.find(item => isObject(item) && item.type === 'MAIN_ADDRESS' && typeof item.address === 'string' && item.address.includes('@'))
+      ?? domains.find(item => isObject(item) && typeof item.address === 'string' && item.address.includes('@'))
+    if (preferred) return preferred.address
+    if (typeof policy.defaultUseSendEmail === 'string' && policy.defaultUseSendEmail.includes('@')) return policy.defaultUseSendEmail
+    if (typeof policy.senderEmailAddress === 'string' && policy.senderEmailAddress.includes('@')) return policy.senderEmailAddress
+  }
   return ''
 }
 
@@ -165,7 +174,7 @@ export function buildSendPayload(composeResponse, options = {}, uploadedAttachme
   const recipients = buildRecipients(options, response)
 
   const fromEmail = senderEmailOf(response, options)
-  const userId = str(userProfile.userId ?? query.userId)
+  const userId = str(userProfile.userId ?? response.userId ?? query.userId ?? options.userId)
   const from = {
     email: fromEmail,
     ...(userId === '' ? {} : { userID: userId, sendrIndiVal: `${userId}<${fromEmail}>` }),

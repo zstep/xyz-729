@@ -96,7 +96,7 @@ describe('Knox mail REST API client', () => {
         }]
       }]
     }))
-    const result = await api.listMails({ folder: 'INBOX', page: 2, limit: 10, unread: true })
+    const result = await api.listMails({ folder: 'INBOX', page: 2, limit: 10 })
     const request = requests[0]
     expect(request.url).toContain('/mail/rest/v1/mails/list?form=lnb')
     expect(jsonBody(request)).toEqual({
@@ -104,7 +104,7 @@ describe('Knox mail REST API client', () => {
       sortOrder: false,
       sortType: 'DATE',
       currentPage: 2,
-      filterVOList: [{ filterType: 'OPEN', filterValue: 'N' }],
+      filterVOList: [],
       folderID: 1,
       subFolderCheck: false,
       searchVOList: [],
@@ -136,6 +136,17 @@ describe('Knox mail REST API client', () => {
     expect(result.mails[0].attachments).toEqual([
       { index: 0, fileName: 'report.pdf', fileSize: 1024, attachType: 'server' }
     ])
+    expect('threadId' in result.mails[0]).toBe(false)
+    expect('docSecuType' in result.mails[0]).toBe(false)
+
+    await api.listMails({ folder: 'INBOX', limit: 10, unread: true })
+    const filtered = requests[1]
+    expect(filtered.url).toBe('https://kor3.samsung.net/mail/rest/v1/filters/search')
+    expect(jsonBody(filtered)).toMatchObject({
+      folderID: 1,
+      count: 10,
+      filterVOList: [{ filterType: 'OPEN', filterValue: 'N' }]
+    })
   })
 
   it('searches with keyin search and supports simple/detail fallback modes', async () => {
@@ -308,6 +319,46 @@ describe('Knox mail REST API client', () => {
     })
     expect(body.contentText).toContain('line1<br>line2')
     expect(result.response).toEqual({ mailID: '9001', resultStr: 'OK' })
+  })
+
+  it('derives the sender from the real compose viewModel and top-level userId', async () => {
+    const composeResponse = {
+      userId: 'jianping.z',
+      domainModel: {
+        common: null,
+        mail: { contentType: 'MIME', originalFolderID: 0, originalMailSeq: 0, preFolderID: 0, preMailSeq: 0, processCode: 'NONE', topMailID: null, originalMessageID: null, drmOption: {} },
+        recipients: null,
+        contents: null,
+        attachments: null
+      },
+      viewModel: {
+        mailPolicy: {
+          usingDomains: [{ type: 'MAIN_ADDRESS', address: 'jianping.z@cheilpengtai.com' }],
+          defaultUseSendEmail: '',
+          senderEmailAddress: null
+        }
+      }
+    }
+    const { api, requests } = createMockApi(async url => {
+      if (url.includes('/mails/editor/compose')) return composeResponse
+      if (url.includes('/mails/send')) return { mailID: '9004', resultStr: 'OK' }
+      throw new Error(`unexpected ${url}`)
+    })
+    await api.sendMail({ to: 'jianping.z@cheilpengtai.com', subject: 'Test', body: 'Hello' })
+    expect(requests.some(request => request.url.includes('/menu/userInfoJson'))).toBe(false)
+    const body = jsonBody(requests.at(-1))
+    expect(body).toMatchObject({
+      subject: 'Test',
+      contentType: 'MIME',
+      docSecuType: 'PERSONAL',
+      from: {
+        email: 'jianping.z@cheilpengtai.com',
+        userID: 'jianping.z',
+        sendrIndiVal: 'jianping.z<jianping.z@cheilpengtai.com>'
+      },
+      recipients: [{ email: 'jianping.z@cheilpengtai.com', recipientType: 'TO' }]
+    })
+    expect(body.fromModule).toBeUndefined()
   })
 
   it('replies to sender (or all recipients) without including the current user', async () => {

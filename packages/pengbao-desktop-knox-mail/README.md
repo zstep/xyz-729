@@ -83,6 +83,7 @@ knox-mail restore 5:12345 --to INBOX
   - 写操作：`send_mail`、`reply_mail`、`forward_mail`、`draft_mail`、`move_mail`、`copy_mail`、`delete_mail`、`mark_read`、`flag_mail`、`spam_mail`
 - 写操作通过 `tools/pre-execute` 返回 `ask`，沿用桌面端审批/权限机制，由用户确认后执行；只读工具直接运行。
 - 每次工具调用在串行队列内打开独立 profile 的无头浏览器上下文、完成请求后立即关闭；profile 由文件锁保护，避免与登录窗口并发写入同一 Chromium profile。
+- 16 个宿主工具在 `execute` 输出边界统一做 lossless JSON 净化（递归去除 `undefined` 键、数组空洞/undefined 转 `null`、`NaN/±Infinity/-0` 转合法 JSON 数值、`BigInt` 转字符串、非 plain 对象转 plain/字符串、循环引用转字符串），避免 DSH 工具注册表报 `value is not lossless JSON`。
 - 设置页状态查询与「打开登录窗口」经 preload 桥 `window.dshDesktop.knoxMail.request('status'|'login'|'plugin-status'|'set-enabled')` → 主进程 IPC → 子进程运行 CLI 或读写宿主插件开关状态实现（`src/main/shell/knox-mail-ipc.ts`）。子进程仅返回 JSON，不涉及 Cookie 明文。
 - 设置页 client 在独立包 `pengbao-desktop-knox-mail-ui`（`npm run knox-mail:ui:build` 生成其 `client.js`），始终随普通 Profile 挂载；宿主工具行 `pengbao-desktop-knox-mail` 可经设置页开关关闭（状态保存在 `desktop-host-plugins.json`，复用 `resolveHostPluginState` / `setHostPluginEnabled`）。关闭后下次启动不注册任何 Knox Mail 工具、不再检查登录状态，设置页仍可见并可重新开启；切换后提示“重启后生效”。
 - 桌面端打包依赖 `playwright-core@1.64.1`（不下载额外浏览器，优先复用系统已安装的 Edge/Chrome）。
@@ -92,7 +93,7 @@ knox-mail restore 5:12345 --to INBOX
 无需真实账号即可运行：
 
 ```bash
-npx vitest run test/knox-mail-api.test.mjs test/knox-mail-cli.test.mjs test/knox-mail-browser-login.test.mjs test/knox-mail-host.test.mjs test/knox-mail-ipc.test.ts test/knox-mail-ui.test.mjs test/knox-mail-ui-interaction.test.mjs test/knox-mail-product-patch.test.ts test/knox-mail-plugin-toggle.test.ts
+npx vitest run test/knox-mail-api.test.mjs test/knox-mail-cli.test.mjs test/knox-mail-browser-login.test.mjs test/knox-mail-host.test.mjs test/knox-mail-lossless.test.mjs test/knox-mail-ipc.test.ts test/knox-mail-ui.test.mjs test/knox-mail-ui-interaction.test.mjs test/knox-mail-product-patch.test.ts test/knox-mail-plugin-toggle.test.ts
 npm run typecheck
 npm run build
 ```
@@ -112,10 +113,11 @@ npm run build
 
 只读接口已用专用 profile 真实校准：`folders/list?myFolderEnabled=N`、`mails/list?form=lnb`（含 `currentPage/relatedView/pageNavigation` 与 `headerVOs` 字段）、`mails/read`（`parsedContent.markdown`/`contentHtml`/`attaches`）、`/mails/keyin/search`、`/mails/headers/read`（`resultMap`）、`/mails/origin/read`（`resultStr`）及附件下载。开发阶段未真实执行发送/删除/移动/标记等写操作，以下写操作映射按前端 bundle 结构实现并集中在一处，使用前请按实际账号确认：
 
-- 发送/回复/转发/草稿 payload 按 compose 前端 `yvt` 字段结构从 `/mails/editor/compose` 响应构造；草稿保存地址为 `/mails/draft/save`，回复/转发分别为 `/mails/reply/send`、`/mails/forward/send`。
+- 发送/回复/转发/草稿 payload 按 compose 前端 `yvt` 字段结构从 `/mails/editor/compose` 响应构造（发件人从 `viewModel.mailPolicy.usingDomains` / `userInfoJson` 解析，`contentType=MIME`）；草稿保存地址为 `/mails/draft/save`，回复/转发分别为 `/mails/reply/send`、`/mails/forward/send`。
 - 附件上传：`POST /mail/attach/servlet/fileUpload` 的 multipart 字段 `uuid/desc/filePath/container/user/destKind/fileName/fileId/files[]`，响应按 `{ status: 200, body: [...] }` 或数组解析，取 `savName`/`path` 作为 `filePath`。
 - 附件下载：`GET /mail/attach/servlet/fileUpload?getfile=<url-encoded user|container|path|savName|encoded name|destKind>&filename=<encoded name>`；`getfile` 整段做一次 `encodeURIComponent`（真实详情 `pathEcpt:true` 的 `filePath` 保留自身编码）；若详情返回同源 `url` 且含 `getfile`/归档路径则优先使用，拒绝非同源 URL 以免泄露 Cookie。
 - 搜索默认使用 `/mails/keyin/search`（`keyInSearchText`），可选 `--mode simple|detail` 走 `/mails/{type}/search`；详细搜索字段映射为 `searchVOList`/字段名。
+- 列表筛选（`--unread`、`--attachments`、`--important`）使用前端真实筛选接口 `POST /filters/search`（保留 `folderID` 作用域与 `filterVOList`），普通文件夹列表使用 `POST /mails/list?form=lnb`。
 - 旗标（星标/重要）使用 `/mails/flag/update`，`flagCode=IMPORTANT`；标记已读/未读使用同一接口 `flagCode=OPEN`。
 - 删除默认调用 `/mails/remove`（移入回收站），`--permanent` 调用 `/mails/delete`；恢复通过 `/mails/restore`。
 - LLM 摘要调用 `/mails/llm/summary`（`folderID`、`mailSeq`、`lengthType`、`llmType`），接口结构按最可能形式实现，可选功能。
