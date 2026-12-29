@@ -1,5 +1,5 @@
 diff --git a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
-index 789f2c2..f830817 100644
+index 789f2c2..ee1cc8d 100644
 --- a/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 +++ b/node_modules/@deepseek-ai/cordis-plugin-loader/lib/index.js
 @@ -445,11 +445,39 @@ var EntryTree = class EntryTree {
@@ -44,7 +44,18 @@ index 789f2c2..f830817 100644
  		}
  	}
  	/**
-@@ -674,6 +702,7 @@ function sortKeys(object, prepend = ["id", "name"], append = ["config"]) {
+@@ -671,9 +699,18 @@ function sortKeys(object, prepend = ["id", "name"], append = ["config"]) {
+ 		...part2
+ 	]));
+ }
++/** Report one loader entry import/apply duration without disturbing startup. */
++function reportLoaderEntryTiming(ok, importMs, totalMs, label, error) {
++	try {
++		const applyMs = Math.max(0, totalMs - importMs);
++		if (ok) console.warn(`[loader] entry ready import=${importMs}ms apply=${applyMs}ms total=${totalMs}ms: ${label}`);
++		else console.warn(`[loader] entry failed import=${importMs}ms total=${totalMs}ms: ${label}: ${error instanceof Error ? error.message : String(error)}`);
++	} catch {}
++}
  /** One configured plugin node inside an `EntryTree`. */
  var Entry = class Entry {
  	loader;
@@ -52,7 +63,7 @@ index 789f2c2..f830817 100644
  	static key = Symbol.for("cordis.entry");
  	ctx;
  	fiber;
-@@ -838,6 +867,23 @@ var Entry = class Entry {
+@@ -838,26 +875,60 @@ var Entry = class Entry {
  		}
  		this.ctx.logger.error(error);
  	}
@@ -75,14 +86,42 @@ index 789f2c2..f830817 100644
 +	}
  	/** Import and start the configured plugin if it is not already running. */
  	async init() {
++		const startedAt = Date.now();
++		this._importDurationMs = void 0;
  		try {
-@@ -854,7 +900,9 @@ var Entry = class Entry {
+ 			await (this._initTask ??= this._init());
+ 		} finally {
+ 			this._initTask = void 0;
+ 		}
+-		this.fiber?.await().catch(() => {}).finally(() => {
++		const importMs = this._importDurationMs ?? Date.now() - startedAt;
++		const label = this.options.name + " (" + this.options.id + ")";
++		if (!this.fiber) {
++			if (this.lastImportError !== void 0) reportLoaderEntryTiming(false, importMs, Date.now() - startedAt, label, this.lastImportError);
++			return;
++		}
++		this.fiber.await().then(() => {
++			reportLoaderEntryTiming(true, importMs, Date.now() - startedAt, label);
++		}, (error) => {
++			reportLoaderEntryTiming(false, importMs, Date.now() - startedAt, label, error);
++		}).catch(() => {}).finally(() => {
+ 			if (this.loader.getTasks().length) return;
+ 			this.ctx.reflect.notify(["loader"]);
+ 		});
+ 	}
+ 	async _init() {
++		const importStartedAt = Date.now();
  		let moduleNamespace;
  		try {
  			moduleNamespace = await this.parent.tree.import(this.options.name, this.getOuterStack);
 +			this.lastImportError = void 0;
  		} catch (error) {
 +			this.lastImportError = error;
++			this._importDurationMs = Date.now() - importStartedAt;
  			this._reportImport(error);
  			return;
  		}
++		this._importDurationMs = Date.now() - importStartedAt;
+ 		const plugin = this.loader.unwrapExports(moduleNamespace);
+ 		await this._patchContext([]);
+ 		this.loader.showLog(this, "apply");

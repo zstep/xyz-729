@@ -1,5 +1,5 @@
 diff --git a/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js b/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
-index 2b90904..651afcd 100644
+index 2b90904..fff5d7d 100644
 --- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
 @@ -280,7 +280,7 @@ var McpGeneration = class {
@@ -106,7 +106,7 @@ index 2b90904..651afcd 100644
  			const confirmed = await close(record);
  			readiness.resolve({ error: binding.redacting ? new Error(diagnostic(error, "startup")) : error });
  			if (disposed || !confirmed) return;
-@@ -1762,7 +1777,7 @@ const StdioSchema = z.object({
+@@ -1762,10 +1777,11 @@ const StdioSchema = z.object({
  	env: z.dict(String).default({}),
  	cwd: z.string().default(""),
  	toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
@@ -115,7 +115,11 @@ index 2b90904..651afcd 100644
  	closeTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CLOSE_TIMEOUT_MS),
  	expandTemplates: z.boolean().default(false),
  	failOnStartupError: z.boolean().default(false),
-@@ -1779,7 +1794,7 @@ const StreamableHttpSchema = z.object({
++	waitForStartup: z.boolean().default(false),
+ 	maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
+ 	reconnect: ReconnectSchema,
+ 	toolLoading: z.union(["eager", "on-demand"]).default("eager"),
+@@ -1779,10 +1795,11 @@ const StreamableHttpSchema = z.object({
  	url: z.string().required(),
  	headers: z.dict(String).default({}),
  	toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
@@ -124,7 +128,11 @@ index 2b90904..651afcd 100644
  	closeTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CLOSE_TIMEOUT_MS),
  	expandTemplates: z.boolean().default(false),
  	failOnStartupError: z.boolean().default(false),
-@@ -2848,6 +2863,9 @@ const Config = z.union([StdioSchema, StreamableHttpSchema]);
++	waitForStartup: z.boolean().default(false),
+ 	maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
+ 	reconnect: ReconnectSchema,
+ 	toolLoading: z.union(["eager", "on-demand"]).default("eager"),
+@@ -2848,6 +2865,9 @@ const Config = z.union([StdioSchema, StreamableHttpSchema]);
  * @returns startup readiness after connection and initial tool discovery settle.
  */
  async function apply(ctx, config) {
@@ -134,8 +142,25 @@ index 2b90904..651afcd 100644
  	if (hasOAuthWithAuthorizationHeader(config)) throw new Error("MCP OAuth and an Authorization header cannot be configured together");
  	const oauth = config.transport === "streamable-http" && config.oauth !== void 0 ? new McpOAuthCredentials(ctx, config.oauth) : void 0;
  	const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`);
+@@ -2880,8 +2900,14 @@ async function apply(ctx, config) {
+ 	}, { global: true });
+ 	ctx.effect(() => dispose, "mcp-client.connection");
+ 	registerServerContext(ctx, config.serverName, connection);
+-	const outcome = await connection.ready;
+-	if (outcome.error !== void 0 && config.failOnStartupError) throw new Error(`mcp-client(${config.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error });
++	if (config.waitForStartup === true || config.failOnStartupError) {
++		const outcome = await connection.ready;
++		if (outcome.error !== void 0 && config.failOnStartupError) throw new Error(`mcp-client(${config.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error });
++	} else {
++		// Background startup keeps MCP network latency out of the Host loader barrier.
++		// The supervisor still logs failures, reconnects, and registers tools once ready.
++		void connection.ready.catch(() => {});
++	}
+ }
+ //#endregion
+ export { Config, McpClientHost, McpLocalError, McpToolError, apply, createMcpToolDefinition, inject, name };
 diff --git a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/index.d.ts
-index de14c4e..908c7c3 100644
+index de14c4e..f09985c 100644
 --- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/index.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/index.d.ts
 @@ -56,7 +56,7 @@ export interface StdioConfig {
@@ -147,7 +172,16 @@ index de14c4e..908c7c3 100644
      startupTimeoutMs?: number;
      /** Budget for transport closure and local cleanup, in milliseconds (default 5000). */
      closeTimeoutMs: number;
-@@ -91,7 +91,7 @@ export interface StreamableHttpConfig {
+@@ -64,6 +64,8 @@ export interface StdioConfig {
+     expandTemplates: boolean;
+     /** Fail plugin activation when the initial connection or tool synchronization fails. */
+     failOnStartupError: boolean;
++    /** Wait for the initial connection and tool synchronization before activation completes (default false; startup continues in the background). */
++    waitForStartup?: boolean;
+     /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
+     maxInstructionBytes?: number;
+     /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
+@@ -91,7 +93,7 @@ export interface StreamableHttpConfig {
      headers: Record<string, string>;
      /** Timeout per tool call or resource request in milliseconds. */
      toolCallTimeoutMs: number;
@@ -156,3 +190,12 @@ index de14c4e..908c7c3 100644
      startupTimeoutMs?: number;
      /** Budget for transport closure and local cleanup, in milliseconds (default 5000). */
      closeTimeoutMs: number;
+@@ -99,6 +101,8 @@ export interface StreamableHttpConfig {
+     expandTemplates: boolean;
+     /** Fail plugin activation when the initial connection or tool synchronization fails. */
+     failOnStartupError: boolean;
++    /** Wait for the initial connection and tool synchronization before activation completes (default false; startup continues in the background). */
++    waitForStartup?: boolean;
+     /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
+     maxInstructionBytes?: number;
+     /** Automatic reconnect policy after a lost connection; omission uses the defaults. */

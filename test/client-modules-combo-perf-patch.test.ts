@@ -65,6 +65,29 @@ describe('client module combo build', () => {
     expect(bundle).not.toContain('Array.from({ length: newlineCount(source) }')
   })
 
+  it('defers client bundle reads until a script body is materialized', async () => {
+    const bundle = await readFile(
+      path.join(projectRoot, 'node_modules/@deepseek-ai/dsh-client-modules/lib/index.js'),
+      'utf8'
+    )
+    expect(bundle).toContain('function lazyClientBundle(load)')
+    expect(bundle).toContain('resource.bundle().toString("utf8")')
+    const start = bundle.indexOf('function lazyClientBundle(load)')
+    const end = bundle.indexOf('\n}\n', start) + 2
+    const lazyClientBundle = new Function(
+      `${bundle.slice(start, end)}\nreturn lazyClientBundle;`
+    )() as (load: () => Buffer) => () => Buffer
+    let loads = 0
+    const read = lazyClientBundle(() => {
+      loads += 1
+      return Buffer.from('bundle')
+    })
+    expect(loads).toBe(0)
+    expect(read().toString('utf8')).toBe('bundle')
+    expect(read().toString('utf8')).toBe('bundle')
+    expect(loads).toBe(1)
+  })
+
   it('produces byte-identical counts and source-map segments to upstream', async () => {
     const { newlineCount, identitySectionMap } = await loadPatched()
     const bundles = [

@@ -41,6 +41,15 @@ describe('cordis-plugin-loader resolution patch', () => {
     expect(patch).toContain('stuck entries:')
   })
 
+  it('logs per-plugin import and apply timing from the installed loader', async () => {
+    const patch = await readFile(patchPath('@deepseek-ai/cordis-plugin-loader'), 'utf8')
+    const loader = await readFile(path.join(projectRoot, 'node_modules', '@deepseek-ai', 'cordis-plugin-loader', 'lib', 'index.js'), 'utf8')
+    expect(patch).toContain('reportLoaderEntryTiming')
+    expect(patch).toContain('[loader] entry ready import=')
+    expect(loader).toContain('reportLoaderEntryTiming')
+    expect(loader).toContain('this._importDurationMs')
+  })
+
   it('EntryTree.prototype.await times out and throws with culprit plugin info', async () => {
     const { EntryTree } = await import('@deepseek-ai/cordis-plugin-loader')
     const hangingPromise = new Promise(() => {})

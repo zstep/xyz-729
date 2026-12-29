@@ -47,4 +47,19 @@ describe('desktop package services', () => {
     expect([...provided.keys()]).toEqual([])
     expect(set).not.toHaveBeenCalled()
   })
+
+  it('defers to services provided by a sibling plugin that is still applying', async () => {
+    const services = new Map([['desktopProfiles', { current: { name: 'desktop' } }]])
+    const provided = new Map()
+    const set = vi.fn()
+    await apply({
+      // Cordis strict get hides implementations until the providing fiber is active.
+      get(name, strict) { return strict === false ? services.get(name) : undefined },
+      provide(name, service) { provided.set(name, service) },
+      effect: set,
+      inject: vi.fn()
+    })
+    expect([...provided.keys()]).toEqual([])
+    expect(set).not.toHaveBeenCalled()
+  })
 })

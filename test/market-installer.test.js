@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ensureStoreDirPinned, inspectStoreConsistency } from '../src/main/profile/profile-store'
 import { readDesired } from '../packages/pengbao-desktop-market-installer/generations/registry.mjs'
 import {
@@ -125,6 +125,21 @@ describe('desktop plugin market installer', () => {
     expect(npmrc).toContain('side-effects-cache=false')
     expect(npmrc).not.toContain('package-import-method')
     expect(npmrc).not.toContain('child-concurrency')
+  })
+
+  it('deduplicates concurrent and repeated pnpm shim preparation', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-market-shim-concurrent-'))
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      const [first, second] = await Promise.all([ensurePnpmShim(home), ensurePnpmShim(home)])
+      expect(first).toBe(second)
+      expect(first).toBe(join(home, '.desktop-bin'))
+      expect(await ensurePnpmShim(home)).toBe(first)
+      const messages = write.mock.calls.map(args => String(args[0])).filter(line => line.includes('pnpm shim written'))
+      expect(messages).toHaveLength(1)
+    } finally {
+      write.mockRestore()
+    }
   })
 
   it('prefixes a plugin command with the Windows console-hide import', async () => {
