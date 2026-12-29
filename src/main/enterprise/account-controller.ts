@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PengbaoAccountState, PengbaoMfaInput, PengbaoSignInInput } from '../../shared/pengbao-account'
 import { isPengbaoMfaInput, isPengbaoSignInInput } from '../../shared/pengbao-account'
+import { pengbaoAccountId } from './config'
 import { PengbaoClient, PengbaoError, type PengbaoCredential, type PengbaoLoginResult, type PengbaoSession } from './client'
 import type { SessionStore, StoredSession } from './session-store'
 
@@ -43,9 +44,13 @@ export class PengbaoAccountController {
   snapshot(): PengbaoAccountState { return { ...this.state } }
 
   /** Only main may hand the current access token to the first-party relay. */
-  relayCredential(): Pick<PengbaoCredential, 'token' | 'expiresAt'> | undefined {
+  relayCredential(): Pick<PengbaoCredential, 'token' | 'expiresAt'> & { accountId: string } | undefined {
     if (!this.active || this.signingOut || !this.session) return undefined
-    return { token: this.session.token, expiresAt: this.session.expiresAt }
+    return {
+      token: this.session.token,
+      expiresAt: this.session.expiresAt,
+      accountId: pengbaoAccountId(this.session.user.id)
+    }
   }
 
   private run(action: () => Promise<void>, preserveActive = false): Promise<PengbaoAccountState> {

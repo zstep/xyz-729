@@ -70,17 +70,17 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-async function setup(options: { confirm?: (code: string, signal: AbortSignal) => Promise<boolean> } = {}) {
+async function setup(options: { acceptTimeoutMs?: number } = {}) {
   const relay = new FakeRelay()
   await once(relay.server, 'listening')
   const address = relay.server.address()
   if (typeof address !== 'object' || !address) throw new Error('missing relay')
   const home = await mkdtemp(join(tmpdir(), 'pengbao-relay-lifecycle-'))
-  const confirm = vi.fn(options.confirm ?? (async () => true))
   const onChange = vi.fn()
   const directory = join(home, 'mobile')
   const account = new AccountRelay({
-    directory, confirm, onChange,
+    directory, onChange,
+    ...(options.acceptTimeoutMs === undefined ? {} : { acceptTimeoutMs: options.acceptTimeoutMs }),
     connect: url => {
       expect(url.href).toBe('wss://pengbao.ecombus.net/api/v1/desktop/relay')
       return new WebSocket(`ws://127.0.0.1:${address.port}`)
@@ -92,8 +92,8 @@ async function setup(options: { confirm?: (code: string, signal: AbortSignal) =>
     await rm(home, { recursive: true, force: true })
   })
   const host = { origin: 'http://127.0.0.1:1', cookie: 'host-cookie' }
-  const hello = async (token = 'access-token', name = 'account') => {
-    account.update({ token })
+  const hello = async (token = 'access-token', accountId = 'account-a', name = 'account') => {
+    account.update({ token, accountId })
     account.setHost(host)
     const peer = await relay.next()
     expect(await relay.frame(peer, frame => frame.type === 'hello')).toMatchObject({ role: 'desktop', token })
@@ -101,39 +101,25 @@ async function setup(options: { confirm?: (code: string, signal: AbortSignal) =>
     if (!isObject(frame)) throw new Error('missing hello')
     return { peer, deviceId: frame.device_id, name }
   }
-  const ready = async (peer: Peer, deviceId: unknown) => {
-    relay.send({ type: 'ready', device_id: deviceId }, peer)
-    await vi.waitFor(() => expect(relay.frame(peer, frame => frame.type === 'auth' || frame.type === 'ping')).rejects.toThrow(), { timeout: 50 }).catch(() => {})
-  }
-  return { relay, account, confirm, onChange, directory, host, hello, ready }
+  return { relay, account, onChange, directory, host, hello }
 }
 
-describe('account relay consent and link lifetime', () => {
-  it('never opens a link without local consent and only advertises a connected phone after the server confirms', async () => {
-    let allowed = false
-    const { relay, account, confirm, onChange, hello } = await setup({ confirm: async () => allowed })
+describe('account relay auto-allow and link lifetime', () => {
+  it('automatically accepts same-account phone links and only advertises a connected phone after the server confirms', async () => {
+    const { relay, account, onChange, hello } = await setup()
     const { peer, deviceId } = await hello()
-    expect(confirm).not.toHaveBeenCalled()
     relay.send({ type: 'ready', device_id: deviceId })
-    relay.send({ type: 'connect', session_id: randomUUID() })
-    const reject = await relay.frame(peer, frame => frame.type === 'reject')
-    expect(confirm).toHaveBeenCalledOnce()
-    // Consent is asked for with a short request code, never the whole session id.
-    expect(String(reject.session_id).slice(0, 8)).toBe(confirm.mock.calls[0]?.[0])
-    expect(account.connected).toBe(false)
-    expect(onChange).not.toHaveBeenCalled()
 
-    allowed = true
     const session = randomUUID()
     relay.send({ type: 'connect', session_id: session })
+    // No local confirmation dialog: the desktop accepts the same-account link immediately.
     const accept = await relay.frame(peer, frame => frame.type === 'accept')
     expect(accept.session_id).toBe(session)
     expect(account.connected).toBe(false)
     // The link stays closed until the server reports that both sides are connected.
     relay.send({ type: 'data', session_id: session, seq: 1, payload: { type: 'client-request' } })
+    await expect(relay.frame(peer, frame => frame.type === 'reject' && frame.session_id === session)).resolves.toMatchObject({ session_id: session })
     expect(account.connected).toBe(false)
-    await expect(relay.frame(peer, frame => frame.type === 'disconnect' && frame.session_id === session)).resolves.toMatchObject({ session_id: session })
-    expect(confirm).toHaveBeenCalledTimes(2)
 
     relay.send({ type: 'connect', session_id: session })
     await relay.frame(peer, frame => frame.type === 'accept', 2)
@@ -143,12 +129,11 @@ describe('account relay consent and link lifetime', () => {
     // A server-side disconnect, for example when the phone signs out, closes the link.
     relay.send({ type: 'disconnected', session_id: session, reason: 'closed' })
     await vi.waitFor(() => expect(account.connected).toBe(false))
-    expect(account.connected).toBe(false)
     expect(onChange).toHaveBeenLastCalledWith(false)
   })
 
-  it('keeps an approved link through server probes and ignores notices about unknown sessions', async () => {
-    const { relay, account, confirm, hello } = await setup()
+  it('keeps an accepted link through server probes and ignores notices about unknown sessions', async () => {
+    const { relay, account, hello } = await setup()
     const { peer, deviceId } = await hello()
     expect(peer.frames.find(frame => frame.type === 'hello')?.name).toMatch(/^Pengbao AI · .+ · [a-f0-9]{6}$/u)
     expect(String(peer.frames.find(frame => frame.type === 'hello')?.name).length).toBeLessThanOrEqual(80)
@@ -165,12 +150,11 @@ describe('account relay consent and link lifetime', () => {
     await new Promise(resolve => setTimeout(resolve, 200))
     expect(account.connected).toBe(true)
     expect(peer.socket.readyState).toBe(WebSocket.OPEN)
-    expect(confirm).toHaveBeenCalledOnce()
     expect(peer.frames.filter(frame => frame.type === 'disconnect' || frame.type === 'reject')).toHaveLength(0)
     expect(peer.frames.filter(frame => frame.type === 'hello')).toHaveLength(1)
   })
 
-  it('ends an approved link when the desktop Host stops or changes, before a new Host exists', async () => {
+  it('ends an accepted link when the desktop Host stops or changes, before a new Host exists', async () => {
     const { relay, account, hello, host } = await setup()
     const { peer, deviceId } = await hello()
     relay.send({ type: 'ready', device_id: deviceId })
@@ -199,7 +183,7 @@ describe('account relay consent and link lifetime', () => {
 
   it('backs off instead of competing when another process takes over this device id', async () => {
     const { relay, account, host } = await setup()
-    account.update({ token: 'first' })
+    account.update({ token: 'first', accountId: 'account-a' })
     account.setHost(host)
     const first = await relay.next()
     relay.send({ type: 'replaced' })
@@ -236,8 +220,8 @@ describe('account relay consent and link lifetime', () => {
     expect(account.connected).toBe(false)
   })
 
-  it('keeps a phone connection per approved session across several desktops of the same account', async () => {
-    const { relay, account, confirm, hello } = await setup()
+  it('keeps a phone connection per session across several desktops of the same account', async () => {
+    const { relay, account, hello } = await setup()
     const { peer, deviceId } = await hello()
     relay.send({ type: 'ready', device_id: deviceId })
     const sessions = Array.from({ length: 8 }, () => randomUUID())
@@ -249,53 +233,85 @@ describe('account relay consent and link lifetime', () => {
     const extra = randomUUID()
     relay.send({ type: 'connect', session_id: extra })
     expect((await relay.frame(peer, frame => frame.type === 'reject' && frame.session_id === extra)).session_id).toBe(extra)
-    expect(confirm).toHaveBeenCalledTimes(8)
+    expect(peer.frames.filter(frame => frame.type === 'accept')).toHaveLength(8)
   })
 
-  it('asks again for each link and times out unanswered requests', async () => {
-    vi.useFakeTimers()
-    const { relay, account, confirm, hello } = await setup({ confirm: () => new Promise(() => {}) })
+  it('times out a link the server never completes', async () => {
+    const { relay, account, hello } = await setup({ acceptTimeoutMs: 150 })
     const { peer, deviceId } = await hello()
-    expect(typeof deviceId).toBe('string')
-    expect(typeof confirm).toBe('function')
     relay.send({ type: 'ready', device_id: deviceId })
     const session = randomUUID()
     relay.send({ type: 'connect', session_id: session })
-    await vi.advanceTimersByTimeAsync(59_000)
-    expect(peer.frames.filter(frame => frame.type === 'reject')).toHaveLength(0)
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(peer.frames.filter(frame => frame.type === 'reject' && frame.session_id === session), JSON.stringify(peer.frames)).toHaveLength(1)
+    expect(await relay.frame(peer, frame => frame.type === 'accept')).toMatchObject({ session_id: session })
+    await expect(relay.frame(peer, frame => frame.type === 'reject' && frame.session_id === session)).resolves.toMatchObject({ session_id: session })
     expect(account.connected).toBe(false)
-    // An approved link lasts at most one hour.
-    expect(confirm).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('account relay credential lifetime', () => {
   it('closes every link and the socket when the account signs out, and ignores late server frames', async () => {
-    const { relay, account, host } = await setup()
-    account.update({ token: 'first' })
-    account.setHost(host)
-    const peer = await relay.next()
-    await relay.frame(peer, frame => frame.type === 'hello')
-    expect(account.connected).toBe(false)
+    const { relay, account, onChange, hello } = await setup()
+    const { peer, deviceId } = await hello()
+    relay.send({ type: 'ready', device_id: deviceId })
+    const session = randomUUID()
+    relay.send({ type: 'connect', session_id: session })
+    await relay.frame(peer, frame => frame.type === 'accept')
+    relay.send({ type: 'connected', session_id: session })
+    await vi.waitFor(() => expect(account.connected).toBe(true))
     account.stop()
+    await vi.waitFor(() => expect(account.connected).toBe(false))
+    expect(onChange).toHaveBeenLastCalledWith(false)
     await vi.waitFor(() => expect(peer.socket.readyState).toBe(WebSocket.CLOSED))
-    expect(account.connected).toBe(false)
-    account.setHost(host)
+    account.setHost({ origin: 'http://127.0.0.1:1', cookie: 'host-cookie' })
     await new Promise(resolve => setTimeout(resolve, 150))
     expect(relay.peers).toHaveLength(1)
   })
 
+  it('disconnects existing phone links and rejects old sessions when a different account takes over', async () => {
+    const { relay, account, onChange, hello } = await setup()
+    const { peer, deviceId } = await hello('token-a', 'account-a')
+    relay.send({ type: 'ready', device_id: deviceId })
+    const session = randomUUID()
+    relay.send({ type: 'connect', session_id: session })
+    await relay.frame(peer, frame => frame.type === 'accept')
+    relay.send({ type: 'connected', session_id: session })
+    await vi.waitFor(() => expect(account.connected).toBe(true))
+
+    // Same-account token rotation keeps the live link and re-authenticates in place.
+    account.update({ token: 'token-a2', accountId: 'account-a' })
+    expect(await relay.frame(peer, frame => frame.type === 'auth')).toEqual({ type: 'auth', token: 'token-a2' })
+    expect(account.connected).toBe(true)
+
+    // Another account must never inherit the previous account's phone link.
+    account.update({ token: 'token-b', accountId: 'account-b' })
+    await vi.waitFor(() => expect(account.connected).toBe(false))
+    expect(onChange).toHaveBeenLastCalledWith(false)
+    await vi.waitFor(() => expect(peer.socket.readyState).toBe(WebSocket.CLOSED))
+    const next = await relay.next(1)
+    expect(await relay.frame(next, frame => frame.type === 'hello')).toMatchObject({ token: 'token-b' })
+    relay.send({ type: 'ready', device_id: deviceId }, next)
+    // A frame for the previous account's phone session cannot reopen it.
+    relay.send({ type: 'data', session_id: session, seq: 1, payload: { type: 'client-request', rpcId: 'old', method: 'session/list', payload: { args: {} } } }, next)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(account.connected).toBe(false)
+    expect(next.frames.filter(frame => frame.type === 'accept' || frame.type === 'disconnect')).toHaveLength(0)
+    // A phone connection for the current account is accepted without confirmation.
+    const fresh = randomUUID()
+    relay.send({ type: 'connect', session_id: fresh }, next)
+    expect(await relay.frame(next, frame => frame.type === 'accept')).toMatchObject({ session_id: fresh })
+    relay.send({ type: 'connected', session_id: fresh }, next)
+    await vi.waitFor(() => expect(account.connected).toBe(true))
+  })
+
   it('re-authenticates in place after a token refresh and reconnects after a network drop', async () => {
     const { relay, account, host } = await setup()
-    account.update({ token: 'first' })
+    account.update({ token: 'first', accountId: 'account-a' })
     account.setHost(host)
     const first = await relay.next()
     const hello = await relay.frame(first, frame => frame.type === 'hello')
     relay.send({ type: 'ready', device_id: hello.device_id })
     await new Promise(resolve => setTimeout(resolve, 150))
-    account.update({ token: 'second', expiresAt: Math.floor(Date.now() / 1000) + 3600 })
+    account.update({ token: 'second', accountId: 'account-a', expiresAt: Math.floor(Date.now() / 1000) + 3600 })
     const auth = await relay.frame(first, frame => frame.type === 'auth')
     expect(auth).toEqual({ type: 'auth', token: 'second' })
     expect(first.socket.readyState).toBe(WebSocket.OPEN)
@@ -314,32 +330,32 @@ describe('account relay credential lifetime', () => {
   })
 
   it('goes offline at token expiry, drops the credential, and resumes with a renewed token', async () => {
-    const { relay, account, host, directory } = await setup()
-    account.update({ token: 'short', expiresAt: Math.floor(Date.now() / 1000) + 1 })
+    const { relay, account, host } = await setup()
+    account.update({ token: 'short', accountId: 'account-a', expiresAt: Math.floor(Date.now() / 1000) + 1 })
     account.setHost(host)
     const peer = await relay.next()
     await relay.frame(peer, frame => frame.type === 'hello')
     await vi.waitFor(() => expect(peer.socket.readyState).toBe(WebSocket.CLOSED), { timeout: 4000 })
     await new Promise(resolve => setTimeout(resolve, 2500))
     expect(relay.peers).toHaveLength(1)
-    account.update({ token: 'renewed' })
+    account.update({ token: 'renewed', accountId: 'account-a' })
     const resumed = await relay.next(1)
     expect(await relay.frame(resumed, frame => frame.type === 'hello')).toMatchObject({ token: 'renewed' })
   })
 
   it('stays silent until a live Host exists and keeps one stable device id per account directory', async () => {
     const { relay, account, hello, directory, host } = await setup()
-    account.update({ token: 'first' })
+    account.update({ token: 'first', accountId: 'account-a' })
     await new Promise(resolve => setTimeout(resolve, 150))
     expect(relay.peers).toHaveLength(0)
     const { deviceId } = await hello()
     expect(String(deviceId)).toMatch(/^[a-f0-9-]{36}$/u)
     const second = new AccountRelay({
-      directory, confirm: async () => false, onChange: () => {},
+      directory, onChange: () => {},
       connect: () => new WebSocket(`ws://127.0.0.1:${(relay.server.address() as { port: number }).port}`)
     })
     cleanups.push(() => second.stop())
-    second.update({ token: 'same-account' })
+    second.update({ token: 'same-account', accountId: 'account-a' })
     second.setHost(host)
     const peer = await relay.next(1)
     expect(await relay.frame(peer, frame => frame.type === 'hello')).toMatchObject({ device_id: deviceId })

@@ -39,15 +39,19 @@ export function pengbaoRelayUrl(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** Account identity is bound to the service, never to a mutable email or name. */
+export function pengbaoAccountId(userId: string): string {
+  if (!userId.trim() || userId.length > 1024) throw new Error('Invalid Pengbao account ID')
+  return createHash('sha256')
+    .update(JSON.stringify([PENGBAO_PRODUCT.serverUrl, userId]))
+    .digest('hex')
+}
+
 export function pengbaoAccountPaths(userData: string, userId: string): {
   accountId: string
   home: string
   partition: string
 } {
-  if (!userId.trim() || userId.length > 1024) throw new Error('Invalid Pengbao account ID')
-  const accountId = createHash('sha256')
-    .update(JSON.stringify([PENGBAO_PRODUCT.serverUrl, userId]))
-    .digest('hex')
+  const accountId = pengbaoAccountId(userId)
   return {
     accountId,
     home: join(userData, 'accounts', accountId, 'harness'),

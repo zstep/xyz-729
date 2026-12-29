@@ -111,6 +111,9 @@ const desktopBridge: {
   knoxMail?: {
     request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string }>
   }
+  ecombusBinding?: {
+    request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, status?: number }>
+  }
   publishHtmlWorkspace?: (
     path: string,
     read: ShareWorkspaceRead,
@@ -214,6 +217,14 @@ if (appDocument) {
       result?: unknown
       error?: string
       code?: string
+    }>
+  }
+  desktopBridge.ecombusBinding = {
+    request: (action, payload) => ipcRenderer.invoke(DESKTOP_IPC.ecombusBindingRequest, action, payload) as Promise<{
+      ok: boolean
+      result?: unknown
+      error?: string
+      status?: number
     }>
   }
 }

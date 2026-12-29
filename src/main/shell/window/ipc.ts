@@ -44,6 +44,7 @@ export const DESKTOP_IPC = {
   publishHtmlPassword: 'pengbao-desktop:publish-html-password',
   knowledgeRequest: 'pengbao-desktop:knowledge-request',
   knoxMailRequest: 'pengbao-desktop:knox-mail-request',
+  ecombusBindingRequest: 'pengbao-desktop:ecombus-binding-request',
   windowFullscreen: 'pengbao-desktop:window-fullscreen',
   windowsAppearance: 'pengbao-desktop:windows-appearance',
   windowsMenu: 'pengbao-desktop:windows-menu'

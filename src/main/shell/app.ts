@@ -12,7 +12,7 @@ import { PengbaoAccountController } from '../enterprise/account-controller'
 import { createAccountSwitchMenu } from '../enterprise/account-switch-menu'
 import { registerPengbaoAccountIpc } from '../enterprise/account-ipc'
 import { closePengbaoAccountWindow, createPengbaoAccountWindow } from '../enterprise/account-window'
-import { PENGBAO_PRODUCT, pengbaoAccountPaths, pengbaoRelayUrl } from '../enterprise/config'
+import { PENGBAO_PRODUCT, pengbaoAccountId, pengbaoAccountPaths, pengbaoRelayUrl } from '../enterprise/config'
 import {
   assertServableModels,
   preparePengbaoProviderOverlay,
@@ -29,9 +29,11 @@ import {
 } from '../enterprise/bot-runtime-overlay'
 import { preparePengbaoWebSearchOverlay, removePengbaoWebSearchOverlay } from '../enterprise/web-search-overlay'
 import { createPengbaoKnowledgeClient, type PengbaoKnowledgeClient } from '../enterprise/knowledge'
+import { createPengbaoEcombusBindingClient, type PengbaoEcombusBindingClient } from '../enterprise/ecombus-binding'
 import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
 import { createKnowledgeIpc } from './knowledge-ipc'
 import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
+import { createEcombusBindingIpc } from './ecombus-binding-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
@@ -248,6 +250,7 @@ let accountClient: PengbaoClient | undefined
 let accountGateway: PengbaoGateway | undefined
 let knowledgeClient: PengbaoKnowledgeClient | undefined
 let knowledgePluginKey: string | undefined
+let ecombusBindingClient: PengbaoEcombusBindingClient | undefined
 let accountModels: readonly PengbaoModel[] = []
 let accountCleanupBlocked = false
 let accountRelay: AccountRelay | undefined
@@ -338,6 +341,7 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
     onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial))
   })
   knowledgeClient = createPengbaoKnowledgeClient({ token: signedIn.token })
+  ecombusBindingClient = createPengbaoEcombusBindingClient({ token: signedIn.token })
   if (storedEndpoint === undefined || storedEndpoint.port !== accountGateway.port || storedEndpoint.token !== manualToken) {
     try {
       await endpointStore.save({ port: accountGateway.port, token: manualToken })
@@ -459,6 +463,7 @@ async function deactivateAccount(): Promise<void> {
   }
   accountGateway = undefined
   knowledgeClient = undefined
+  ecombusBindingClient = undefined
   knowledgePluginKey = undefined
   flushAccountStorage?.()
   stopAccountBackend = undefined
@@ -483,7 +488,11 @@ function acquirePengbaoAccount(): Promise<void> {
     activate: signedIn => activateAccount(signedIn),
     deactivate: () => deactivateAccount(),
     updateSession: session => {
-      accountRelay?.update(session)
+      accountRelay?.update({
+        token: session.token,
+        ...(session.expiresAt === undefined ? {} : { expiresAt: session.expiresAt }),
+        accountId: pengbaoAccountId(session.user.id)
+      })
       const gateway = accountGateway
       if (gateway === undefined) return
       try { gateway.updateJwt(session.token) }
@@ -493,6 +502,10 @@ function acquirePengbaoAccount(): Promise<void> {
       try { knowledgeClient?.updateToken(session.token) }
       catch (error) {
         console.warn('[pengbao-knowledge] credential refresh failed', error instanceof Error ? error.message : 'unknown')
+      }
+      try { ecombusBindingClient?.updateToken(session.token) }
+      catch (error) {
+        console.warn('[pengbao-ecombus-binding] credential refresh failed', error instanceof Error ? error.message : 'unknown')
       }
     }
   })
@@ -1746,6 +1759,12 @@ async function main(): Promise<void> {
     assertMain(event)
     return knoxMailIpc.handle(action, payload)
   })
+  const ecombusBindingIpc = createEcombusBindingIpc(() => ecombusBindingClient)
+  ipcMain.removeHandler(DESKTOP_IPC.ecombusBindingRequest)
+  ipcMain.handle(DESKTOP_IPC.ecombusBindingRequest, async (event, action: unknown, payload: unknown) => {
+    assertMain(event)
+    return ecombusBindingIpc.handle(action, payload)
+  })
   ipcMain.removeHandler('desktop-host-plugin:status')
   ipcMain.handle('desktop-host-plugin:status', async event => {
     assertMain(event)
@@ -2323,20 +2342,7 @@ let rewriteLoopbackSockets = true
     if (credential && !accountCleanupBlocked) {
       accountRelay = new AccountRelay({
         directory: join(dirname(accountHome()), 'mobile'),
-        onChange: publishMobileStatus,
-        confirm: async (code, signal) => {
-          if (window.isDestroyed() || signal.aborted || quitting || accountSwitching) return false
-          const zh = legacyLocale(menuLocale) === 'zh'
-          const result = await dialog.showMessageBox(window, {
-            type: 'question', signal, defaultId: 0, cancelId: 0,
-            buttons: zh ? ['拒绝', '允许本次连接'] : ['Reject', 'Allow once'],
-            message: zh ? '允许同账号的鹏宝 AI 手机端连接？' : 'Allow Pengbao AI on your phone to connect?',
-            detail: zh
-              ? `请求编号 ${code}。仅在你刚刚发起连接时允许。手机可读取手机端创建的对话并在此电脑发起任务，工具审批仍在电脑上进行。连接最多持续一小时。`
-              : `Request ${code}. Only allow a connection you just requested. The phone can read mobile conversations and start tasks on this computer. Tool approvals stay here. Access lasts up to one hour.`
-          })
-          return result.response === 1 && !signal.aborted && !accountSwitching && !quitting
-        }
+        onChange: publishMobileStatus
       })
       accountRelay.update(credential)
       updateRelayHost()

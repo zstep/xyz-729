@@ -26,7 +26,7 @@ function declaredHostPluginRows(metadata: unknown): DesktopInsertRow[] {
   // Pengbao's built-ins and the desktop bots host have their own composition
   // and disable rules. The Studio wrapper is installation-resolved but is
   // mounted by the Profile.
-  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots', 'pengbao-desktop-knowledge', 'pengbao-desktop-knox-mail', 'pengbao-desktop-knox-mail-ui'])
+  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots', 'pengbao-desktop-knowledge', 'pengbao-desktop-ecombus', 'pengbao-desktop-knox-mail', 'pengbao-desktop-knox-mail-ui'])
   return (parseDeclaredHostPlugins(metadata) ?? [])
     .filter(name => !managed.has(name))
     .map(name => ({ id: name, name }))
@@ -118,6 +118,9 @@ function desktopNormalRows(): DesktopInsertRow[] {
     // Knowledge library panel and conversation citation views. The host half
     // only exposes the client manifest; data requests go through main IPC.
     { id: 'pengbao-desktop-knowledge', name: 'pengbao-desktop-knowledge' },
+    // ecombus connector binding UI for the Connectors tab. The host half only
+    // exposes the client manifest; binding requests go through main IPC.
+    { id: 'pengbao-desktop-ecombus', name: 'pengbao-desktop-ecombus' },
     // Knox Mail host tools. This row is toggled through desktop-host-plugins.json.
     { id: 'pengbao-desktop-knox-mail', name: 'pengbao-desktop-knox-mail' },
     // Knox Mail settings section stays mounted when the host tools row above is

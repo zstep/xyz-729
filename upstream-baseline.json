@@ -29,7 +29,7 @@
         "认证成功后清掉同一主机名上旧端口留下的 dsh-auth-* Cookie",
         "macOS 编辑菜单把粘贴并匹配样式绑到 Shift+Command+V，并保留 Option+Shift+Command+V 隐藏别名",
         "P1 从 alpha.3 841f76d3 选择性接入私有认证、退出确认和有界诊断；原 9c267 壳及上述产品差异继续保留，不代表全壳同步",
-        "登录鹏宝账号且 Host 就绪后，经 mobile/account-relay 向鹏宝同源 relay 登记本机；同账号手机端每次连接须本机确认，Host 离开就绪、注销、切号和退出即断开",
+        "登录鹏宝账号且 Host 就绪后，经 mobile/account-relay 向鹏宝同源 relay 登记本机；同账号手机端在桌面登录运行期间自动允许连接并可读写当前账号会话，跨账号、注销、切号及 Host 离开就绪即断开",
         "模型网关另发仅限语音的私有租约，朗读音频由主窗口解码为 PCM；不保留官方 Platform 用量与充值视图"
       ],
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",

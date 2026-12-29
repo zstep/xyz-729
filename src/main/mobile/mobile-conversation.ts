@@ -1,6 +1,3 @@
-import { createHash } from 'node:crypto'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import WebSocket from 'ws'
 
 type Message = Record<string, unknown>
@@ -16,10 +13,6 @@ function identifier(value: unknown): value is string {
 
 const denied = { code: 'METHOD_NOT_ALLOWED', message: 'Operation unavailable on this link' }
 const failed = { code: 'HOST_ERROR', message: 'Desktop request failed' }
-
-function marker(id: string): string {
-  return 'chat-' + createHash('sha256').update(id).digest('hex')
-}
 
 // Never expose the local home, working directory, or credential fields in a snapshot.
 function publicValue(value: unknown): unknown {
@@ -43,7 +36,7 @@ function publicValue(value: unknown): unknown {
     .map(([key, item]) => [key, publicValue(item)]))
 }
 
-/** Each approved mobile socket owns one authenticated Host mux and bounded RPCs. */
+/** Each same-account mobile socket owns one authenticated Host mux and bounded RPCs. */
 export class MobileConversation {
   private readonly abort = new AbortController()
   private readonly streams = new Map<string, string>()
@@ -53,7 +46,6 @@ export class MobileConversation {
 
   constructor(
     private readonly host: HostTarget,
-    private readonly directory: string,
     private readonly send: (frame: object) => void,
     private readonly disconnect: () => void
   ) {}
@@ -96,37 +88,31 @@ export class MobileConversation {
     } else this.send({ type: 'error', streamId: id, error: denied })
   }
 
-  private async owns(id: unknown): Promise<boolean> {
-    if (!identifier(id)) return false
-    try { return (await readFile(join(this.directory, marker(id)), 'utf8')) === id }
-    catch { return false } // Unknown or unreadable provenance always fails closed.
-  }
-
-  private async allowed(method: string, args: Message): Promise<boolean> {
+  private allowed(method: string, args: Message): boolean {
     if (method === 'session/list' || method === 'models/catalog') return true
     const request = args.request
     if (!isObject(request) || Object.keys(args).length !== 1) return false
     if (method === 'session/create') return Object.keys(request).length === 0
     if (method === 'session/page' || method === 'session/follow') {
       const address = request.address
-      return isObject(address) && address.kind === 'session' && Object.keys(address).length === 2 &&
-        Object.keys(request).every(key => ['address', 'assistantStream', 'throughSeq', 'beforeSeq', 'maxMessages', 'turnWindow'].includes(key)) &&
-        await this.owns(address.sessionId)
+      return isObject(address) && address.kind === 'session' && identifier(address.sessionId) &&
+        Object.keys(address).length === 2 &&
+        Object.keys(request).every(key => ['address', 'assistantStream', 'throughSeq', 'beforeSeq', 'maxMessages', 'turnWindow'].includes(key))
     }
     if (method === 'session/projections' || method === 'session/cancel') {
-      return Object.keys(request).length === 1 && await this.owns(request.sessionId)
+      return Object.keys(request).length === 1 && identifier(request.sessionId)
     }
-    return method === 'session/prompt' && identifier(request.requestId) &&
+    return method === 'session/prompt' && identifier(request.requestId) && identifier(request.sessionId) &&
       Object.keys(request).every(key => ['requestId', 'sessionId', 'mode', 'content', 'clientTimeZone'].includes(key)) &&
       Array.isArray(request.content) && request.content.length > 0 &&
       request.content.every(part => isObject(part) && Object.keys(part).length === 2 &&
-        part.type === 'text' && typeof part.text === 'string') && await this.owns(request.sessionId)
+        part.type === 'text' && typeof part.text === 'string')
   }
 
   private async call(frame: Message): Promise<Message> {
     const { method, rpcId, payload } = frame
     const args = isObject(payload) ? payload.args : undefined
-    if (typeof method !== 'string' || !isObject(args) || !await this.allowed(method, args)) return { ok: false, error: denied }
+    if (typeof method !== 'string' || !isObject(args) || !this.allowed(method, args)) return { ok: false, error: denied }
     const input = method === 'session/list' ? { _request: {} } : method === 'models/catalog' ? {} : args
     const response = await fetch(new URL('/api/' + method, this.host.origin), {
       method: 'POST', redirect: 'error',
@@ -144,14 +130,13 @@ export class MobileConversation {
     const value = body.result.value
     if (method === 'session/create') {
       if (!isObject(value) || !identifier(value.sessionId)) return { ok: false, error: failed }
-      // Only Host-assigned ids are eligible. Never adopt a client-supplied session.
-      await writeFile(join(this.directory, marker(value.sessionId)), value.sessionId, { flag: 'wx', mode: 0o600 })
     }
     if (method === 'session/list') {
       if (!isObject(value) || !Array.isArray(value.items)) return { ok: false, error: failed }
-      const names = new Set(await readdir(this.directory))
-      const items = value.items.filter(row => isObject(row) && identifier(row.sessionId) && names.has(marker(row.sessionId)))
-      return { ok: true, value: { items: publicValue(items) } }
+      // The desktop's own conversations are visible to phones on the same
+      // account, except subagent internals. Host enforces account ownership.
+      const items = value.items.filter(row => isObject(row) && identifier(row.sessionId) && row.origin !== 'subagent')
+      return { ok: true, value: publicValue({ ...value, items }) }
     }
     return { ok: true, value: publicValue(value) }
   }
@@ -190,7 +175,7 @@ export class MobileConversation {
 
   private async follow(id: string, frame: Message): Promise<void> {
     const args = isObject(frame.payload) ? frame.payload.args : undefined
-    const allowed = isObject(args) && await this.allowed('session/follow', args)
+    const allowed = isObject(args) && this.allowed('session/follow', args)
     if (!this.streams.has(id)) return
     if (!allowed) {
       this.streams.delete(id)

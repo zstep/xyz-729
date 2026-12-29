@@ -1,6 +1,6 @@
 {
   "name": "pengbao-desktop",
-  "version": "0.16.0+pengbao.13",
+  "version": "0.16.0+pengbao.15",
   "description": "Pengbao AI desktop assistant.",
   "private": true,
   "type": "module",
@@ -24,8 +24,8 @@
   ],
   "scripts": {
     "postinstall": "patch-package && node scripts/release/install-brand-assets.mjs && install-electron --no",
-    "dev": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && npm run knox-mail:ui:build && electron-vite dev",
-    "build": "npm run imagegen:prepare && npm run openui:build && npm run bot:prepare && npm run brand:generate && npm run icons:generate && npm run loader:generate && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && npm run knox-mail:ui:build && electron-vite build",
+    "dev": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && npm run ecombus:ui:build && npm run knox-mail:ui:build && electron-vite dev",
+    "build": "npm run imagegen:prepare && npm run openui:build && npm run bot:prepare && npm run brand:generate && npm run icons:generate && npm run loader:generate && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && npm run ecombus:ui:build && npm run knox-mail:ui:build && electron-vite build",
     "cua:windows:verify": "node scripts/cua-windows/verify-official-payload.mjs",
     "icons:generate": "node scripts/release/generate-app-icons.mjs",
     "loader:generate": "node scripts/release/generate-loader-gifs.mjs",
@@ -45,8 +45,8 @@
     "package:dev:linux:x64": "node scripts/verify/verify-target.mjs linux x64 && npm run build && electron-builder --linux deb --x64 --publish never --config electron-builder.linux-dev.cjs",
     "package:win": "node scripts/verify/verify-target.mjs win32 x64 && npm run build && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never",
     "ppt:build": "node scripts/ppt/prepare-ppt-runtime.mjs",
-    "pretest": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && npm run knox-mail:ui:build",
-    "pretest:watch": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run knowledge:ui:build && npm run knox-mail:ui:build",
+    "pretest": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run bot:ui:prepare && npm run bot:ui:build && npm run knowledge:ui:build && npm run ecombus:ui:build && npm run knox-mail:ui:build",
+    "pretest:watch": "npm run imagegen:prepare && npm run openui:build && npm run office:prepare && npm run ppt:build && npm run knowledge:ui:build && npm run ecombus:ui:build && npm run knox-mail:ui:build",
     "office:prepare": "node scripts/office-runtime/prepare.mjs && node scripts/office-runtime/prepare-templates.mjs",
     "imagegen:prepare": "node scripts/prepare-imagegen.mjs",
     "brand:generate": "node scripts/generate-brand-assets.mjs",
@@ -61,6 +61,7 @@
     "bot:ui:prepare": "node scripts/bot/prepare-bot-ui.mjs",
     "bot:ui:build": "node scripts/bot/build-bots-ui.mjs",
     "knowledge:ui:build": "node scripts/knowledge/build-knowledge-ui.mjs",
+    "ecombus:ui:build": "node scripts/ecombus/build-ecombus-ui.mjs",
     "knox-mail:ui:build": "node scripts/knox-mail/build-knox-mail-ui.mjs"
   },
   "dependencies": {
@@ -303,6 +304,8 @@
     "pengbao-desktop-client-ui": "file:packages/pengbao-desktop-client-ui",
     "pengbao-desktop-knowledge": "file:packages/pengbao-desktop-knowledge",
     "pengbao-desktop-knox-mail": "file:packages/pengbao-desktop-knox-mail",
+    "pengbao-desktop-knox-mail-ui": "file:packages/pengbao-desktop-knox-mail-ui",
+    "pengbao-desktop-ecombus": "file:packages/pengbao-desktop-ecombus",
     "pengbao-desktop-hmr-fallback": "file:packages/pengbao-desktop-hmr-fallback",
     "pengbao-desktop-imagegen": "file:packages/pengbao-desktop-imagegen",
     "pengbao-desktop-log-bridge": "file:packages/pengbao-desktop-log-bridge",
@@ -327,8 +330,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "saxes": "6.0.0",
-    "ws": "^8.21.3",
-    "pengbao-desktop-knox-mail-ui": "file:packages/pengbao-desktop-knox-mail-ui"
+    "ws": "^8.21.3"
   },
   "devDependencies": {
     "@babel/parser": "^7.29.11",
@@ -367,6 +369,7 @@
         "pengbao-desktop-imagegen",
         "pengbao-desktop-bots",
         "pengbao-desktop-knowledge",
+        "pengbao-desktop-ecombus",
         "pengbao-desktop-knox-mail",
         "pengbao-desktop-knox-mail-ui"
       ],
@@ -667,6 +670,7 @@
     "pengbao-desktop-imagegen",
     "pengbao-desktop-bots",
     "pengbao-desktop-knowledge",
+    "pengbao-desktop-ecombus",
     "pengbao-desktop-knox-mail",
     "pengbao-desktop-knox-mail-ui"
   ]

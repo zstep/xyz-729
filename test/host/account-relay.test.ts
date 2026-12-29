@@ -69,7 +69,7 @@ it('routes mobile calls through the real Host and private gateway, keeping appro
     peer.on('message', data => frames.push(object(JSON.parse(data.toString()))))
   })
   const relay = new AccountRelay({
-    directory: join(home, 'mobile'), onChange: () => {}, confirm: async () => true,
+    directory: join(home, 'mobile'), onChange: () => {},
     connect: url => {
       expect(url.href).toBe('wss://pengbao.ecombus.net/api/v1/desktop/relay')
       return new WebSocket('ws://127.0.0.1:' + address.port)
@@ -78,7 +78,31 @@ it('routes mobile calls through the real Host and private gateway, keeping appro
   try {
     const ready = await host.start()
     const cookie = await host.readyCookie()
-    relay.update({ token: 'fixture-access' })
+    const hostCall = async (method: string, args: object) => {
+      const rpcId = randomUUID()
+      const response = await fetch(new URL('/api/' + method, ready.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args } })
+      })
+      expect(response.ok).toBe(true)
+      const body = object(await response.json())
+      return object(body.result)
+    }
+    // A conversation created on the desktop itself, not through the phone relay.
+    const desktopCreated = await hostCall('session/create', { request: {} })
+    expect(desktopCreated.ok).toBe(true)
+    const desktopSessionId = object(desktopCreated.value).sessionId
+    expect(desktopSessionId).toBeTypeOf('string')
+    expect(await hostCall('session/prompt', {
+      request: {
+        sessionId: desktopSessionId, requestId: randomUUID(), mode: 'queue',
+        content: [{ type: 'text', text: 'desktop hello' }]
+      }
+    })).toMatchObject({ ok: true })
+    await vi.waitFor(() => expect(upstream).toHaveBeenCalled(), { timeout: 10_000 })
+
+    relay.update({ token: 'fixture-access', accountId: 'fixture-account' })
     relay.setHost({ origin: ready.url, cookie })
     await vi.waitFor(() => expect(frames[0]?.type).toBe('hello'))
     const peer = [...server.clients][0]
@@ -113,10 +137,25 @@ it('routes mobile calls through the real Host and private gateway, keeping appro
     await vi.waitFor(() => expect(replies().find(row => row.streamId === 'chat')).toMatchObject({ type: 'item' }), { timeout: 5000 })
     expect(await call('session/prompt', { sessionId, requestId: randomUUID(), mode: 'queue',
       content: [{ type: 'text', text: 'hello' }] })).toMatchObject({ ok: true })
-    await vi.waitFor(() => expect(upstream).toHaveBeenCalled(), { timeout: 10_000 })
+    await vi.waitFor(() => expect(upstream.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 10_000 })
     await vi.waitFor(() => expect(JSON.stringify(replies()).includes('relay-reply')).toBe(true), { timeout: 10_000 })
     const listed = await call('session/list', {})
-    expect(listed).toMatchObject({ ok: true, value: { items: [{ sessionId }] } })
+    const listedIds = (object(object(listed).value) as { items?: { sessionId?: unknown }[] }).items?.map(row => row.sessionId)
+    expect(listed).toMatchObject({ ok: true })
+    expect(listedIds).toContain(desktopSessionId)
+    expect(listedIds).toContain(sessionId)
+
+    // The phone opens, reads history, and writes to the desktop conversation.
+    data({ type: 'open', endpoint: 'session/follow', streamId: 'desktop-chat',
+      payload: { args: { request: { address: { kind: 'session', sessionId: desktopSessionId }, assistantStream: true } } } })
+    await vi.waitFor(() => expect(replies().find(row => row.streamId === 'desktop-chat')).toMatchObject({ type: 'item' }), { timeout: 5000 })
+    const page = await call('session/page', { address: { kind: 'session', sessionId: desktopSessionId } })
+    expect(page).toMatchObject({ ok: true })
+    expect(JSON.stringify(page)).toContain('desktop hello')
+    expect(await call('session/prompt', { sessionId: desktopSessionId, requestId: randomUUID(), mode: 'queue',
+      content: [{ type: 'text', text: 'from phone' }] })).toMatchObject({ ok: true })
+    await vi.waitFor(() => expect(upstream.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 10_000 })
+    await vi.waitFor(() => expect(JSON.stringify(replies().filter(row => row.streamId === 'desktop-chat')).includes('relay-reply')).toBe(true), { timeout: 10_000 })
     const wire = JSON.stringify(replies())
     for (const sensitive of [home, cookie, gateway.capabilityToken, 'fixture-access', 'fixture-only']) {
       expect(wire.includes(sensitive)).toBe(false)
