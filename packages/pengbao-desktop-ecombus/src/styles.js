@@ -142,6 +142,66 @@ export const ECOMMBUS_CSS = `
 .pb-ecombus-input:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .pb-ecombus-modal-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 
+.pb-ecombus-confirm-card,
+.pb-ecombus-confirm-card * { box-sizing: border-box; }
+.pb-ecombus-confirm-card {
+  display: flex; flex-direction: column; gap: 10px;
+  width: 100%; margin: 4px 0; padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 14px; line-height: 1.5;
+}
+.pb-ecombus-confirm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pb-ecombus-confirm-head-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pb-ecombus-confirm-kicker { font-size: 11px; color: var(--dsw-alias-label-tertiary); }
+.pb-ecombus-confirm-title { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.pb-ecombus-confirm-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pb-ecombus-risk-low {
+  color: var(--dsw-alias-state-success-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
+}
+.pb-ecombus-risk-medium {
+  color: var(--dsw-alias-state-warn-label);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+}
+.pb-ecombus-risk-high,
+.pb-ecombus-confirm-status-expired,
+.pb-ecombus-confirm-status-unavailable {
+  color: var(--dsw-alias-state-error-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, transparent);
+}
+.pb-ecombus-confirm-status-pending,
+.pb-ecombus-confirm-status-awaiting_approval {
+  color: var(--dsw-alias-state-warn-label);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+}
+.pb-ecombus-confirm-status-executing {
+  color: var(--dsw-alias-state-business-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent);
+}
+.pb-ecombus-confirm-status-consumed {
+  color: var(--dsw-alias-state-success-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
+}
+.pb-ecombus-confirm-status-cancelled { color: var(--dsw-alias-label-secondary); }
+.pb-ecombus-confirm-target { margin: 0; font-size: 13px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.pb-ecombus-confirm-section-title { margin: 0 0 4px; font-size: 11px; font-weight: 550; color: var(--dsw-alias-label-tertiary); }
+.pb-ecombus-confirm-section + .pb-ecombus-confirm-section { margin-top: 2px; }
+.pb-ecombus-confirm-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; margin: 0; }
+.pb-ecombus-confirm-details > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pb-ecombus-confirm-details dt { font-size: 11px; color: var(--dsw-alias-label-tertiary); }
+.pb-ecombus-confirm-details dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.pb-ecombus-confirm-countdown { margin: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.pb-ecombus-confirm-card .pb-ecombus-actions { padding-top: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
   .pb-ecombus-btn, .pb-ecombus-modal-close { transition: none; }
 }

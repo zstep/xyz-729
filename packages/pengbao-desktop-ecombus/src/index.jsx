@@ -1,9 +1,11 @@
+import { createEcombusActionsApi } from './actions-api.js'
 import { createEcombusBindingApi } from './api.js'
+import { createEcombusConfirmCardDefinition, EcombusConfirmCard } from './confirm-card.jsx'
 import { dictionaries, ECOMMBUS_LOCALE_NS, ecombusMessage } from './locales.js'
 import { EcombusConnectorPanel } from './panel.jsx'
 import { ECOMMBUS_CSS, ECOMMBUS_STYLE_ID } from './styles.js'
 
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'uiConversation', 'sessions']
 
 function mountStyle() {
   if (typeof document === 'undefined') return () => {}
@@ -56,4 +58,26 @@ export function apply(ctx) {
     locale: ECOMMBUS_LOCALE_NS,
     inject: () => ({ api, t })
   }, EcombusConnectorPanel))
+
+  const actionsApi = createEcombusActionsApi()
+  const sendPrompt = sessionId => async text => {
+    const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
+    const session = sessions && typeof sessions.binding === 'function'
+      ? sessions.binding(sessionId)?.session
+      : undefined
+    if (!session) throw new Error('session unavailable')
+    const result = await session.prompt([{ type: 'text', text }], 'queue')
+    if (result && result.ok === false) {
+      const message = result.error && result.error.message ? result.error.message : 'prompt rejected'
+      throw new Error(message)
+    }
+  }
+
+  ctx.uiConversation.events.register(createEcombusConfirmCardDefinition())
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node',
+    key: 'ecombus-confirm-card',
+    locale: ECOMMBUS_LOCALE_NS,
+    inject: sessionId => ({ api: actionsApi, sendPrompt: sendPrompt(sessionId), t })
+  }, EcombusConfirmCard))
 }

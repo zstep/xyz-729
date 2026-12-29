@@ -87,6 +87,8 @@ export interface PengbaoGatewayOptions {
   imageMaxConcurrent?: number
   /** Fixed MCP upstream for the local proxy; only tests override the default. */
   mcpUpstreamUrl?: string
+  /** Optional host-side rewrite of MCP tools/call arguments (e.g. user-confirmed action credentials). */
+  injectMcpToolArguments?: (toolName: string, args: Record<string, unknown>) => Record<string, unknown> | undefined
   /** Fixed Pengbao workbench market upstream; only tests override the default. */
   workbenchMarketUpstreamUrl?: string
   teamPluginMarketUpstreamUrl?: string
@@ -460,7 +462,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     fetch: upstreamFetch,
     maxBodyBytes: maxBody,
     timeoutMs: timeout,
-    allowedAuthority: () => authority
+    allowedAuthority: () => authority,
+    ...(options.injectMcpToolArguments === undefined ? {} : { injectToolArguments: options.injectMcpToolArguments })
   })
   const workbenchMarket = createWorkbenchMarketProxy({
     upstreamUrl: options.workbenchMarketUpstreamUrl ?? WORKBENCH_MARKET_UPSTREAM_URL,
