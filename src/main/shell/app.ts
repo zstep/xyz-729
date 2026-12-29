@@ -12,7 +12,7 @@ import { PengbaoAccountController } from '../enterprise/account-controller'
 import { createAccountSwitchMenu } from '../enterprise/account-switch-menu'
 import { registerPengbaoAccountIpc } from '../enterprise/account-ipc'
 import { closePengbaoAccountWindow, createPengbaoAccountWindow } from '../enterprise/account-window'
-import { PENGBAO_PRODUCT, pengbaoAccountPaths, pengbaoRelayUrl } from '../enterprise/config'
+import { PENGBAO_PRODUCT, pengbaoAccountId, pengbaoAccountPaths, pengbaoRelayUrl } from '../enterprise/config'
 import {
   assertServableModels,
   preparePengbaoProviderOverlay,
@@ -482,7 +482,11 @@ function acquirePengbaoAccount(): Promise<void> {
     activate: signedIn => activateAccount(signedIn),
     deactivate: () => deactivateAccount(),
     updateSession: session => {
-      accountRelay?.update(session)
+      accountRelay?.update({
+        token: session.token,
+        ...(session.expiresAt === undefined ? {} : { expiresAt: session.expiresAt }),
+        accountId: pengbaoAccountId(session.user.id)
+      })
       const gateway = accountGateway
       if (gateway === undefined) return
       try { gateway.updateJwt(session.token) }
@@ -2313,20 +2317,7 @@ let rewriteLoopbackSockets = true
     if (credential && !accountCleanupBlocked) {
       accountRelay = new AccountRelay({
         directory: join(dirname(accountHome()), 'mobile'),
-        onChange: publishMobileStatus,
-        confirm: async (code, signal) => {
-          if (window.isDestroyed() || signal.aborted || quitting || accountSwitching) return false
-          const zh = legacyLocale(menuLocale) === 'zh'
-          const result = await dialog.showMessageBox(window, {
-            type: 'question', signal, defaultId: 0, cancelId: 0,
-            buttons: zh ? ['拒绝', '允许本次连接'] : ['Reject', 'Allow once'],
-            message: zh ? '允许同账号的鹏宝 AI 手机端连接？' : 'Allow Pengbao AI on your phone to connect?',
-            detail: zh
-              ? `请求编号 ${code}。仅在你刚刚发起连接时允许。手机可读取手机端创建的对话并在此电脑发起任务，工具审批仍在电脑上进行。连接最多持续一小时。`
-              : `Request ${code}. Only allow a connection you just requested. The phone can read mobile conversations and start tasks on this computer. Tool approvals stay here. Access lasts up to one hour.`
-          })
-          return result.response === 1 && !signal.aborted && !accountSwitching && !quitting
-        }
+        onChange: publishMobileStatus
       })
       accountRelay.update(credential)
       updateRelayHost()

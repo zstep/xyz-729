@@ -13,11 +13,12 @@ const MAX_LINKS = 8
 interface Credential {
   token: string
   expiresAt?: number
+  /** Opaque account identity derived by main; changes only when the account does. */
+  accountId?: string
 }
 
 interface RelayOptions {
   directory: string
-  confirm: (code: string, signal: AbortSignal) => Promise<boolean>
   onChange: (connected: boolean) => void
   connect?: (url: URL) => WebSocket
 }
@@ -25,11 +26,9 @@ interface RelayOptions {
 interface Link {
   abort: AbortController
   timer: NodeJS.Timeout
-  approved: boolean
   chat?: MobileConversation
   incoming: number
   outgoing: number
-  deadline: number
 }
 
 async function deviceId(directory: string): Promise<string> {
@@ -79,21 +78,41 @@ export class AccountRelay {
   }
 
   update(credential: Credential): void {
-    this.credential = { token: credential.token, expiresAt: credential.expiresAt }
-    clearTimeout(this.expiry)
-    if (credential.expiresAt !== undefined) {
-      const expire = () => {
-        const remaining = (credential.expiresAt ?? 0) * 1000 - Date.now()
-        if (remaining <= 0) {
-          this.credential = undefined
-          this.reset()
-        } else this.expiry = setTimeout(expire, Math.min(remaining, 2_147_483_647))
-      }
-      expire()
+    const previous = this.credential
+    const accountId = credential.accountId ?? previous?.accountId
+    const accountChanged = previous?.accountId !== undefined && accountId !== undefined &&
+      previous.accountId !== accountId
+    this.credential = {
+      token: credential.token,
+      ...(credential.expiresAt === undefined ? {} : { expiresAt: credential.expiresAt }),
+      ...(accountId === undefined ? {} : { accountId })
     }
+    this.scheduleExpiry()
     if (!this.credential) return
+    if (accountChanged) {
+      // A different account now owns this relay: no phone link from the previous
+      // account may survive, and the device must register with the new token.
+      this.delay = 1000
+      this.restart()
+      return
+    }
     if (this.ready) this.send({ type: 'auth', token: credential.token })
     else this.restart()
+  }
+
+  private scheduleExpiry(): void {
+    clearTimeout(this.expiry)
+    this.expiry = undefined
+    const expiresAt = this.credential?.expiresAt
+    if (expiresAt === undefined) return
+    const expire = () => {
+      const remaining = expiresAt * 1000 - Date.now()
+      if (remaining <= 0) {
+        this.credential = undefined
+        this.reset()
+      } else this.expiry = setTimeout(expire, Math.min(remaining, 2_147_483_647))
+    }
+    expire()
   }
 
   setHost(target?: HostTarget): void {
@@ -196,7 +215,7 @@ export class AccountRelay {
     clearTimeout(link.timer)
     link.abort.abort()
     link.chat?.close()
-    if (notify) this.send({ type: link.approved ? 'disconnect' : 'reject', session_id: id })
+    if (notify) this.send({ type: link.chat ? 'disconnect' : 'reject', session_id: id })
     if (link.chat) this.options.onChange(this.connected)
   }
 
@@ -209,31 +228,26 @@ export class AccountRelay {
       return
     }
     if (typeof id !== 'string' || !UUID.test(id) || !this.target) return this.reconnect()
+    if (!this.credential || (this.credential.expiresAt ?? Infinity) * 1000 <= Date.now()) return this.reconnect()
     const link = this.links.get(id)
     // The server checks that a live phone still exists while it relays heartbeats.
     if (frame.type === 'probe') return
     if (frame.type === 'connect' && !link) {
       if (this.links.size >= MAX_LINKS) return this.send({ type: 'reject', session_id: id })
       const pending: Link = {
-        abort: new AbortController(), approved: false, incoming: 0, outgoing: 0,
-        deadline: Date.now() + 60_000, timer: setTimeout(() => this.remove(id, true), 60_000)
+        abort: new AbortController(), incoming: 0, outgoing: 0,
+        timer: setTimeout(() => this.remove(id, true), 60_000)
       }
       this.links.set(id, pending)
-      void this.options.confirm(id.slice(0, 8), pending.abort.signal).then(approved => {
-        if (this.links.get(id) !== pending) return
-        if (!approved || Date.now() >= pending.deadline) return this.remove(id, true)
-        pending.approved = true
-        this.send({ type: 'accept', session_id: id })
-      }).catch(() => { if (this.links.get(id) === pending) this.remove(id, true) })
+      // Same-account phones are allowed while this desktop is signed in and
+      // running; the relay authenticates both tokens and only routes one account.
+      this.send({ type: 'accept', session_id: id })
       return
     }
     if (!link) return
-    if (!link.approved || Date.now() >= link.deadline) return this.remove(id, true)
     if (frame.type === 'connected' && !link.chat) {
       clearTimeout(link.timer)
-      link.deadline = Date.now() + 3_600_000
-      link.timer = setTimeout(() => this.remove(id, true), 3_600_000)
-      link.chat = new MobileConversation(this.target, this.options.directory, payload => {
+      link.chat = new MobileConversation(this.target, payload => {
         if (this.links.get(id) !== link) return
         this.send({ type: 'data', session_id: id, seq: ++link.outgoing, payload })
       }, () => { if (this.links.get(id) === link) this.remove(id, true) })

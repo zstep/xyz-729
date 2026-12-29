@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PengbaoAccountController } from '../src/main/enterprise/account-controller'
 import { PengbaoClient, type PengbaoSession } from '../src/main/enterprise/client'
+import { pengbaoAccountId } from '../src/main/enterprise/config'
 import type { SessionStore } from '../src/main/enterprise/session-store'
 
 afterEach(() => { vi.useRealTimers() })
@@ -45,7 +46,9 @@ describe('Pengbao account lifecycle', () => {
     })
     expect(await controller.signIn(login)).toMatchObject({ phase: 'signed-in' })
     const credential = controller.relayCredential()
-    expect(credential).toEqual({ token: 'private-token', expiresAt: undefined })
+    expect(credential).toEqual({
+      token: 'private-token', expiresAt: undefined, accountId: pengbaoAccountId('account-a')
+    })
     // Only the access token and its expiry are handed over; never the refresh token.
     expect(JSON.stringify(credential)).not.toContain('refresh')
     deactivate.mockImplementationOnce(async () => {
@@ -273,7 +276,9 @@ describe('Pengbao account lifecycle', () => {
     expect(store.save).toHaveBeenLastCalledWith('https://pengbao.ecombus.net', expect.objectContaining({ token: 'access-2', refreshToken: 'refresh-2' }))
     expect(controller.snapshot()).toMatchObject({ phase: 'signed-in' })
     // The phone relay re-authenticates with the rotated access token, not the replaced one.
-    expect(controller.relayCredential()).toEqual({ token: 'access-2', expiresAt: now + 900 + 900 })
+    expect(controller.relayCredential()).toEqual({
+      token: 'access-2', expiresAt: now + 900 + 900, accountId: pengbaoAccountId('account-a')
+    })
     expect(deactivate).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(900_000)
     expect(refreshCount).toBe(2)
