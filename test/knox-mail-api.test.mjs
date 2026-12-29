@@ -30,65 +30,112 @@ function jsonBody(request) {
 }
 
 describe('Knox mail REST API client', () => {
-  it('lists folders and normalizes ids, names and counts', async () => {
-    const { api, requests } = createMockApi(async url => {
-      expect(url).toContain('/mail/rest/v1/folders/list?myFolderEnabled=true')
-      return [
-        { folderID: 1, folderName: 'Inbox', parentID: 0, totalCount: 12, unreadCount: 3, folderSize: 1200 },
-        { folderID: 101, folderName: 'Project', parentID: 0, totalCount: 2 }
-      ]
-    })
+  it('lists folders with the real myFolderEnabled flag and normalizes counts', async () => {
+    const { api, requests } = createMockApi(async () => [
+      {
+        folderID: 1,
+        folderName: 'INBOX',
+        folderSize: 0,
+        parentID: 0,
+        mailCount: 356,
+        unreadMailCount: 0,
+        workingFlag: false,
+        totalSize: 0
+      },
+      { folderID: 100, folderName: '日常通知', parentID: 0, mailCount: 846, unreadMailCount: 2, folderSize: 1200 }
+    ])
     const folders = await api.listFolders()
     expect(requests[0].method).toBe('POST')
+    expect(requests[0].url).toContain('/mail/rest/v1/folders/list?myFolderEnabled=N')
     expect(jsonBody(requests[0])).toEqual({})
     expect(folders).toHaveLength(2)
-    expect(folders[0]).toMatchObject({ id: 1, name: 'Inbox', parentId: 0, totalCount: 12, unreadCount: 3, size: 1200 })
-    expect(folders[1]).toMatchObject({ id: 101, name: 'Project', unreadCount: 0 })
+    expect(folders[0]).toMatchObject({ id: 1, name: 'INBOX', parentId: 0, totalCount: 356, unreadCount: 0, size: 0 })
+    expect(folders[1]).toMatchObject({ id: 100, name: '日常通知', totalCount: 846, unreadCount: 2, size: 1200 })
+
+    await api.listFolders({ myFolderEnabled: true })
+    expect(requests[1].url).toContain('/mail/rest/v1/folders/list?myFolderEnabled=Y')
   })
 
-  it('builds mails/list query/filter body and normalizes summaries', async () => {
+  it('sends the real mails/list payload and normalizes headerVOs fields', async () => {
     const { api, requests } = createMockApi(async () => ({
-      totalCount: 25,
+      totalCount: 356,
       listSize: 1,
+      unreadMailCount: 0,
       conditionVO: { cursor: 'abc', pageNo: 2 },
       headerVOs: [{
+        mailID: 'MID-42',
+        mailSeq: 49408,
         folderID: 1,
-        mailSeq: 42,
-        title: 'Quarterly report',
-        sndrNm: 'Alice',
-        sndrAddr: 'alice@samsung.net',
-        toAddrs: ['me@samsung.net'],
-        toNms: ['Me'],
-        localdate: '2026-12-28 09:30',
-        openYN: 'N',
-        pinYN: 'Y',
-        atchs: [{ fileNm: 'report.pdf', fileCn: 'report.pdf' }]
+        date: '2026-12-29T05:50:36.138+00:00',
+        localdate: '2026-12-29 13:50',
+        subject: 'Quarterly report',
+        originalSubject: 'Quarterly report',
+        from: { name: 'Alice', email: 'alice@samsung.net' },
+        fromName: 'Alice',
+        fromAddress: 'alice@samsung.net',
+        firstRecp: { name: 'Me', email: 'me@samsung.net' },
+        recipientVOs: [
+          { name: 'Me', email: 'me@samsung.net', recipientType: 'TO' },
+          { name: 'Bob', email: 'bob@samsung.net', recipientType: 'CC' }
+        ],
+        openYN: false,
+        attachYN: true,
+        pinYN: false,
+        priority: 3,
+        realSize: 1024,
+        size: '1.0 K',
+        contentSummary: 'Summary text',
+        attaches: [{
+          index: 0,
+          fileName: 'report.pdf',
+          fileSize: 1024,
+          filePath: '/ML/m/20261229/r1',
+          pathEcpt: true,
+          attachType: 'server',
+          extension: 'pdf'
+        }]
       }]
     }))
     const result = await api.listMails({ folder: 'INBOX', page: 2, limit: 10, unread: true })
     const request = requests[0]
     expect(request.url).toContain('/mail/rest/v1/mails/list?form=lnb')
-    expect(jsonBody(request)).toMatchObject({
-      folderID: 1,
+    expect(jsonBody(request)).toEqual({
       pageNo: 2,
-      count: 10,
       sortOrder: false,
       sortType: 'DATE',
+      currentPage: 2,
       filterVOList: [{ filterType: 'OPEN', filterValue: 'N' }],
-      subFolderCheck: false
+      folderID: 1,
+      subFolderCheck: false,
+      searchVOList: [],
+      searchType: 'detail',
+      and: true,
+      cursor: '',
+      relatedView: false,
+      count: 10,
+      pageNavigation: 'S'
     })
-    expect(result).toMatchObject({ totalCount: 25, listSize: 1, cursor: 'abc', page: 2, limit: 10 })
+    expect(result).toMatchObject({ totalCount: 356, listSize: 1, cursor: 'abc', page: 2, limit: 10 })
     expect(result.mails[0]).toMatchObject({
-      id: '1:42',
+      id: '1:49408',
+      mailID: 'MID-42',
       folderId: 1,
-      mailSeq: 42,
+      mailSeq: 49408,
       subject: 'Quarterly report',
       from: { name: 'Alice', email: 'alice@samsung.net' },
       to: [{ name: 'Me', email: 'me@samsung.net' }],
+      cc: [{ name: 'Bob', email: 'bob@samsung.net' }],
+      bcc: [],
+      date: '2026-12-29 13:50',
       read: false,
-      pinned: true,
-      hasAttachments: true
+      pinned: false,
+      hasAttachments: true,
+      size: 1024,
+      preview: 'Summary text'
     })
+    expect(result.mails[0].attachments).toEqual([
+      { index: 0, fileName: 'report.pdf', fileSize: 1024, attachType: 'server' }
+    ])
   })
 
   it('searches with keyin search and supports simple/detail fallback modes', async () => {
@@ -117,35 +164,71 @@ describe('Knox mail REST API client', () => {
     await expect(api.searchMails({ query: '   ' })).rejects.toMatchObject({ code: 'KNOX_API_ERROR', upstreamCode: 'EMPTY_QUERY' })
   })
 
-  it('reads a mail detail with markdown, body and attachment metadata', async () => {
+  it('reads a mail detail with real response fields, markdown and attachment metadata', async () => {
     const { api, requests } = createMockApi(async () => ({
+      mailID: 'MID-42',
       folderID: 1,
       mailSeq: 42,
       subject: 'Quarterly report',
       from: { name: 'Alice', email: 'alice@samsung.net' },
-      toRecipients: [{ name: 'Me', email: 'me@samsung.net' }],
+      toRecipients: [{ name: 'Me', email: 'me@samsung.net', recipientType: 'TO' }],
       ccRecipients: [],
+      bccRecipients: [],
       localdate: '2026-12-28 09:30',
-      openYN: 'N',
+      openYN: false,
+      attachYN: true,
       docSecuType: 'PERSONAL',
       contentHtml: '<p>Hello</p>',
-      contentText: 'Hello',
       parsedContent: { markdown: '# Hello' },
-      attaches: [{ index: 0, fileName: 'report.pdf', fileSize: 1024, filePath: '/ML/m/20261228/r1', attachType: 'attach' }]
+      attaches: [{
+        index: 0,
+        fileName: 'report.pdf',
+        fileSize: 1024,
+        filePath: '/ML/m/20261228/r1',
+        attachType: 'server',
+        pathEcpt: true
+      }]
     }))
     const mail = await api.readMail({ folder: 1, mailSeq: 42 })
     expect(requests[0].url).toContain('/mail/rest/v1/mails/read?folderID=1&mailSeq=42&markdown=true')
     expect(requests[0].method).toBe('POST')
+    expect(jsonBody(requests[0])).toEqual({})
     expect(mail).toMatchObject({
       id: '1:42',
+      mailID: 'MID-42',
       subject: 'Quarterly report',
       from: { name: 'Alice', email: 'alice@samsung.net' },
+      to: [{ name: 'Me', email: 'me@samsung.net' }],
       read: false,
       markdown: '# Hello',
-      bodyHtml: '<p>Hello</p>',
-      bodyText: 'Hello'
+      bodyHtml: '<p>Hello</p>'
     })
-    expect(mail.attachments[0]).toMatchObject({ index: 0, fileName: 'report.pdf', fileSize: 1024, filePath: '/ML/m/20261228/r1' })
+    expect(mail.attachments[0]).toMatchObject({
+      index: 0,
+      fileName: 'report.pdf',
+      fileSize: 1024,
+      filePath: '/ML/m/20261228/r1',
+      attachType: 'server',
+      pathEcpt: true
+    })
+  })
+
+  it('unwraps headers resultMap and origin resultStr envelopes', async () => {
+    const { api, requests } = createMockApi(async url => {
+      if (url.includes('/mails/headers/read')) {
+        return { success: true, resultMap: { 'Message-ID': ['<x@y>'], From: ['Alice <a@b.com>'] } }
+      }
+      if (url.includes('/mails/origin/read')) {
+        return { success: true, resultStr: 'From: alice@samsung.net\r\nSubject: Hi\r\n' }
+      }
+      return {}
+    })
+    const headers = await api.readMailHeaders({ folder: 'INBOX', mailSeq: 42 })
+    expect(requests[0].url).toContain('/mails/headers/read?folderID=1&mailSeq=42')
+    expect(headers).toEqual({ 'Message-ID': ['<x@y>'], From: ['Alice <a@b.com>'] })
+    const origin = await api.readMailOrigin({ folder: 'INBOX', mailSeq: 42 })
+    expect(requests[1].url).toContain('/mails/origin/read?folderID=1&mailSeq=42')
+    expect(origin).toBe('From: alice@samsung.net\r\nSubject: Hi\r\n')
   })
 
   it('maps HTTP 403 CO403 and API auth error codes to a re-login error', async () => {
@@ -331,7 +414,7 @@ describe('Knox mail REST API client', () => {
       if (url.includes('/mail/attach/servlet/fileUpload')) {
         return {
           status: 200,
-          headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="report.pdf"' },
+          headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="æŠ¥å‘Š.pdf"' },
           body: Buffer.from('%PDF-1.4')
         }
       }
@@ -340,6 +423,7 @@ describe('Knox mail REST API client', () => {
     const downloaded = await api.downloadAttachment({ folder: 1, mailSeq: 9, index: 0 })
     const downloadRequest = requests.find(request => request.url.includes('/mail/attach/servlet/fileUpload'))
     expect(downloadRequest.method).toBe('GET')
+    expect(downloadRequest.url).toContain('getfile=mail%7C%7C%7C%2FML%2Fm%2F20261229%2Fr1%7Creport.pdf%7Cswift')
     expect(decodeURIComponent(downloadRequest.url)).toBe('https://kor3.samsung.net/mail/attach/servlet/fileUpload?getfile=mail|||/ML/m/20261229/r1|report.pdf|swift&filename=report.pdf')
     expect(downloaded.fileName).toBe('report.pdf')
     expect(downloaded.contentType).toBe('application/pdf')
@@ -352,6 +436,36 @@ describe('Knox mail REST API client', () => {
       throw new Error('should not request foreign host')
     })
     await expect(foreign.downloadAttachment({ folder: 1, mailSeq: 9, index: 0 })).rejects.toThrow(/不属于 Knox Mail/u)
+  })
+
+  it('preserves pathEcpt encoding in real attachment download URLs', async () => {
+    const { api, requests } = createMockApi(async url => {
+      if (url.includes('/mails/read')) {
+        return {
+          folderID: 1,
+          mailSeq: 49408,
+          attaches: [{
+            index: 0,
+            fileName: '价格单.pdf',
+            fileSize: 4,
+            filePath: 'Ab%2Bcd%2Fef%3D',
+            pathEcpt: true,
+            attachType: 'server',
+            mailID: 'MID-1'
+          }]
+        }
+      }
+      if (url.includes('/mail/attach/servlet/fileUpload')) {
+        return { status: 200, headers: { 'content-type': 'application/pdf' }, body: Buffer.from('%PDF') }
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    await api.downloadAttachment({ folder: 1, mailSeq: 49408, index: 0 })
+    const request = requests.at(-1)
+    const encodedName = encodeURIComponent('价格单.pdf')
+    const getfile = encodeURIComponent(`mail|||Ab%2Bcd%2Fef%3D|${encodedName}|swift`)
+    expect(request.url).toBe(`https://kor3.samsung.net/mail/attach/servlet/fileUpload?getfile=${getfile}&filename=${encodedName}`)
+    expect(request.url).toContain('Ab%252Bcd%252Fef%253D')
   })
 })
 

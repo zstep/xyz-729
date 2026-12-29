@@ -1,6 +1,6 @@
 # Knox Mail（CLI + 桌面端工具）
 
-通过**独立的持久化浏览器 profile**连接 `https://kor3.samsung.net/mailapp/`（Samsung Knox Portal webmail），提供：
+通过**独立的持久化浏览器 profile**（登录入口 `https://www.samsung.net/`）连接 `https://kor3.samsung.net/mailapp/`（Samsung Knox Portal webmail），提供：
 
 - 统一 CLI：`knox-mail`，支持 `--json` 机器可读输出。
 - 鹏宝 AI 桌面端工具：文件夹、列表、搜索、阅读、附件、发信、回复、转发、草稿、移动、复制、删除、标记已读/未读、旗标、垃圾邮件等。
@@ -14,11 +14,12 @@
    ```bash
    node packages/pengbao-desktop-knox-mail/bin/knox-mail.mjs auth login
    ```
-2. 会打开一个**有头浏览器窗口**（优先使用本机 Microsoft Edge 的 `msedge` 通道，使用独立 profile 目录，不会读取/修改你日常 Edge 的 Cookie）。
-3. 在窗口内完成三星公司 SSO（含二次验证）。
-4. CLI/桌面端会轮询 `/mail/rest/v1/menu/userInfoJson`；检测到已登录后自动关闭窗口并关闭浏览器，profile 保存在本机。
+2. 会打开一个**有头浏览器窗口**并默认访问 `https://www.samsung.net/`（优先使用本机 Microsoft Edge 的 `msedge` 通道，使用独立 profile 目录，不会读取/修改你日常 Edge 的 Cookie）。未登录时直接访问 `https://kor3.samsung.net/mailapp/` 只会显示空白页，因为两个站点共享同一套三星 SSO 会话/Cookie，必须先在该入口页面登录。
+3. 在 `https://www.samsung.net/` 页面完成三星公司 SSO（含二次验证）；登录成功后 `https://kor3.samsung.net/mailapp/` 即可正常进入。
+4. CLI/桌面端会轮询 `/mail/rest/v1/menu/userInfoJson`；检测到已登录（200）后自动关闭窗口并关闭浏览器，profile 保存在本机。
+5. 登录入口可通过 CLI `--login-url <地址>` 或环境变量 `KNOX_MAIL_LOGIN_URL` 覆盖（默认 `https://www.samsung.net/`）。
 
-日常命令与桌面端工具均以**无头模式**复用同一个 profile，通过该浏览器上下文的 Cookie 调用同源 REST API；不会打印或落盘 Cookie 明文。
+日常命令与桌面端工具均以**无头模式**复用同一个 profile：打开上下文后如缺少三星 SSO 会话 Cookie（`EP6_UTOKEN`），会先在无头页面访问一次 `https://www.samsung.net/` 完成 SSO 握手并等待该 Cookie（每个上下文只执行一次），随后通过该上下文的 Cookie 调用同源 REST API；不会打印或落盘 Cookie 明文。
 
 ## Profile 位置
 
@@ -30,7 +31,7 @@
 
 在仓库中可直接运行 `node packages/pengbao-desktop-knox-mail/bin/knox-mail.mjs`；安装后包声明了 `knox-mail` bin。下面用 `knox-mail` 简写。
 
-全局选项：`--json`、`--profile-dir <目录>`、`--channel <msedge|chrome|chromium>`、`--executable <浏览器可执行文件>`、`--headed`、`--timeout <秒>`。
+全局选项：`--json`、`--profile-dir <目录>`、`--channel <msedge|chrome|chromium>`、`--executable <浏览器可执行文件>`、`--login-url <地址>`、`--headed`、`--timeout <秒>`。
 
 ```bash
 # 认证
@@ -91,7 +92,7 @@ knox-mail restore 5:12345 --to INBOX
 无需真实账号即可运行：
 
 ```bash
-npx vitest run test/knox-mail-api.test.mjs test/knox-mail-cli.test.mjs test/knox-mail-host.test.mjs test/knox-mail-ipc.test.ts test/knox-mail-ui.test.mjs test/knox-mail-ui-interaction.test.mjs test/knox-mail-product-patch.test.ts test/knox-mail-plugin-toggle.test.ts
+npx vitest run test/knox-mail-api.test.mjs test/knox-mail-cli.test.mjs test/knox-mail-browser-login.test.mjs test/knox-mail-host.test.mjs test/knox-mail-ipc.test.ts test/knox-mail-ui.test.mjs test/knox-mail-ui-interaction.test.mjs test/knox-mail-product-patch.test.ts test/knox-mail-plugin-toggle.test.ts
 npm run typecheck
 npm run build
 ```
@@ -100,20 +101,20 @@ npm run build
 
 ## 排障
 
-- **提示未登录 / `KNOX_AUTH_REQUIRED`**：重新执行 `auth login` 或点击设置页「打开登录窗口」，确认出现 Samsung 登录页并完成 SSO 与 2FA。
+- **提示未登录 / `KNOX_AUTH_REQUIRED`**：重新执行 `auth login` 或点击设置页「打开登录窗口」，在打开的 `https://www.samsung.net/` 页面完成 SSO 与 2FA（登录成功后 `mailapp` 才可正常访问）。
 - **`PROFILE_BUSY`**：已有登录窗口或另一个命令占用 profile，关闭相关浏览器窗口后重试。
 - **`BROWSER_LAUNCH_FAILED` / `BROWSER_UNAVAILABLE`**：确认已运行 `npm ci`；安装 Microsoft Edge/Google Chrome，或用 `--executable` / `KNOX_MAIL_BROWSER_EXECUTABLE` 指定浏览器。
 - **`LOGIN_TIMEOUT`**：登录窗口在超时时间内未完成公司 SSO；可调大 `--timeout`。
 - **群发/外部收件人被拦截或返回 `MLxxx` 错误**：由 Knox Mail 策略/审批规则决定，按返回的错误码提示在原网页版 Knox Mail 中处理。
 - **接口字段变化**：本工具基于对 `mailapp`/`formapp` 前端 bundle 的逆向实现，若公司更新后的接口结构变化，需要更新 `lib/knox-api.js` 与 `lib/compose.js` 中的端点/字段映射。
 
-## 实现假设（需与真实账号首次验证）
+## 实现说明与待校准范围
 
-以下映射无法在开发阶段用真实账号验证，均已按前端 bundle 中最可能的形式实现并集中在一处，便于首登后修正：
+只读接口已用专用 profile 真实校准：`folders/list?myFolderEnabled=N`、`mails/list?form=lnb`（含 `currentPage/relatedView/pageNavigation` 与 `headerVOs` 字段）、`mails/read`（`parsedContent.markdown`/`contentHtml`/`attaches`）、`/mails/keyin/search`、`/mails/headers/read`（`resultMap`）、`/mails/origin/read`（`resultStr`）及附件下载。开发阶段未真实执行发送/删除/移动/标记等写操作，以下写操作映射按前端 bundle 结构实现并集中在一处，使用前请按实际账号确认：
 
 - 发送/回复/转发/草稿 payload 按 compose 前端 `yvt` 字段结构从 `/mails/editor/compose` 响应构造；草稿保存地址为 `/mails/draft/save`，回复/转发分别为 `/mails/reply/send`、`/mails/forward/send`。
 - 附件上传：`POST /mail/attach/servlet/fileUpload` 的 multipart 字段 `uuid/desc/filePath/container/user/destKind/fileName/fileId/files[]`，响应按 `{ status: 200, body: [...] }` 或数组解析，取 `savName`/`path` 作为 `filePath`。
-- 附件下载：`GET /mail/attach/servlet/fileUpload?getfile=<user>|<container>|<path>|<savName>|<encoded name>|<destKind>&filename=<encoded name>`；若详情返回同源 `url` 且含 `getfile`/归档路径则优先使用，拒绝非同源 URL 以免泄露 Cookie。
+- 附件下载：`GET /mail/attach/servlet/fileUpload?getfile=<url-encoded user|container|path|savName|encoded name|destKind>&filename=<encoded name>`；`getfile` 整段做一次 `encodeURIComponent`（真实详情 `pathEcpt:true` 的 `filePath` 保留自身编码）；若详情返回同源 `url` 且含 `getfile`/归档路径则优先使用，拒绝非同源 URL 以免泄露 Cookie。
 - 搜索默认使用 `/mails/keyin/search`（`keyInSearchText`），可选 `--mode simple|detail` 走 `/mails/{type}/search`；详细搜索字段映射为 `searchVOList`/字段名。
 - 旗标（星标/重要）使用 `/mails/flag/update`，`flagCode=IMPORTANT`；标记已读/未读使用同一接口 `flagCode=OPEN`。
 - 删除默认调用 `/mails/remove`（移入回收站），`--permanent` 调用 `/mails/delete`；恢复通过 `/mails/restore`。

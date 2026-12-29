@@ -1,5 +1,15 @@
 export const KNOX_ORIGIN = 'https://kor3.samsung.net'
 export const KNOX_MAILAPP_URL = `${KNOX_ORIGIN}/mailapp/`
+/**
+ * The Samsung account SSO entry point. The mailapp SPA renders blank until the
+ * shared Samsung SSO session cookie exists, so interactive login must start at
+ * www.samsung.net rather than at the mailapp URL.
+ */
+export const KNOX_LOGIN_URL = 'https://www.samsung.net/'
+/** HttpOnly Samsung SSO token cookie written after visiting the login entry. */
+export const KNOX_SSO_COOKIE = 'EP6_UTOKEN'
+export const KNOX_SSO_HANDSHAKE_TIMEOUT_MS = 15_000
+export const KNOX_SSO_HANDSHAKE_POLL_MS = 200
 export const KNOX_API_PREFIX = '/mail/rest/v1'
 export const KNOX_API_BASE = `${KNOX_ORIGIN}${KNOX_API_PREFIX}`
 export const KNOX_ATTACH_UPLOAD_PATH = '/mail/attach/servlet/fileUpload'

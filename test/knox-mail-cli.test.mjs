@@ -74,6 +74,8 @@ describe('knox-mail CLI', () => {
     expect(help.code).toBe(0)
     expect(help.stdout).toContain('Knox Mail CLI')
     expect(help.stdout).toContain('auth login')
+    expect(help.stdout).toContain('https://www.samsung.net/')
+    expect(help.stdout).toContain('--login-url')
     const version = await run(['--version'], null)
     expect(version.stdout.trim()).toBe('knox-mail 0.1.0')
   })
@@ -87,8 +89,13 @@ describe('knox-mail CLI', () => {
 
     const loginRun = await run(['auth', 'login', '--json', '--timeout', '120'], null, { loginToKnox: login })
     expect(login).toHaveBeenCalledOnce()
-    expect(login.mock.calls[0][0]).toMatchObject({ timeoutMs: 120000 })
+    expect(login.mock.calls[0][0]).toMatchObject({ timeoutMs: 120000, loginUrl: 'https://www.samsung.net/' })
     expect(JSON.parse(loginRun.stdout)).toMatchObject({ ok: true, loggedIn: true })
+
+    const customRun = await run(['auth', 'login', '--json', '--login-url', 'https://login.example.test/sso'], null, { loginToKnox: login })
+    expect(login).toHaveBeenCalledTimes(2)
+    expect(login.mock.calls[1][0]).toMatchObject({ loginUrl: 'https://login.example.test/sso' })
+    expect(JSON.parse(customRun.stdout)).toMatchObject({ ok: true, loggedIn: true })
   })
 
   it('lists folders and mails and searches', async () => {

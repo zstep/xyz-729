@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { loginToKnox, openBrowserKnoxClient, readAuthStatus } from './browser.js'
+import { loginToKnox, openBrowserKnoxClient, readAuthStatus, resolveLoginUrl } from './browser.js'
+import { KNOX_LOGIN_URL } from './constants.js'
 import {
   formatAttachmentList,
   formatAuthStatus,
@@ -83,10 +84,11 @@ const USAGE = `Knox Mail CLI（Samsung Knox Portal，独立持久化浏览器 pr
   --executable <路径>     指定浏览器可执行文件
   --headed                日常命令也显示浏览器窗口（调试用）
   --timeout <秒>          auth login 等待登录的超时时间（默认 300）
+  --login-url <地址>      登录入口地址（默认 ${KNOX_LOGIN_URL}，或环境变量 KNOX_MAIL_LOGIN_URL）
   --help                  显示帮助
 
 认证：
-  auth login              打开有头浏览器完成公司 SSO（含 2FA），成功后保存 profile 并退出
+  auth login              打开有头浏览器到 ${KNOX_LOGIN_URL} 完成三星 SSO（含 2FA），成功后保存 profile 并退出
   auth status             检查登录状态与账号信息
 
 邮箱：
@@ -248,6 +250,7 @@ export async function runCli(argv, deps = {}) {
     profileDir,
     channel: options.channel,
     executablePath: options.executable,
+    loginUrl: options.loginUrl,
     headless: options.headed !== true,
     env,
     cwd
@@ -278,16 +281,18 @@ export async function runCli(argv, deps = {}) {
       case 'auth': {
         if (sub === 'login') {
           const timeoutMs = options.timeout !== undefined ? Math.max(10, Number(options.timeout)) * 1000 : undefined
+          const loginUrl = resolveLoginUrl({ loginUrl: options.loginUrl, env })
           if (!json) {
-            stderr.write('请在打开的浏览器窗口中完成三星公司 SSO 登录（含二次验证）；检测到登录成功后窗口会自动关闭。\n')
+            stderr.write(`请在打开的浏览器窗口（${loginUrl}）中完成三星公司 SSO 登录（含二次验证）；检测到登录成功后窗口会自动关闭。\n`)
           }
           result = await browserDeps.loginToKnox({
             ...browserOptions,
+            loginUrl,
             timeoutMs,
             onProgress: info => {
               if (!json) {
                 const left = Math.max(0, Math.ceil((info.remainingMs ?? 0) / 1000))
-                stderr.write(`等待登录中…剩余 ${left} 秒（请勿关闭登录窗口）\n`)
+                stderr.write(`等待登录中…剩余 ${left} 秒（请在 ${loginUrl} 完成登录，请勿关闭登录窗口）\n`)
               }
             }
           })
@@ -393,6 +398,8 @@ export async function runCli(argv, deps = {}) {
           else jsonOut(stdout, { ok: true, origin: result.origin })
         } else if (result.kind === 'mail') {
           out(stdout, formatMailDetail(result.mail, { html: options.html === true }))
+        } else if (result.kind === 'origin' && typeof result.origin === 'string') {
+          out(stdout, result.origin)
         } else {
           out(stdout, JSON.stringify(result.headers ?? result.origin, null, 2))
         }
