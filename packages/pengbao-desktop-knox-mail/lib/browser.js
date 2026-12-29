@@ -170,7 +170,7 @@ export async function readAuthStatus(options = {}) {
         reason: 'needs_login',
         profilePath: opened.profileDir,
         checkedAt,
-        hint: 'Knox Portal 登录已失效，请重新运行 `knox-mail auth login` 或在桌面端设置页点击“打开登录窗口”。'
+        hint: 'Knox Mail 登录已失效，请重新运行 `knox-mail auth login` 或在桌面端设置页点击“打开登录窗口”。'
       }
     }
     throw error
@@ -249,12 +249,12 @@ export async function loginToKnox(options = {}) {
     }
     throw new KnoxMailError(
       'LOGIN_TIMEOUT',
-      `等待 Knox Portal 登录超时（${Math.round(timeoutMs / 1000)} 秒）。请确认已在打开的浏览器窗口完成公司 SSO 及二次验证，然后重试。`,
+      `等待 Knox Mail 登录超时（${Math.round(timeoutMs / 1000)} 秒）。请确认已在打开的浏览器窗口完成公司 SSO 及二次验证，然后重试。`,
       lastError ? { cause: lastError } : undefined
     )
   } catch (error) {
     if (error instanceof KnoxAuthError || error instanceof KnoxMailError) throw error
-    throw new KnoxMailError('LOGIN_FAILED', `Knox Portal 登录失败：${safeDetail(error?.message) ?? error}`, { cause: error })
+    throw new KnoxMailError('LOGIN_FAILED', `Knox Mail 登录失败：${safeDetail(error?.message) ?? error}`, { cause: error })
   } finally {
     if (context) await context.close().catch(() => {})
     await lock.release()

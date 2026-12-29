@@ -72,7 +72,7 @@ describe('knox-mail CLI', () => {
   it('prints usage and version without opening a browser', async () => {
     const help = await run(['--help'], null)
     expect(help.code).toBe(0)
-    expect(help.stdout).toContain('Samsung Knox Portal 公司邮箱 CLI')
+    expect(help.stdout).toContain('Knox Mail CLI')
     expect(help.stdout).toContain('auth login')
     const version = await run(['--version'], null)
     expect(version.stdout.trim()).toBe('knox-mail 0.1.0')

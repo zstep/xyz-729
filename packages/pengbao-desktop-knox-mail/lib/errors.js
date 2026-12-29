@@ -12,7 +12,7 @@ export class KnoxMailError extends Error {
 }
 
 export class KnoxAuthError extends KnoxMailError {
-  constructor(message = 'Samsung Knox Portal 登录已失效或尚未登录，请先运行 `knox-mail auth login` 完成登录。', options = {}) {
+  constructor(message = 'Knox Mail 登录已失效或尚未登录，请先运行 `knox-mail auth login` 完成登录。', options = {}) {
     super('KNOX_AUTH_REQUIRED', message, { needsLogin: true, hint: '运行 `knox-mail auth login`（或在桌面端设置页点击“打开登录窗口”）重新登录。', ...options })
     this.name = 'KnoxAuthError'
   }

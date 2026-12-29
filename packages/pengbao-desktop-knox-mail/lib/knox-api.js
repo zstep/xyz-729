@@ -376,10 +376,10 @@ export function createKnoxApi(options = {}) {
     } catch (error) {
       if (error?.name === 'KnoxAuthError' || error?.name === 'KnoxApiError') throw error
       const message = safeDetail(error?.message) ?? '网络请求失败'
-      throw new KnoxApiError(`无法连接 Samsung Knox Portal：${message}`, { cause: error })
+      throw new KnoxApiError(`无法连接 Knox Mail：${message}`, { cause: error })
     }
     if (!isObject(response) || typeof response.status !== 'number') {
-      throw new KnoxApiError('Knox Portal 客户端返回了无效响应。')
+      throw new KnoxApiError('Knox Mail 客户端返回了无效响应。')
     }
     return {
       status: response.status,
@@ -400,7 +400,7 @@ export function createKnoxApi(options = {}) {
       const authCodes = new Set(['CO401', 'CO403', 'CO404', 'CO405', 'CO406', 'CO415'])
       if (code && authCodes.has(code)) throw new KnoxAuthError()
       throw new KnoxApiError(
-        `Knox Portal 请求失败（HTTP ${status}${label ? `，${label}` : ''}）${code ? `：${code}` : ''}${detail ? ` ${detail}` : ''}`,
+        `Knox Mail 请求失败（HTTP ${status}${label ? `，${label}` : ''}）${code ? `：${code}` : ''}${detail ? ` ${detail}` : ''}`,
         { status, upstreamCode: code }
       )
     }
@@ -410,7 +410,7 @@ export function createKnoxApi(options = {}) {
       if (authCodes.has(code)) throw new KnoxAuthError()
       const detail = safeDetail(errorMessageOf(parsed))
       throw new KnoxApiError(
-        `Knox Portal 返回错误 ${code}${detail ? `：${detail}` : ''}`,
+        `Knox Mail 返回错误 ${code}${detail ? `：${detail}` : ''}`,
         { status, upstreamCode: code }
       )
     }
@@ -662,7 +662,7 @@ export function createKnoxApi(options = {}) {
     const rawUrl = typeof attach.url === 'string' ? attach.url.trim() : ''
     if (rawUrl !== '') {
       const resolved = new URL(rawUrl, origin)
-      if (resolved.origin !== origin) throw new KnoxApiError('附件下载地址不属于 Knox Portal，已拒绝发送会话 Cookie。')
+      if (resolved.origin !== origin) throw new KnoxApiError('附件下载地址不属于 Knox Mail 服务，已拒绝发送会话 Cookie。')
       if (resolved.searchParams.has('getfile') || resolved.pathname.includes('/archives/files')) return resolved.href
       base = resolved.href
     }

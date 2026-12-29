@@ -351,7 +351,7 @@ describe('Knox mail REST API client', () => {
       }
       throw new Error('should not request foreign host')
     })
-    await expect(foreign.downloadAttachment({ folder: 1, mailSeq: 9, index: 0 })).rejects.toThrow(/不属于 Knox Portal/u)
+    await expect(foreign.downloadAttachment({ folder: 1, mailSeq: 9, index: 0 })).rejects.toThrow(/不属于 Knox Mail/u)
   })
 })
 

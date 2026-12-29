@@ -71,7 +71,7 @@ function parseArgv(argv) {
   return { options, positional }
 }
 
-const USAGE = `Samsung Knox Portal 公司邮箱 CLI（独立持久化浏览器 profile）
+const USAGE = `Knox Mail CLI（Samsung Knox Portal，独立持久化浏览器 profile）
 
 用法：
   knox-mail [全局选项] <命令> [选项]

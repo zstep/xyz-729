@@ -1,7 +1,14 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
-import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from '../src/main/shell/knox-mail-ipc'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createKnoxMailIpc, createNodeCliRunner, KNOX_MAIL_HOST_PLUGIN, resolveKnoxMailCli } from '../src/main/shell/knox-mail-ipc'
+
+const homes: string[] = []
+afterEach(async () => {
+  await Promise.all(homes.splice(0).map(home => rm(home, { recursive: true, force: true })))
+})
 
 describe('Knox mail main-process IPC', () => {
   it('runs status/login through the CLI JSON contract and validates actions', async () => {
@@ -43,7 +50,7 @@ describe('Knox mail main-process IPC', () => {
     })
 
     const stderrFailure = createKnoxMailIpc({
-      runCli: async () => ({ code: 1, stdout: '', stderr: '错误：Knox Portal 登录超时 KNOX_K8S=secret-token' })
+      runCli: async () => ({ code: 1, stdout: '', stderr: '错误：Knox Mail 登录超时 KNOX_K8S=secret-token' })
     })
     const stderrResult = await stderrFailure.handle('login', {})
     expect(stderrResult).toMatchObject({ ok: false })
@@ -56,6 +63,68 @@ describe('Knox mail main-process IPC', () => {
       runCli: async () => ({ code: null, stdout: '', stderr: '', spawnError: 'Cannot find module' })
     })
     expect(await missing.handle('status', {})).toMatchObject({ ok: false, code: 'KNOX_CLI_UNAVAILABLE' })
+  })
+
+  it('reads and writes the host plugin switch via plugin-status and set-enabled with strict validation', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'knox-mail-ipc-'))
+    homes.push(home)
+    const runCli = vi.fn(async () => ({ code: 0, stdout: '{"ok":true}', stderr: '' }))
+    const ipc = createKnoxMailIpc({ runCli, dshHome: home })
+
+    expect(await ipc.handle('plugin-status', {})).toEqual({
+      ok: true,
+      result: { enabled: true, effectiveSource: 'host', effectiveEnabled: true }
+    })
+    expect(await ipc.handle('set-enabled', { enabled: false })).toEqual({
+      ok: true,
+      result: {
+        enabled: false,
+        effectiveSource: 'disabled',
+        effectiveEnabled: false,
+        reason: 'host-disabled',
+        restartRequired: true
+      }
+    })
+    expect(JSON.parse(await readFile(join(home, 'desktop-host-plugins.json'), 'utf8'))).toEqual({
+      version: 1,
+      disabled: [KNOX_MAIL_HOST_PLUGIN]
+    })
+    expect(await ipc.handle('plugin-status', {})).toEqual({
+      ok: true,
+      result: { enabled: false, effectiveSource: 'disabled', effectiveEnabled: false, reason: 'host-disabled' }
+    })
+    expect(await ipc.handle('set-enabled', { enabled: true })).toMatchObject({
+      ok: true,
+      result: { enabled: true, effectiveSource: 'host', effectiveEnabled: true, restartRequired: true }
+    })
+    expect(runCli).not.toHaveBeenCalled()
+
+    for (const invalid of [undefined, null, {}, { enabled: 'false' }, { enabled: 1 }, { enabled: true, extra: 1 }, 'enabled']) {
+      expect(await ipc.handle('set-enabled', invalid), JSON.stringify(invalid)).toMatchObject({
+        ok: false,
+        code: 'KNOX_INVALID_PAYLOAD'
+      })
+    }
+    expect(await ipc.handle('plugin-status', 'bad')).toMatchObject({ ok: false, code: 'KNOX_INVALID_PAYLOAD' })
+    expect(JSON.parse(await readFile(join(home, 'desktop-host-plugins.json'), 'utf8'))).toEqual({
+      version: 1,
+      disabled: []
+    })
+  })
+
+  it('returns structured plugin state failures without mutating state', async () => {
+    const missingHome = createKnoxMailIpc({ runCli: async () => ({ code: 0, stdout: '{"ok":true}', stderr: '' }) })
+    expect(await missingHome.handle('plugin-status', {})).toMatchObject({ ok: false, code: 'KNOX_PLUGIN_STATE_UNAVAILABLE' })
+    expect(await missingHome.handle('set-enabled', { enabled: false })).toMatchObject({ ok: false, code: 'KNOX_PLUGIN_STATE_UNAVAILABLE' })
+
+    const failing = createKnoxMailIpc({
+      runCli: async () => ({ code: 0, stdout: '{"ok":true}', stderr: '' }),
+      dshHome: 'C:/unused',
+      resolveHostPluginState: async () => { throw new Error('state corrupt') },
+      setHostPluginEnabled: async () => { throw new Error('write failed') }
+    })
+    expect(await failing.handle('plugin-status', {})).toMatchObject({ ok: false, code: 'KNOX_PLUGIN_STATE_ERROR', error: 'state corrupt' })
+    expect(await failing.handle('set-enabled', { enabled: false })).toMatchObject({ ok: false, code: 'KNOX_PLUGIN_STATE_ERROR', error: 'write failed' })
   })
 
   it('resolves the bundled CLI entry and spawns it without a shell', async () => {

@@ -1738,7 +1738,8 @@ async function main(): Promise<void> {
     return knowledgeIpc.handle(action, payload)
   })
   const knoxMailIpc = createKnoxMailIpc({
-    runCli: createNodeCliRunner({ resolveCli: () => resolveKnoxMailCli(import.meta.url) })
+    runCli: createNodeCliRunner({ resolveCli: () => resolveKnoxMailCli(import.meta.url) }),
+    dshHome
   })
   ipcMain.removeHandler(DESKTOP_IPC.knoxMailRequest)
   ipcMain.handle(DESKTOP_IPC.knoxMailRequest, async (event, action: unknown, payload: unknown) => {

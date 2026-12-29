@@ -41,7 +41,7 @@ export const KNOX_TOOL_NAMES = Object.freeze([
   'spam_mail'
 ])
 
-const READ_ONLY_APPROVAL_NOTE = 'Read-only Knox Portal mailbox operations run without approval.'
+const READ_ONLY_APPROVAL_NOTE = 'Read-only Knox Mail operations run without approval.'
 
 function safeFileName(value) {
   const base = basename(String(value ?? 'attachment'))
@@ -182,7 +182,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.list_folders = defineTool({
     name: 'list_folders',
-    description: 'List Samsung Knox Portal company mailbox folders with ids, names and message counts. Read-only; uses the dedicated desktop Knox mail login profile.',
+    description: 'List Knox Mail folders with ids, names and message counts. Read-only; uses the dedicated desktop Knox mail login profile.',
     parameters: {},
     output: outputSchema(),
     timeoutMs: 60_000,
@@ -204,7 +204,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.list_mails = defineTool({
     name: 'list_mails',
-    description: 'List recent mails in a Samsung Knox Portal company mailbox folder (default INBOX). Read-only. Use search_mails to search; use read_mail for full content.',
+    description: 'List recent mails in a Knox Mail folder (default INBOX). Read-only. Use search_mails to search; use read_mail for full content.',
     parameters: {
       folder: { type: 'string', description: 'Folder name or numeric id (INBOX, SENT, DRAFTS, SPAM, TRASH or a custom folder). Default INBOX.' },
       limit: { type: 'integer', description: 'Maximum mails per page (1-100, default 20).' },
@@ -233,7 +233,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.search_mails = defineTool({
     name: 'search_mails',
-    description: 'Search Samsung Knox Portal company mailbox mails by keyword. Read-only. Returns matching mail summaries; follow with read_mail for content.',
+    description: 'Search Knox Mail mails by keyword. Read-only. Returns matching mail summaries; follow with read_mail for content.',
     parameters: {
       query: { type: 'string', required: true, description: 'Search keyword(s).' },
       folder: { type: 'string', description: 'Optional folder name or id; omit to search across folders.' },
@@ -262,7 +262,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.read_mail = defineTool({
     name: 'read_mail',
-    description: 'Read one Samsung Knox Portal company mailbox mail by folder and mail_seq: headers, text/markdown body and attachment list. Read-only; does not mark the mail as read unless separately requested with mark_read.',
+    description: 'Read one Knox Mail mail by folder and mail_seq: headers, text/markdown body and attachment list. Read-only; does not mark the mail as read unless separately requested with mark_read.',
     parameters: {
       folder: { type: 'string', description: 'Folder name or numeric id (default INBOX).' },
       mail_seq: { type: 'integer', required: true, description: 'Mail sequence number (mailSeq) from list_mails/search_mails.' },
@@ -282,7 +282,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.list_attachments = defineTool({
     name: 'list_attachments',
-    description: 'List attachments of one Samsung Knox Portal company mailbox mail. Read-only.',
+    description: 'List attachments of one Knox Mail mail. Read-only.',
     parameters: {
       folder: { type: 'string', description: 'Folder name or numeric id (default INBOX).' },
       mail_seq: { type: 'integer', required: true, description: 'Mail sequence number (mailSeq).' }
@@ -309,7 +309,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.download_attachment = defineTool({
     name: 'download_attachment',
-    description: 'Download one attachment from a Samsung Knox Portal company mailbox mail into the current workspace (or the default attachment directory). Read-only for the mailbox; writes the file locally.',
+    description: 'Download one attachment from a Knox Mail mail into the current workspace (or the default attachment directory). Read-only for the mailbox; writes the file locally.',
     parameters: {
       folder: { type: 'string', description: 'Folder name or numeric id (default INBOX).' },
       mail_seq: { type: 'integer', required: true, description: 'Mail sequence number (mailSeq).' },
@@ -344,7 +344,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.send_mail = defineTool({
     name: 'send_mail',
-    description: 'Send a new company email through Samsung Knox Portal. WRITE operation: requires user approval. Confirm recipients, subject, body and attachments before calling.',
+    description: 'Send a new company email through Knox Mail. WRITE operation: requires user approval. Confirm recipients, subject, body and attachments before calling.',
     parameters: {
       to: { type: 'string', required: true, description: 'To recipients, comma or semicolon separated.' },
       cc: { type: 'string', description: 'CC recipients.' },
@@ -372,7 +372,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.reply_mail = defineTool({
     name: 'reply_mail',
-    description: 'Reply to a Samsung Knox Portal company mailbox mail. WRITE operation: requires user approval. Defaults to the original sender; reply_all includes original recipients.',
+    description: 'Reply to a Knox Mail mail. WRITE operation: requires user approval. Defaults to the original sender; reply_all includes original recipients.',
     parameters: {
       folder: { type: 'string', description: 'Folder name or numeric id of the original mail (default INBOX).' },
       mail_seq: { type: 'integer', required: true, description: 'Original mail sequence number.' },
@@ -416,7 +416,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.forward_mail = defineTool({
     name: 'forward_mail',
-    description: 'Forward a Samsung Knox Portal company mailbox mail to new recipients. WRITE operation: requires user approval.',
+    description: 'Forward a Knox Mail mail to new recipients. WRITE operation: requires user approval.',
     parameters: {
       folder: { type: 'string', description: 'Folder name or numeric id of the original mail (default INBOX).' },
       mail_seq: { type: 'integer', required: true, description: 'Original mail sequence number.' },
@@ -446,7 +446,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.draft_mail = defineTool({
     name: 'draft_mail',
-    description: 'Save a draft in Samsung Knox Portal Drafts (or update an existing draft with draft_seq). WRITE operation: requires user approval; does not send.',
+    description: 'Save a draft in Knox Mail Drafts (or update an existing draft with draft_seq). WRITE operation: requires user approval; does not send.',
     parameters: {
       to: { type: 'string', description: 'To recipients.' },
       cc: { type: 'string', description: 'CC recipients.' },
@@ -476,7 +476,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.move_mail = defineTool({
     name: 'move_mail',
-    description: 'Move Samsung Knox Portal company mailbox mails to another folder. WRITE operation: requires user approval. Provide ids (["folderID:mailSeq"]) or folder + mail_seq.',
+    description: 'Move Knox Mail mails to another folder. WRITE operation: requires user approval. Provide ids (["folderID:mailSeq"]) or folder + mail_seq.',
     parameters: {
       ids: { type: 'array', items: { type: 'string' }, description: 'Mail ids as folderID:mailSeq.' },
       folder: { type: 'string', description: 'Source folder when mail_seq is used (default INBOX).' },
@@ -498,7 +498,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.copy_mail = defineTool({
     name: 'copy_mail',
-    description: 'Copy Samsung Knox Portal company mailbox mails to another folder. WRITE operation: requires user approval.',
+    description: 'Copy Knox Mail mails to another folder. WRITE operation: requires user approval.',
     parameters: {
       ids: { type: 'array', items: { type: 'string' }, description: 'Mail ids as folderID:mailSeq.' },
       folder: { type: 'string', description: 'Source folder when mail_seq is used (default INBOX).' },
@@ -520,7 +520,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.delete_mail = defineTool({
     name: 'delete_mail',
-    description: 'Delete Samsung Knox Portal company mailbox mails. WRITE operation: requires user approval. By default moves mails to Trash; set permanent=true only when the user explicitly asks to permanently delete.',
+    description: 'Delete Knox Mail mails. WRITE operation: requires user approval. By default moves mails to Trash; set permanent=true only when the user explicitly asks to permanently delete.',
     parameters: {
       ids: { type: 'array', items: { type: 'string' }, description: 'Mail ids as folderID:mailSeq.' },
       folder: { type: 'string', description: 'Source folder when mail_seq is used (default INBOX).' },
@@ -542,7 +542,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.mark_read = defineTool({
     name: 'mark_read',
-    description: 'Mark Samsung Knox Portal company mailbox mails as read or unread. WRITE operation: requires user approval.',
+    description: 'Mark Knox Mail mails as read or unread. WRITE operation: requires user approval.',
     parameters: {
       ids: { type: 'array', items: { type: 'string' }, description: 'Mail ids as folderID:mailSeq.' },
       folder: { type: 'string', description: 'Source folder when mail_seq is used (default INBOX).' },
@@ -564,7 +564,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.flag_mail = defineTool({
     name: 'flag_mail',
-    description: 'Flag or unflag Samsung Knox Portal company mailbox mails (important by default). WRITE operation: requires user approval.',
+    description: 'Flag or unflag Knox Mail mails (important by default). WRITE operation: requires user approval.',
     parameters: {
       ids: { type: 'array', items: { type: 'string' }, description: 'Mail ids as folderID:mailSeq.' },
       folder: { type: 'string', description: 'Source folder when mail_seq is used (default INBOX).' },
@@ -587,7 +587,7 @@ export function createKnoxMailHost(options = {}) {
 
   tools.spam_mail = defineTool({
     name: 'spam_mail',
-    description: 'Report Samsung Knox Portal company mailbox mails as spam and block their sender. WRITE operation: requires user approval.',
+    description: 'Report Knox Mail mails as spam and block their sender. WRITE operation: requires user approval.',
     parameters: {
       ids: { type: 'array', items: { type: 'string' }, description: 'Mail ids as folderID:mailSeq.' },
       folder: { type: 'string', description: 'Source folder when mail_seq is used (default INBOX).' },
@@ -623,10 +623,10 @@ export function apply(ctx, config = {}) {
     if (!KNOX_WRITE_TOOL_NAMES.includes(exec.name)) return decision
     return {
       kind: 'ask',
-      reason: `Knox Portal company mailbox write operation: ${exec.name}`,
+      reason: `Knox Mail write operation: ${exec.name}`,
       displayReason: {
-        en: `Allow ${exec.name} to modify the Samsung Knox Portal company mailbox?`,
-        zh: `是否允许 ${exec.name} 修改三星 Knox Portal 公司邮箱？`
+        en: `Allow ${exec.name} to modify Knox Mail?`,
+        zh: `是否允许 ${exec.name} 修改 Knox Mail？`
       }
     }
   })

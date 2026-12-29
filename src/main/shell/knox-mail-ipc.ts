@@ -2,9 +2,12 @@ import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
 import type { KnoxMailIpcResult } from '../../shared/knox-mail'
+import { resolveHostPluginState, type ResolvedHostPluginState } from '../profile/host-plugin-selection'
+import { setHostPluginEnabled } from '../profile/host-plugin-state'
 
 const MAX_OUTPUT_BYTES = 512 * 1024
 const MAX_ERROR_TEXT = 400
+export const KNOX_MAIL_HOST_PLUGIN = 'pengbao-desktop-knox-mail'
 
 export interface KnoxMailCliResult {
   code: number | null
@@ -133,6 +136,10 @@ function parseCliJson(stdout: string): Record<string, unknown> | undefined {
 
 export interface KnoxMailIpcOptions {
   runCli: KnoxMailCliRunner
+  /** Harness home whose desktop-host-plugins.json owns the host tool switch. */
+  dshHome?: string | (() => string)
+  resolveHostPluginState?: (dshHome: string, name: string) => Promise<ResolvedHostPluginState>
+  setHostPluginEnabled?: (dshHome: string, name: string, enabled: boolean) => Promise<void>
 }
 
 export interface KnoxMailIpcHandler {
@@ -148,7 +155,7 @@ export function createKnoxMailIpc(options: KnoxMailIpcOptions): KnoxMailIpcHandl
     if (result.spawnError !== undefined) {
       return {
         ok: false,
-        error: `公司邮箱命令行组件不可用：${result.spawnError}`,
+        error: `Knox Mail 命令行组件不可用：${result.spawnError}`,
         code: 'KNOX_CLI_UNAVAILABLE'
       }
     }
@@ -167,12 +174,61 @@ export function createKnoxMailIpc(options: KnoxMailIpcOptions): KnoxMailIpcHandl
       ?? safeText(parsed?.message)
       ?? safeText(result.stderr)
       ?? safeText(result.stdout)
-      ?? '公司邮箱操作失败。'
+      ?? 'Knox Mail 操作失败。'
     const code = typeof parsedError?.code === 'string' && parsedError.code !== '' ? parsedError.code : undefined
     return {
       ok: false,
       error: message,
       ...(code === undefined ? {} : { code })
+    }
+  }
+
+  const readHostPluginState = options.resolveHostPluginState ?? resolveHostPluginState
+  const writeHostPluginEnabled = options.setHostPluginEnabled ?? setHostPluginEnabled
+
+  function resolveHome(): string | undefined {
+    const value = typeof options.dshHome === 'function' ? options.dshHome() : options.dshHome
+    return typeof value === 'string' && value.trim() !== '' ? value : undefined
+  }
+
+  async function pluginStatus(): Promise<KnoxMailIpcResult> {
+    const home = resolveHome()
+    if (home === undefined) {
+      return { ok: false, error: 'Knox Mail 宿主插件状态不可用。', code: 'KNOX_PLUGIN_STATE_UNAVAILABLE' }
+    }
+    try {
+      return { ok: true, result: await readHostPluginState(home, KNOX_MAIL_HOST_PLUGIN) }
+    } catch (error) {
+      return {
+        ok: false,
+        error: safeText(error instanceof Error ? error.message : String(error)) ?? '读取 Knox Mail 开关状态失败。',
+        code: 'KNOX_PLUGIN_STATE_ERROR'
+      }
+    }
+  }
+
+  async function setEnabled(payload: unknown): Promise<KnoxMailIpcResult> {
+    if (!isPlainRecord(payload)) {
+      return { ok: false, error: '参数格式不正确：需要 { enabled: boolean }。', code: 'KNOX_INVALID_PAYLOAD' }
+    }
+    const keys = Object.keys(payload)
+    if (keys.length !== 1 || keys[0] !== 'enabled' || typeof payload.enabled !== 'boolean') {
+      return { ok: false, error: '参数 enabled 必须是布尔值。', code: 'KNOX_INVALID_PAYLOAD' }
+    }
+    const home = resolveHome()
+    if (home === undefined) {
+      return { ok: false, error: 'Knox Mail 宿主插件状态不可用。', code: 'KNOX_PLUGIN_STATE_UNAVAILABLE' }
+    }
+    try {
+      await writeHostPluginEnabled(home, KNOX_MAIL_HOST_PLUGIN, payload.enabled)
+      const state = await readHostPluginState(home, KNOX_MAIL_HOST_PLUGIN)
+      return { ok: true, result: { ...state, enabled: payload.enabled, restartRequired: true } }
+    } catch (error) {
+      return {
+        ok: false,
+        error: safeText(error instanceof Error ? error.message : String(error)) ?? '保存 Knox Mail 开关状态失败。',
+        code: 'KNOX_PLUGIN_STATE_ERROR'
+      }
     }
   }
 
@@ -183,7 +239,9 @@ export function createKnoxMailIpc(options: KnoxMailIpcOptions): KnoxMailIpcHandl
       }
       if (action === 'status') return await run(['auth', 'status', '--json'], 120_000)
       if (action === 'login') return await run(['auth', 'login', '--json'], 600_000)
-      return { ok: false, error: '不支持的公司邮箱操作。', code: 'KNOX_UNKNOWN_ACTION' }
+      if (action === 'plugin-status') return await pluginStatus()
+      if (action === 'set-enabled') return await setEnabled(payload)
+      return { ok: false, error: '不支持的 Knox Mail 操作。', code: 'KNOX_UNKNOWN_ACTION' }
     }
   }
 }

@@ -25,6 +25,43 @@ export const KNOX_MAIL_CSS = `
   border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1);
 }
+.pb-knox-mail-switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.pb-knox-mail-switch-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pb-knox-mail-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.pb-knox-mail-switch[aria-checked="true"] {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-primary);
+}
+.pb-knox-mail-switch:disabled { opacity: .55; cursor: default; }
+.pb-knox-mail-switch:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.pb-knox-mail-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-1);
+  transition: transform .16s ease;
+}
+.pb-knox-mail-switch[aria-checked="true"] .pb-knox-mail-switch-thumb { transform: translateX(16px); }
 .pb-knox-mail-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pb-knox-mail-badge {
   display: inline-flex;
@@ -66,6 +103,12 @@ export const KNOX_MAIL_CSS = `
 }
 .pb-knox-mail-button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .pb-knox-mail-hint { margin: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.pb-knox-mail-restart {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-state-business-primary);
+}
 .pb-knox-mail-error {
   margin: 0;
   padding: 8px 10px;
@@ -87,5 +130,7 @@ export const KNOX_MAIL_CSS = `
 @keyframes pb-knox-mail-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .pb-knox-mail-spinner { animation: none; }
+  .pb-knox-mail-switch,
+  .pb-knox-mail-switch-thumb { transition: none; }
 }
 `

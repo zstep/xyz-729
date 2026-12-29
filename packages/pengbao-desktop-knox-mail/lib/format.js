@@ -67,9 +67,9 @@ export function formatAuthStatus(status) {
   if (status.loggedIn) {
     const who = status.email || ''
     const name = status.name && status.name !== status.email ? `（${status.name}）` : ''
-    return `已登录 Samsung Knox Portal：${who}${name}\n独立浏览器配置目录：${status.profilePath}`
+    return `已登录 Knox Mail：${who}${name}\n独立浏览器配置目录：${status.profilePath}`
   }
-  const lines = [`未登录 Samsung Knox Portal：${status.hint ?? status.reason ?? '请先登录'}`]
+  const lines = [`未登录 Knox Mail：${status.hint ?? status.reason ?? '请先登录'}`]
   if (status.profilePath) lines.push(`独立浏览器配置目录：${status.profilePath}`)
   return lines.join('\n')
 }

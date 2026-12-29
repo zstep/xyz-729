@@ -6,9 +6,9 @@ import { build } from 'esbuild'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-const ENTRY = 'packages/pengbao-desktop-knox-mail/src/index.jsx'
-const OUTPUT = 'packages/pengbao-desktop-knox-mail/client.js'
-const MODULE_ID = 'pengbao-desktop-knox-mail'
+const ENTRY = 'packages/pengbao-desktop-knox-mail-ui/src/index.jsx'
+const OUTPUT = 'packages/pengbao-desktop-knox-mail-ui/client.js'
+const MODULE_ID = 'pengbao-desktop-knox-mail-ui'
 
 function requiredModules(bundle) {
   return [...bundle.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map(match => match[1])

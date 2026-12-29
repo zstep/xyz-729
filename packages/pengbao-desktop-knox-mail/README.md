@@ -1,16 +1,16 @@
-# Samsung Knox Portal 公司邮箱（CLI + 桌面端工具）
+# Knox Mail（CLI + 桌面端工具）
 
 通过**独立的持久化浏览器 profile**连接 `https://kor3.samsung.net/mailapp/`（Samsung Knox Portal webmail），提供：
 
 - 统一 CLI：`knox-mail`，支持 `--json` 机器可读输出。
 - 鹏宝 AI 桌面端工具：文件夹、列表、搜索、阅读、附件、发信、回复、转发、草稿、移动、复制、删除、标记已读/未读、旗标、垃圾邮件等。
-- 设置页「公司邮箱（Knox Portal）」：展示登录状态、账号、profile 路径，并提供「打开登录窗口」授权入口。
+- 设置页「Knox Mail」：展示登录状态、账号、profile 路径，并提供「打开登录窗口」授权入口与宿主工具开关。
 
 > 本功能使用公司内部非公开 Web 接口，接口路径或字段可能随公司系统更新而变化；请遵守公司信息安全与合规要求，仅处理工作授权范围内的邮件。
 
 ## 首次登录
 
-1. 在桌面端打开 **设置 → 公司邮箱（Knox Portal）**，点击 **打开登录窗口**；或运行 CLI：
+1. 在桌面端打开 **设置 → Knox Mail**，点击 **打开登录窗口**；或运行 CLI：
    ```bash
    node packages/pengbao-desktop-knox-mail/bin/knox-mail.mjs auth login
    ```
@@ -82,7 +82,8 @@ knox-mail restore 5:12345 --to INBOX
   - 写操作：`send_mail`、`reply_mail`、`forward_mail`、`draft_mail`、`move_mail`、`copy_mail`、`delete_mail`、`mark_read`、`flag_mail`、`spam_mail`
 - 写操作通过 `tools/pre-execute` 返回 `ask`，沿用桌面端审批/权限机制，由用户确认后执行；只读工具直接运行。
 - 每次工具调用在串行队列内打开独立 profile 的无头浏览器上下文、完成请求后立即关闭；profile 由文件锁保护，避免与登录窗口并发写入同一 Chromium profile。
-- 设置页状态查询与「打开登录窗口」经 preload 桥 `window.dshDesktop.knoxMail.request('status'|'login')` → 主进程 IPC → 子进程运行 CLI 实现（`src/main/shell/knox-mail-ipc.ts`）。子进程仅返回 JSON，不涉及 Cookie 明文。
+- 设置页状态查询与「打开登录窗口」经 preload 桥 `window.dshDesktop.knoxMail.request('status'|'login'|'plugin-status'|'set-enabled')` → 主进程 IPC → 子进程运行 CLI 或读写宿主插件开关状态实现（`src/main/shell/knox-mail-ipc.ts`）。子进程仅返回 JSON，不涉及 Cookie 明文。
+- 设置页 client 在独立包 `pengbao-desktop-knox-mail-ui`（`npm run knox-mail:ui:build` 生成其 `client.js`），始终随普通 Profile 挂载；宿主工具行 `pengbao-desktop-knox-mail` 可经设置页开关关闭（状态保存在 `desktop-host-plugins.json`，复用 `resolveHostPluginState` / `setHostPluginEnabled`）。关闭后下次启动不注册任何 Knox Mail 工具、不再检查登录状态，设置页仍可见并可重新开启；切换后提示“重启后生效”。
 - 桌面端打包依赖 `playwright-core@1.64.1`（不下载额外浏览器，优先复用系统已安装的 Edge/Chrome）。
 
 ## 测试
@@ -90,7 +91,7 @@ knox-mail restore 5:12345 --to INBOX
 无需真实账号即可运行：
 
 ```bash
-npx vitest run test/knox-mail-api.test.mjs test/knox-mail-cli.test.mjs test/knox-mail-host.test.mjs test/knox-mail-ipc.test.ts test/knox-mail-ui.test.mjs test/knox-mail-product-patch.test.ts
+npx vitest run test/knox-mail-api.test.mjs test/knox-mail-cli.test.mjs test/knox-mail-host.test.mjs test/knox-mail-ipc.test.ts test/knox-mail-ui.test.mjs test/knox-mail-ui-interaction.test.mjs test/knox-mail-product-patch.test.ts test/knox-mail-plugin-toggle.test.ts
 npm run typecheck
 npm run build
 ```
@@ -103,7 +104,7 @@ npm run build
 - **`PROFILE_BUSY`**：已有登录窗口或另一个命令占用 profile，关闭相关浏览器窗口后重试。
 - **`BROWSER_LAUNCH_FAILED` / `BROWSER_UNAVAILABLE`**：确认已运行 `npm ci`；安装 Microsoft Edge/Google Chrome，或用 `--executable` / `KNOX_MAIL_BROWSER_EXECUTABLE` 指定浏览器。
 - **`LOGIN_TIMEOUT`**：登录窗口在超时时间内未完成公司 SSO；可调大 `--timeout`。
-- **群发/外部收件人被拦截或返回 `MLxxx` 错误**：由公司邮箱策略/审批规则决定，按返回的错误码提示在原网页邮箱中处理。
+- **群发/外部收件人被拦截或返回 `MLxxx` 错误**：由 Knox Mail 策略/审批规则决定，按返回的错误码提示在原网页版 Knox Mail 中处理。
 - **接口字段变化**：本工具基于对 `mailapp`/`formapp` 前端 bundle 的逆向实现，若公司更新后的接口结构变化，需要更新 `lib/knox-api.js` 与 `lib/compose.js` 中的端点/字段映射。
 
 ## 实现假设（需与真实账号首次验证）

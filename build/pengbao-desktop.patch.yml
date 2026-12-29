@@ -62,10 +62,12 @@
         root: !!js dshHomePath('desktop-bots')
         botRoot: !!js dshHomePath('bot')
 
-    # Samsung Knox Portal company mailbox tools and settings section. The host
-    # registers mailbox tools; login status/actions go through main IPC.
+    # Knox Mail host tools (toggled through desktop-host-plugins.json) and its
+    # always-mounted settings section client so the page can re-enable them.
     - id: pengbao-desktop-knox-mail
       name: pengbao-desktop-knox-mail
+    - id: pengbao-desktop-knox-mail-ui
+      name: pengbao-desktop-knox-mail-ui
 
     - id: pengbao-desktop-workbenches
       name: pengbao-desktop-workbenches
