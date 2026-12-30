@@ -217,8 +217,30 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
   async function dispatch(client: PengbaoKnowledgeClient, action: string, raw: unknown): Promise<unknown> {
     switch (action) {
       case 'pins.list': {
-        if (pins === undefined) return { pins: [], collapsed: false } satisfies LibraryPinsResponse
-        return await pins.list()
+        if (pins === undefined) {
+          if (client === undefined) return { pins: [], collapsed: false } satisfies LibraryPinsResponse
+          try {
+            const remote = await client.listLibraryPins()
+            return { pins: remote.pins, collapsed: remote.collapsed === true }
+          } catch {
+            return { pins: [], collapsed: false } satisfies LibraryPinsResponse
+          }
+        }
+        const local = await pins.list()
+        if (client === undefined || typeof client.listLibraryPins !== 'function') return local
+        try {
+          const remote = await client.listLibraryPins()
+          const merged = new Map<string, LibraryPin>()
+          for (const pin of remote.pins) {
+            if (!merged.has(pin.key)) merged.set(pin.key, pin)
+          }
+          for (const pin of local.pins) {
+            if (!merged.has(pin.key)) merged.set(pin.key, pin)
+          }
+          return { pins: [...merged.values()], collapsed: local.collapsed || remote.collapsed === true }
+        } catch {
+          return local
+        }
       }
       case 'pins.set': {
         if (pins === undefined) throw new PayloadError('本地固定存储不可用。')
@@ -237,9 +259,16 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
           ...(text(record.subtitle, 'subtitle', { max: 255 }) === undefined ? {} : { subtitle: text(record.subtitle, 'subtitle', { max: 255 })! }),
           ...(text(record.resource_id, 'resource_id', { max: 191 }) === undefined ? {} : { resource_id: text(record.resource_id, 'resource_id', { max: 191 })! })
         }
-        if (client !== undefined && pin.kind === 'item' && typeof client.addLibraryPin === 'function') {
+        if (client !== undefined && (pin.kind === 'item' || pin.kind === 'space') && typeof client.addLibraryPin === 'function') {
           try {
-            await client.addLibraryPin({ item_id: pin.target_id, ...(pin.resource_id === undefined ? {} : { resource_id: pin.resource_id }), sort_order: 0 })
+            const remoteId = pin.kind === 'space' ? `set:${pin.target_id}` : pin.target_id
+            await client.addLibraryPin({
+              item_id: remoteId,
+              ...(pin.kind === 'space'
+                ? { resource_id: pin.resource_id ?? pin.target_id }
+                : pin.resource_id === undefined ? {} : { resource_id: pin.resource_id }),
+              sort_order: 0
+            })
           } catch (error) {
             const status = typeof error === 'object' && error !== null && 'status' in error ? (error as { status?: unknown }).status : undefined
             if (status === 403 || status === 422) throw error
@@ -251,8 +280,10 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
         if (pins === undefined) throw new PayloadError('本地固定存储不可用。')
         const input = recordOf(raw)
         const key = text(input.key, 'key', { required: true, max: 255 })!
-        if (client !== undefined && key.startsWith('item:') && typeof client.removeLibraryPin === 'function') {
-          try { await client.removeLibraryPin(key.slice(5)) } catch { /* Local removal is authoritative for this device. */ }
+        if (client !== undefined && typeof client.removeLibraryPin === 'function' && (key.startsWith('item:') || key.startsWith('space:'))) {
+          try {
+            await client.removeLibraryPin(key.startsWith('space:') ? `set:${key.slice(6)}` : key.slice(5))
+          } catch { /* Local removal is authoritative for this device. */ }
         }
         return await pins.remove(key)
       }
@@ -260,8 +291,10 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
         if (pins === undefined) throw new PayloadError('本地固定存储不可用。')
         const input = recordOf(raw)
         const key = text(input.key, 'key', { required: true, max: 255 })!
-        if (client !== undefined && key.startsWith('item:') && typeof client.updateLibraryPin === 'function') {
-          try { await client.updateLibraryPin(key.slice(5), { sort_order: 0 }) } catch { /* Keep local ordering. */ }
+        if (client !== undefined && typeof client.updateLibraryPin === 'function' && (key.startsWith('item:') || key.startsWith('space:'))) {
+          try {
+            await client.updateLibraryPin(key.startsWith('space:') ? `set:${key.slice(6)}` : key.slice(5), { sort_order: 0 })
+          } catch { /* Keep local ordering. */ }
         }
         return await pins.moveTop(key)
       }
@@ -364,9 +397,10 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
       case 'library.set.references': {
         const input = recordOf(raw)
         const setId = identifier(input.setId, 'setId')
+        const wholeSet = booleanValue(input.whole_set, 'whole_set') === true
         const itemIds = stringList(input.itemIds, 'itemIds', 100) ?? []
-        if (itemIds.length === 0) throw new PayloadError('请选择需要引用的资料。')
-        return await client.addLibrarySetReferences(setId, itemIds)
+        if (itemIds.length === 0 && !wholeSet) throw new PayloadError('请选择需要引用的资料。')
+        return await client.addLibrarySetReferences(setId, itemIds, { wholeSet })
       }
       case 'library.view.record': {
         const input = recordOf(raw)

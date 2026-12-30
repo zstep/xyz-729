@@ -238,4 +238,73 @@ describe('V3 knowledge client compatibility', () => {
     ])
   })
 
+  it('merges server pins across devices, normalizes item-shaped pins and forwards whole_set references', async () => {
+    const root = await tempRoot()
+    const pins = createLibraryPinStore({ storagePath: pinStoragePath(root) })
+    await pins.set({ key: 'artifact:ta-local', kind: 'artifact', target_id: 'ta-local', title: '本地文件', local: true, pinned_at: '', order: 0 })
+    const client = {
+      listLibraryPins: vi.fn(async () => ({
+        pins: [
+          { key: 'item:it-cloud', kind: 'item', target_id: 'it-cloud', resource_id: 'res-cloud', title: '云端固定资料', subtitle: '平台资料', local: false, pinned_at: '2026-12-30T10:00:00Z', order: 0 }
+        ],
+        collapsed: false
+      })),
+      addLibraryPin: vi.fn(async () => ({})),
+      removeLibraryPin: vi.fn(async () => undefined),
+      updateLibraryPin: vi.fn(async () => ({})),
+      addLibrarySetReferences: vi.fn(async () => ({ set_id: 'sp-1', whole_set: true, added: [], existing: ['it-cloud'], references: [{ item_id: 'it-cloud', resource_id: 'res-cloud' }], total: 1 }))
+    }
+    const ipc = createKnowledgeIpc(() => client as never, { pins })
+    const list = await ipc.handle('pins.list', {})
+    expect(list).toMatchObject({
+      ok: true,
+      result: {
+        pins: [
+          { key: 'item:it-cloud', title: '云端固定资料' },
+          { key: 'artifact:ta-local', title: '本地文件' }
+        ]
+      }
+    })
+    await ipc.handle('pins.set', { pin: { key: 'space:sp-1', kind: 'space', target_id: 'sp-1', title: '合成知识集', local: false } })
+    expect(client.addLibraryPin).toHaveBeenCalledWith({ item_id: 'set:sp-1', resource_id: 'sp-1', sort_order: 0 })
+    await ipc.handle('pins.moveTop', { key: 'space:sp-1' })
+    expect(client.updateLibraryPin).toHaveBeenCalledWith('set:sp-1', { sort_order: 0 })
+    await ipc.handle('pins.remove', { key: 'space:sp-1' })
+    expect(client.removeLibraryPin).toHaveBeenCalledWith('set:sp-1')
+
+    expect(await ipc.handle('library.set.references', { setId: 'sp-1', itemIds: [] })).toMatchObject({ ok: false })
+    expect(await ipc.handle('library.set.references', { setId: 'sp-1', itemIds: [], whole_set: true })).toMatchObject({ ok: true, result: { whole_set: true, total: 1 } })
+    expect(client.addLibrarySetReferences).toHaveBeenCalledWith('sp-1', [], { wholeSet: true })
+  })
+
+  it('normalizes item-shaped server pins and sends whole_set flag in client requests', async () => {
+    const calls: Array<{ url: string, body?: string }> = []
+    const client = createPengbaoKnowledgeClient({
+      baseUrl: 'https://example.test',
+      token: 'token',
+      fetch: vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        calls.push({ url, body: typeof init?.body === 'string' ? init.body : undefined })
+        if (url === 'https://example.test/api/v1/library/pins') {
+          return jsonResponse({
+            pins: [
+              { id: 'it-1', item_id: 'it-1', resource_id: 'res-1', title: '退款手册', source_label: '平台资料', location_label: '云端', pinned: true, pin_order: 0 },
+              { id: 'set:sp-9', item_id: 'set:sp-9', kind: 'knowledge_set', resource_type: 'knowledge_set', title: '运营知识集', pin_order: 1 }
+            ],
+            items: [], collapsed: true
+          })
+        }
+        return jsonResponse({ set_id: 'sp-9', whole_set: true, added: [], existing: [], references: [], total: 0 }, 201)
+      })
+    })
+    const pins = await client.listLibraryPins()
+    expect(pins.collapsed).toBe(true)
+    expect(pins.pins).toEqual([
+      expect.objectContaining({ key: 'item:it-1', kind: 'item', target_id: 'it-1', resource_id: 'res-1', title: '退款手册', subtitle: '云端', local: false, order: 0 }),
+      expect.objectContaining({ key: 'space:sp-9', kind: 'space', target_id: 'sp-9', title: '运营知识集', order: 1 })
+    ])
+    await client.addLibrarySetReferences('sp-9', [], { wholeSet: true })
+    expect(JSON.parse(String(calls[1]?.body))).toEqual({ item_ids: [], whole_set: true })
+  })
+
 })

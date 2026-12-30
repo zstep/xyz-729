@@ -552,7 +552,7 @@ export interface KnowledgeRequestPayloads {
   'library.sets': Record<string, never>
   'library.set.create': { name: string, description?: string, visibility?: string, principals?: ShareLinkPrincipal[] }
   'library.set.update': { setId: string, name?: string, description?: string, visibility?: string, principals?: ShareLinkPrincipal[] }
-  'library.set.references': { setId: string, itemIds: string[] }
+  'library.set.references': { setId: string, itemIds: string[], wholeSet?: boolean }
   'library.principals': { q?: string, type?: string, limit?: number, offset?: number }
   'library.view.record': { item_id?: string, resource_id?: string }
   'shareLinks.list': {

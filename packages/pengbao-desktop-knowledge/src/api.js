@@ -218,8 +218,12 @@ export function createKnowledgeApi() {
       const result = await request('library.set.update', { setId, ...payload })
       return result?.set
     },
-    async addLibrarySetReferences(setId, itemIds) {
-      return await request('library.set.references', { setId, itemIds })
+    async addLibrarySetReferences(setId, itemIds, options = {}) {
+      return await request('library.set.references', {
+        setId,
+        itemIds,
+        ...(options && options.wholeSet === true ? { whole_set: true } : {})
+      })
     },
     async searchLibraryPrincipals(params = {}) {
       try {

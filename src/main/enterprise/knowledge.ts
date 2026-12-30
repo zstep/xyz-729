@@ -182,7 +182,7 @@ export interface PengbaoKnowledgeClient {
   listLibrarySets(): Promise<KnowledgeSpace[]>
   createLibrarySet(payload: { name: string, description?: string, visibility?: string, principals?: ShareLinkPrincipal[] }): Promise<KnowledgeSpace>
   updateLibrarySet(setId: string, payload: Record<string, unknown>): Promise<KnowledgeSpace>
-  addLibrarySetReferences(setId: string, itemIds: string[]): Promise<Record<string, unknown>>
+  addLibrarySetReferences(setId: string, itemIds: string[], options?: { wholeSet?: boolean }): Promise<Record<string, unknown>>
   searchLibraryPrincipals(params?: { q?: string, type?: string, limit?: number, offset?: number }): Promise<LibraryPrincipalsResponse>
   listShareLinks(params?: Record<string, unknown>): Promise<ShareLinksResponse>
   createShareLink(payload: Record<string, unknown>): Promise<ShareLink>
@@ -499,8 +499,43 @@ export function createPengbaoKnowledgeClient(options: PengbaoKnowledgeClientOpti
     async listLibraryPins() {
       try {
         const body = await requestJson<Record<string, unknown>>('/api/v1/library/pins')
-        const pins = Array.isArray(body?.pins) ? body.pins : Array.isArray(body?.items) ? body.items : []
-        return { pins: pins as LibraryPinsResponse['pins'], collapsed: body?.collapsed === true }
+        const raw = Array.isArray(body?.pins) ? body.pins : Array.isArray(body?.items) ? body.items : []
+        const pins = raw.map((entry, index): LibraryPinsResponse['pins'][number] | null => {
+          const record = recordOf(entry)
+          if (record === undefined) return null
+          if (typeof record.key === 'string' && typeof record.kind === 'string' && typeof record.target_id === 'string') {
+            return {
+              key: record.key,
+              kind: record.kind as LibraryPinsResponse['pins'][number]['kind'],
+              target_id: record.target_id,
+              title: typeof record.title === 'string' ? record.title : record.target_id,
+              local: record.local === true,
+              pinned_at: typeof record.pinned_at === 'string' ? record.pinned_at : new Date(0).toISOString(),
+              order: typeof record.order === 'number' ? record.order : index,
+              ...(typeof record.subtitle === 'string' ? { subtitle: record.subtitle } : {}),
+              ...(typeof record.resource_id === 'string' ? { resource_id: record.resource_id } : {})
+            }
+          }
+          const rawId = typeof record.item_id === 'string' ? record.item_id : typeof record.id === 'string' ? record.id : ''
+          if (rawId === '') return null
+          const isSet = record.kind === 'knowledge_set' || record.resource_type === 'knowledge_set' || rawId.startsWith('set:')
+          const targetId = isSet ? rawId.replace(/^set:/u, '') : rawId
+          const subtitle = typeof record.location_label === 'string' && record.location_label !== ''
+            ? record.location_label
+            : typeof record.source_label === 'string' ? record.source_label : ''
+          return {
+            key: isSet ? `space:${targetId}` : `item:${targetId}`,
+            kind: isSet ? 'space' : 'item',
+            target_id: targetId,
+            title: typeof record.title === 'string' && record.title !== '' ? record.title : typeof record.name === 'string' ? record.name : targetId,
+            local: false,
+            pinned_at: typeof record.updated_at === 'string' ? record.updated_at : new Date(0).toISOString(),
+            order: typeof record.pin_order === 'number' ? record.pin_order : index,
+            ...(subtitle === '' ? {} : { subtitle }),
+            ...(typeof record.resource_id === 'string' ? { resource_id: record.resource_id } : {})
+          }
+        }).filter((pin): pin is LibraryPinsResponse['pins'][number] => pin !== null)
+        return { pins, collapsed: body?.collapsed === true }
       } catch (error) {
         if (error instanceof KnowledgeApiError && error.status === 404) return { pins: [], collapsed: false }
         throw error
@@ -540,8 +575,11 @@ export function createPengbaoKnowledgeClient(options: PengbaoKnowledgeClientOpti
     async updateLibrarySet(setId, payload) {
       return requestJson<KnowledgeSpace>(`/api/v1/library/sets/${encodeURIComponent(setId)}`, { method: 'PATCH', body: payload })
     },
-    async addLibrarySetReferences(setId, itemIds) {
-      return requestJson<Record<string, unknown>>(`/api/v1/library/sets/${encodeURIComponent(setId)}/references`, { method: 'POST', body: { item_ids: itemIds } })
+    async addLibrarySetReferences(setId, itemIds, options = {}) {
+      return requestJson<Record<string, unknown>>(`/api/v1/library/sets/${encodeURIComponent(setId)}/references`, {
+        method: 'POST',
+        body: { item_ids: itemIds, ...(options.wholeSet === true ? { whole_set: true } : {}) }
+      })
     },
     async searchLibraryPrincipals(params = {}) {
       try {
