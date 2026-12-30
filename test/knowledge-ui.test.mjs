@@ -60,7 +60,8 @@ describe('knowledge client bundle contract', () => {
       '@deepseek-ai/dsh-client-ui-tool',
       '@deepseek-ai/dsh-client-ui-conversation',
       '@deepseek-ai/dsh-api-session-controller',
-      '@deepseek-ai/dsh-client-ui-input-trigger'
+      '@deepseek-ai/dsh-client-ui-input-trigger',
+      '@deepseek-ai/dsh-client-ui-commands'
     ]))
 
     const source = await readFile(path.join(projectRoot, 'packages/pengbao-desktop-knowledge/client.js'), 'utf8')
@@ -70,12 +71,13 @@ describe('knowledge client bundle contract', () => {
     expect(requires).toEqual(['react', 'react-dom'])
 
     let definition
+    const loaderWindow = {
+      __ModuleLoader__: {
+        load(value) { definition = value }
+      }
+    }
     vm.runInNewContext(source, {
-      window: {
-        __ModuleLoader__: {
-          load(value) { definition = value }
-        }
-      },
+      window: loaderWindow,
       console,
       setTimeout,
       clearTimeout,
@@ -91,14 +93,27 @@ describe('knowledge client bundle contract', () => {
       throw new Error(`unexpected require ${name}`)
     })
     expect(typeof plugin.apply).toBe('function')
-    expect(plugin.inject).toEqual(['slots', 'locale', 'layout', 'sessions', 'uiConversation'])
+    expect(plugin.inject).toEqual(['slots', 'locale', 'layout', 'sessions', 'uiConversation', 'commandUi'])
 
     const registrations = []
+    const commandRegistrations = []
     const selectPanel = vi.fn()
     const locale = fakeLocale('zh-CN')
+    const commandUi = {
+      register: vi.fn(contribution => {
+        commandRegistrations.push(contribution)
+        return () => undefined
+      })
+    }
+    const sessions = {
+      binding: vi.fn(sessionId => sessionId === 'sess-missing' ? undefined : { session: { sessionId } }),
+      subagentAddress: vi.fn(sessionId => sessionId === 'sess-subagent' ? { sessionId } : undefined)
+    }
     const ctx = {
       locale,
       layout: { selectPanel },
+      commandUi,
+      sessions,
       effect: setup => setup(),
       slots: {
         inject: (name, callback) => {
@@ -119,9 +134,40 @@ describe('knowledge client bundle contract', () => {
       'main',
       'sidebar.panellist',
       'sidebar.pinned',
-      'conversation.input.left',
+      'conversation.input.overlay',
       ...KNOWLEDGE_TOOL_NAMES.map(() => 'tool.call.toolview')
     ].sort())
+    expect(registrations.some(({ config }) => config.name === 'conversation.input.left')).toBe(false)
+    expect(commandRegistrations).toHaveLength(1)
+    const command = commandRegistrations[0]
+    expect(command.name).toBe('library')
+    expect(command.ui).toEqual({ kind: 'action', run: expect.any(Function) })
+    expect(command.label()).toBe('资料库')
+    expect(command.description()).toBe('从资料库选择资料添加到当前会话')
+    expect(typeof command.icon).toBe('function')
+    expect(renderToStaticMarkup(React.createElement(command.icon, { size: 16 }))).toContain('<svg')
+    const overlay = registrations.find(({ config }) => config.name === 'conversation.input.overlay')
+    expect(overlay?.config.id).toBe('pengbao-library-picker')
+    const overlayInject = overlay?.config.inject?.()
+    expect(overlayInject?.picker).toBeDefined()
+    expect(command.available({ sessionId: 'sess-1' })).toBe(false)
+    loaderWindow.dshDesktop = { knowledge: { request: vi.fn() } }
+    expect(command.available({ sessionId: 'sess-1' })).toBe(true)
+    expect(command.available({ sessionId: 'sess-missing' })).toBe(false)
+    expect(command.available({ sessionId: 'sess-subagent' })).toBe(false)
+    expect(command.available({})).toBe(false)
+    command.ui.run({ sessionId: 'sess-1' })
+    expect(overlayInject?.picker?.isOpen('sess-1')).toBe(true)
+    expect(overlayInject?.picker?.isOpen('sess-2')).toBe(false)
+    overlayInject?.picker?.close('sess-1')
+    expect(overlayInject?.picker?.isOpen('sess-1')).toBe(false)
+    const overlayMarkup = renderToStaticMarkup(React.createElement(overlay.component, {
+      sessionId: 'sess-1',
+      inputActions: { addAttachments: () => true },
+      ...overlayInject
+    }))
+    expect(overlayMarkup).not.toContain('pb-library-trigger')
+    expect(overlayMarkup).toBe('')
     const main = registrations.find(({ config }) => config.name === 'main')
     expect(main?.config.key).toBe('knowledge')
     const panelInject = main?.config.inject?.()
@@ -136,6 +182,8 @@ describe('knowledge client bundle contract', () => {
     expect(renderToStaticMarkup(React.createElement(sidebar.component, { size: 16 }))).toContain('<svg')
     ctx.locale.setActive('en-US')
     expect(sidebar?.config.label()).toBe('Knowledge')
+    expect(command.label()).toBe('Library')
+    expect(command.description()).toBe('Choose items from the library to add to this conversation')
     const toolKeys = registrations.filter(({ config }) => config.name === 'tool.call.toolview').map(({ config }) => config.key)
     expect(toolKeys.sort()).toEqual([...KNOWLEDGE_TOOL_NAMES].sort())
   })

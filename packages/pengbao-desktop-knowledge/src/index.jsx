@@ -9,9 +9,9 @@ import { KNOWLEDGE_TOOL_NAMES } from './tool-results.js'
 import { createLibraryPinStore } from './pin-store.js'
 import { createComposerBridge } from './composer-bridge.js'
 import { SidebarPinnedGroup } from './sidebar-pins.jsx'
-import { ComposerLibraryButton } from './composer-picker.jsx'
+import { ComposerLibraryPicker, createLibraryPickerController } from './composer-picker.jsx'
 
-export const inject = ['slots', 'locale', 'layout', 'sessions', 'uiConversation']
+export const inject = ['slots', 'locale', 'layout', 'sessions', 'uiConversation', 'commandUi']
 
 function KnowledgePanelIcon({ size = 16 }) {
   return (
@@ -21,6 +21,25 @@ function KnowledgePanelIcon({ size = 16 }) {
       <path d="M10 4h4v16h-4z" />
     </svg>
   )
+}
+
+function LibraryCommandIcon({ size = 16, className }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10v16H5.5A1.5 1.5 0 0 1 4 18.5z" />
+      <path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14z" />
+      <path d="M10 4h4v16h-4z" />
+    </svg>
+  )
+}
+
+function knowledgeBridgeAvailable() {
+  try {
+    const bridge = globalThis.window?.dshDesktop?.knowledge
+    return Boolean(bridge && typeof bridge.request === 'function')
+  } catch {
+    return false
+  }
 }
 
 function mountStyle() {
@@ -64,6 +83,7 @@ export function apply(ctx) {
   const api = createKnowledgeApi()
   const pinStore = createLibraryPinStore(api)
   const composerBridge = createComposerBridge()
+  const picker = createLibraryPickerController()
   const navigation = createKnowledgeNavigation({
     openPanel: () => {
       try { ctx.layout?.selectPanel?.('knowledge') } catch { /* The panel is not registered yet. */ }
@@ -179,13 +199,40 @@ export function apply(ctx) {
     inject: () => ({ pinStore, navigation, composerBridge, t })
   }, SidebarPinnedGroup))
 
-  ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
-    name: 'conversation.input.left',
+  const sessionAvailable = session => {
+    const sessionId = session?.sessionId
+    if (typeof sessionId !== 'string' || sessionId === '') return false
+    if (!knowledgeBridgeAvailable()) return false
+    const sessions = getService(ctx, 'sessions')
+    if (!sessions) return false
+    try {
+      if (typeof sessions.subagentAddress === 'function' && sessions.subagentAddress(sessionId) !== undefined) return false
+      if (typeof sessions.binding === 'function' && sessions.binding(sessionId) === undefined) return false
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const commandUi = getService(ctx, 'commandUi')
+  if (commandUi && typeof commandUi.register === 'function') {
+    ctx.effect(() => commandUi.register({
+      name: 'library',
+      label: () => t('picker_open_short'),
+      description: () => t('picker_command_description'),
+      icon: LibraryCommandIcon,
+      available: sessionAvailable,
+      ui: { kind: 'action', run: session => { picker.open(session?.sessionId) } }
+    }), 'knowledge: library command')
+  }
+
+  ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+    name: 'conversation.input.overlay',
     id: 'pengbao-library-picker',
-    order: 40,
+    order: 3,
     locale: KNOWLEDGE_LOCALE_NS,
-    inject: () => ({ api, t, pinStore, composerBridge, stageLocalFiles, insertReferences })
-  }, ComposerLibraryButton))
+    inject: () => ({ api, t, pinStore, composerBridge, stageLocalFiles, insertReferences, picker })
+  }, ComposerLibraryPicker))
 
   ctx.slots.inject('tool.call.toolview', function* () {
     for (const key of KNOWLEDGE_TOOL_NAMES) {

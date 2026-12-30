@@ -28,7 +28,7 @@ import {
 } from '../packages/pengbao-desktop-knowledge/src/artifacts-view.jsx'
 import { ShareLinksModal } from '../packages/pengbao-desktop-knowledge/src/share-links-view.jsx'
 import { SidebarPinnedGroup } from '../packages/pengbao-desktop-knowledge/src/sidebar-pins.jsx'
-import { ComposerLibraryButton } from '../packages/pengbao-desktop-knowledge/src/composer-picker.jsx'
+import { ComposerLibraryPicker, createLibraryPickerController } from '../packages/pengbao-desktop-knowledge/src/composer-picker.jsx'
 import { createLibraryPinStore } from '../packages/pengbao-desktop-knowledge/src/pin-store.js'
 import { createComposerBridge } from '../packages/pengbao-desktop-knowledge/src/composer-bridge.js'
 
@@ -773,8 +773,9 @@ describe('composer library picker', () => {
     const stageLocalFiles = vi.fn(async () => ['draft-1'])
     const insertReferences = vi.fn(async () => true)
     const inputActions = { addAttachments: vi.fn(() => true) }
+    const pickerController = createLibraryPickerController()
     await act(async () => {
-      root.render(React.createElement(ComposerLibraryButton, {
+      root.render(React.createElement(ComposerLibraryPicker, {
         sessionId: 'sess-1',
         inputActions,
         api,
@@ -782,10 +783,12 @@ describe('composer library picker', () => {
         pinStore,
         composerBridge,
         stageLocalFiles,
-        insertReferences
+        insertReferences,
+        picker: pickerController
       }))
     })
-    await click(container.querySelector('.pb-library-trigger'))
+    expect(container.querySelector('.pb-library-trigger')).toBeNull()
+    await act(async () => { pickerController.open('sess-1') })
     await waitFor(() => container.ownerDocument.body.querySelector('.pb-picker-list'))
     const picker = container.ownerDocument.body
     const artifactRow = [...picker.querySelectorAll('.pb-picker-row')].find(row => row.textContent.includes('政策转HTML.html'))

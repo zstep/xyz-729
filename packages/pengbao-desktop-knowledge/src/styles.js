@@ -405,8 +405,6 @@ export const KNOWLEDGE_CSS = `
 .pb-picker-owner, .pb-picker-loc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .pb-picker-child { padding-left: 24px; }
 .pb-library-trigger-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; }
-.pb-library-trigger { appearance: none; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer; }
-.pb-library-trigger:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
 .pb-library-trigger-notice { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 40; white-space: nowrap; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); font-size: 12px; color: var(--dsw-alias-label-primary); box-shadow: 0 8px 20px color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent); }
 
 /* Desktop sidebar pinned shortcuts group */

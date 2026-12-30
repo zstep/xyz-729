@@ -129,7 +129,51 @@ function TabIcon({ tab }) {
   )
 }
 
-export function ComposerLibraryButton({
+export function createLibraryPickerController() {
+  const openSessions = new Map()
+  const listeners = new Map()
+  function notify(sessionId) {
+    const current = listeners.get(sessionId)
+    if (!current) return
+    for (const listener of [...current]) {
+      try { listener() } catch { /* Listener failures must not block the picker. */ }
+    }
+  }
+  return {
+    isOpen(sessionId) {
+      return typeof sessionId === 'string' && openSessions.get(sessionId) === true
+    },
+    open(sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return
+      if (openSessions.get(sessionId) === true) return
+      openSessions.set(sessionId, true)
+      notify(sessionId)
+    },
+    close(sessionId) {
+      if (typeof sessionId !== 'string' || openSessions.get(sessionId) !== true) return
+      openSessions.delete(sessionId)
+      notify(sessionId)
+    },
+    clear(sessionId) {
+      if (typeof sessionId === 'string') openSessions.delete(sessionId)
+    },
+    subscribe(sessionId, listener) {
+      if (typeof sessionId !== 'string' || sessionId === '' || typeof listener !== 'function') return () => {}
+      let current = listeners.get(sessionId)
+      if (!current) {
+        current = new Set()
+        listeners.set(sessionId, current)
+      }
+      current.add(listener)
+      return () => {
+        current.delete(listener)
+        if (current.size === 0) listeners.delete(sessionId)
+      }
+    }
+  }
+}
+
+export function ComposerLibraryPicker({
   sessionId,
   inputActions,
   api,
@@ -137,9 +181,9 @@ export function ComposerLibraryButton({
   pinStore,
   composerBridge,
   stageLocalFiles,
-  insertReferences
+  insertReferences,
+  picker
 }) {
-  const [open, setOpen] = React.useState(false)
   const [tab, setTab] = React.useState('recent')
   const [query, setQuery] = React.useState('')
   const [selected, setSelected] = React.useState(() => new Set())
@@ -153,6 +197,19 @@ export function ComposerLibraryButton({
   const instanceId = React.useId()
   const entriesRef = React.useRef(entries)
   entriesRef.current = entries
+  const subscribeOpen = React.useCallback(listener => {
+    if (!picker || typeof picker.subscribe !== 'function') return () => {}
+    return picker.subscribe(sessionId, listener)
+  }, [picker, sessionId])
+  const readOpen = React.useCallback(() => Boolean(picker?.isOpen?.(sessionId)), [picker, sessionId])
+  const open = React.useSyncExternalStore(subscribeOpen, readOpen, () => false)
+  const close = React.useCallback(() => {
+    if (picker && typeof picker.close === 'function') picker.close(sessionId)
+  }, [picker, sessionId])
+
+  React.useEffect(() => () => {
+    if (picker && typeof picker.clear === 'function') picker.clear(sessionId)
+  }, [picker, sessionId])
 
   React.useEffect(() => {
     if (notice === '') return undefined
@@ -244,15 +301,17 @@ export function ComposerLibraryButton({
     }
   }, [api, pinStore, t])
 
-  function openPicker() {
-    setOpen(true)
+  React.useEffect(() => {
+    if (!open) return
     setTab('recent')
     setQuery('')
     setSelected(new Set())
     setExpandedSets({})
     setSetChildren({})
+    setError('')
+    setNotice('')
     void loadData()
-  }
+  }, [open, loadData])
 
   async function toggleSet(entry) {
     if (expandedSets[entry.setId]) {
@@ -298,7 +357,7 @@ export function ComposerLibraryButton({
           ? { type: 'set', id: entry.setId, title: entry.title }
           : { type: 'item', itemId: entry.itemId, resourceId: entry.resourceId, title: entry.title })
       await attachPayloads(payloads)
-      setOpen(false)
+      close()
       setNotice(t('picker_added'))
     } catch (attachError) {
       setError(attachError instanceof Error && attachError.message ? attachError.message : t('picker_attach_failed'))
@@ -315,7 +374,7 @@ export function ComposerLibraryButton({
   })
 
   const modal = open ? createPortal(
-    <PanelModal title={t('picker_title')} onClose={() => { if (!busy) setOpen(false) }} extraWide busy={busy} t={t}>
+    <PanelModal title={t('picker_title')} onClose={() => { if (!busy) close() }} extraWide busy={busy} t={t}>
       <div className="pb-picker-tabs" role="tablist" aria-label={t('picker_title')}>
         {PICKER_TABS.map(key => (
           <button
@@ -385,7 +444,7 @@ export function ComposerLibraryButton({
       ) : null}
       <div className="pb-knowledge-modal-actions">
         <span className="pb-knowledge-hint">{t('picker_selected', { count: selected.size })}</span>
-        <button type="button" className="pb-knowledge-btn" disabled={busy} onClick={() => setOpen(false)}>{t('k178')}</button>
+        <button type="button" className="pb-knowledge-btn" disabled={busy} onClick={close}>{t('k178')}</button>
         <button type="button" className="pb-knowledge-btn pb-knowledge-btn-primary" disabled={selected.size === 0 || busy} onClick={() => { void submitSelection() }}>
           {busy ? <span className="pb-knowledge-spinner" aria-hidden="true" /> : null} {t('picker_attach')}
         </button>
@@ -395,23 +454,15 @@ export function ComposerLibraryButton({
   ) : null
 
   return (
-    <span className="pb-library-trigger-wrap" data-pb-library-picker="">
-      <button
-        type="button"
-        className="pb-library-trigger"
-        aria-label={t('picker_open')}
-        title={t('picker_open')}
-        onClick={openPicker}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-        <span className="pb-library-trigger-label">{t('picker_open_short')}</span>
-      </button>
-      {notice ? <span className="pb-library-trigger-notice" role="status" aria-live="polite">{notice}</span> : null}
+    <>
+      {notice ? (
+        <span className="pb-library-trigger-wrap">
+          <span className="pb-library-trigger-notice" role="status" aria-live="polite">{notice}</span>
+        </span>
+      ) : null}
       {modal}
-    </span>
+    </>
   )
 }
 
-export default ComposerLibraryButton
+export default ComposerLibraryPicker
