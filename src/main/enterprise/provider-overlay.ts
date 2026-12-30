@@ -29,17 +29,35 @@ export interface PengbaoProviderRoute {
  */
 export const MAX_REQUEST_IMAGE_BYTES = 3 * 1024 * 1024
 
+/**
+ * The Pengbao gateway forwards `reasoning_effort` to the account's upstream
+ * models. The locked pi-ai adapter only learns reasoning capabilities from the
+ * installed catalog or an explicit per-model declaration; `pengbao` is a
+ * private route absent from that catalog, so without this every model is
+ * reported as non-reasoning and the composer hides its effort menu.
+ */
+const PENGBAO_REASONING_EFFORTS = {
+  low: 'low',
+  high: 'high',
+  max: 'max'
+} as const
+
+/** Match the original Desktop default while still exposing the level menu. */
+const PENGBAO_REASONING_DEFAULT = 'high'
+
 function providerProfile(route: PengbaoProviderRoute): Record<string, unknown> {
   return {
     api: 'openai-completions',
     displayName: 'Pengbao',
     baseURL: `${route.gatewayUrl.replace(/\/$/, '')}/v1`,
     defaultInput: ['text'],
+    reasoning: PENGBAO_REASONING_DEFAULT,
     maxRequestImageBytes: MAX_REQUEST_IMAGE_BYTES,
     models: clientVisibleModels(route.models, 'text').map((model) => ({
       id: model.id,
       ...(model.name === undefined ? {} : { name: model.name }),
-      input: model.input?.includes('image') ? ['text', 'image'] : ['text']
+      input: model.input?.includes('image') ? ['text', 'image'] : ['text'],
+      reasoningEfforts: { ...PENGBAO_REASONING_EFFORTS }
     }))
   }
 }

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { afterEach, describe, expect, it } from 'vitest'
+import { Config } from '@deepseek-ai/dsh-llm-pi-ai'
+import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions'
 import { PengbaoClient } from '../src/main/enterprise/client'
 import {
   assertServableModels,
@@ -12,6 +14,7 @@ import {
   removePengbaoProviderOverlay
 } from '../src/main/enterprise/provider-overlay'
 
+const REASONING_EFFORTS = { low: 'low', high: 'high', max: 'max' }
 const dirs: string[] = []
 afterEach(async () => Promise.all(dirs.splice(0).map(path => rm(path, { recursive: true, force: true }))))
 
@@ -26,8 +29,11 @@ describe('Pengbao provider overlay', () => {
     expect(row.config.providers.other).toEqual({ api: 'openai-completions' })
     expect(row.config.providers.pengbao).toEqual({
       api: 'openai-completions', displayName: 'Pengbao', baseURL: 'http://127.0.0.1:43129/v1',
-      defaultInput: ['text'], maxRequestImageBytes: MAX_REQUEST_IMAGE_BYTES,
-      models: [{ id: 'model-a', name: 'Model A', input: ['text'] }, { id: 'model-b', input: ['text'] }]
+      defaultInput: ['text'], reasoning: 'high', maxRequestImageBytes: MAX_REQUEST_IMAGE_BYTES,
+      models: [
+        { id: 'model-a', name: 'Model A', input: ['text'], reasoningEfforts: REASONING_EFFORTS },
+        { id: 'model-b', input: ['text'], reasoningEfforts: REASONING_EFFORTS }
+      ]
     })
     expect(row.config.providers.pengbao).not.toHaveProperty('apiKeyEnv')
   })
@@ -56,12 +62,79 @@ describe('Pengbao provider overlay', () => {
     const provider = parse(text)[0].config.providers.pengbao
     expect(provider.defaultInput).toEqual(['text'])
     expect(provider.models).toEqual([
-      { id: 'vision', input: ['text', 'image'] },
-      { id: 'text', input: ['text'] },
-      { id: 'legacy', input: ['text'] },
-      { id: 'empty', input: ['text'] }
+      { id: 'vision', input: ['text', 'image'], reasoningEfforts: REASONING_EFFORTS },
+      { id: 'text', input: ['text'], reasoningEfforts: REASONING_EFFORTS },
+      { id: 'legacy', input: ['text'], reasoningEfforts: REASONING_EFFORTS },
+      { id: 'empty', input: ['text'], reasoningEfforts: REASONING_EFFORTS }
     ])
     expect(provider).not.toHaveProperty('apiKeyEnv')
+  })
+
+  it('declares the reasoning levels the locked pi-ai adapter exposes in the model menu', async () => {
+    const text = pengbaoProviderOverlayText({
+      gatewayUrl: 'http://127.0.0.1:43129',
+      models: [{ id: 'deepseek-v4.1-flash-1214', name: 'deepseek-v4.1-flash' }]
+    }, undefined)
+    const provider = parse(text)[0].config.providers.pengbao
+    const configured = Config({ providers: { pengbao: provider } }).providers.get().pengbao
+    if (configured === undefined) throw new Error('expected a resolved Pengbao provider')
+    const configuredModel = configured.models?.[0]
+    if (configuredModel === undefined) throw new Error('expected a resolved Pengbao model')
+    expect(configured.reasoning).toBe('high')
+    expect(configured.models).toHaveLength(1)
+    expect(configuredModel).toMatchObject({
+      id: 'deepseek-v4.1-flash-1214', name: 'deepseek-v4.1-flash', input: ['text'], reasoningEfforts: REASONING_EFFORTS
+    })
+
+    // Mirror the installed adapter's catalog projection: the composer only
+    // renders its effort menu when this metadata is present.
+    const source = await readFile(join(import.meta.dirname, '..', 'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js'), 'utf8')
+    const helper = (name: string) => {
+      const start = source.indexOf(`function ${name}(`)
+      return source.slice(start, source.indexOf('\n}', start) + 2)
+    }
+    const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+    const resolveReasoning = new Function('THINKING_LEVELS', 'invalid', `${helper('resolveModelReasoning')};return resolveModelReasoning`)(levels, (providerName: string, message: string) => {
+      throw new Error(`${providerName}: ${message}`)
+    }) as (provider: string, entry: { reasoningEfforts?: unknown }, base?: unknown) => { reasoning: boolean; thinkingLevelMap?: Record<string, string | null> }
+    const supported = new Function('THINKING_LEVELS', `${helper('getSupportedThinkingLevels')};return getSupportedThinkingLevels`)(levels) as (model: { reasoning?: boolean; thinkingLevelMap?: Record<string, string | null> }) => string[]
+    const reasoningInfo = new Function('getSupportedThinkingLevels', 'brandString', `${helper('reasoningInfo')};return reasoningInfo`)(supported, (value: string) => value) as (model: { reasoning?: boolean; thinkingLevelMap?: Record<string, string | null> }, defaultLevel?: string) => Record<string, unknown>
+    const resolved = resolveReasoning('pengbao', configuredModel, undefined)
+    const model = { id: configuredModel.id, provider: 'pengbao', name: configuredModel.name, input: configuredModel.input, ...resolved }
+    expect(reasoningInfo(model, configured.reasoning)).toEqual({
+      reasoning: {
+        efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }],
+        defaultEffort: 'high'
+      }
+    })
+
+    const piModel: Parameters<typeof streamSimple>[0] = {
+      id: configuredModel.id,
+      name: configuredModel.name ?? configuredModel.id,
+      provider: 'pengbao',
+      api: 'openai-completions',
+      baseUrl: 'http://127.0.0.1:43129/v1',
+      input: ['text'],
+      maxTokens: 4096,
+      contextWindow: 100000,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      reasoning: resolved.reasoning,
+      ...(resolved.thinkingLevelMap === undefined ? {} : { thinkingLevelMap: resolved.thinkingLevelMap })
+    }
+    for (const level of ['low', 'high', 'max'] as const) {
+      let payload: unknown
+      const context = { messages: [{ role: 'user', content: 'Hi', timestamp: 1 }] } as unknown as Parameters<typeof streamSimple>[1]
+      const events = streamSimple(piModel, context, {
+        apiKey: 'fixture-key',
+        reasoning: level,
+        onPayload(value: unknown) {
+          payload = value
+          throw new Error('stop before network')
+        }
+      })
+      await events.result()
+      expect(payload).toMatchObject({ reasoning_effort: level })
+    }
   })
 
   it('pins only client-enabled text models once the catalog is tagged', () => {
@@ -130,7 +203,9 @@ describe('Pengbao model catalog client', () => {
       { id: 'generated-image', input: ['text'] }
     ])
     const overlay = pengbaoProviderOverlayText({ gatewayUrl: 'http://127.0.0.1:43129', models }, undefined)
-    expect(parse(overlay)[0].config.providers.pengbao.models).toEqual(models)
+    expect(parse(overlay)[0].config.providers.pengbao.models).toEqual(
+      models.map(model => ({ ...model, reasoningEfforts: REASONING_EFFORTS }))
+    )
     expect(overlay).not.toContain('untrusted.example')
     expect(overlay).not.toContain('not-a-real-key')
   })
