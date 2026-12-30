@@ -1,4 +1,9 @@
-import type { EcombusBindingPhase, EcombusBindingState, EcombusShopScope } from '../../shared/ecombus-binding'
+import {
+  ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH,
+  type EcombusBindingPhase,
+  type EcombusBindingState,
+  type EcombusShopScope
+} from '../../shared/ecombus-binding'
 
 /** Pengbao Data origin that owns the ecombus binding endpoints. */
 export const ECOMMBUS_DATA_SERVER_URL = 'https://data.ecombus.net'
@@ -15,7 +20,6 @@ export const ECOMMBUS_BIND_TOKEN_FIELD = 'access_token'
 
 const DEFAULT_TIMEOUT_MS = 20_000
 const MAX_ERROR_TEXT = 240
-const MAX_ACCESS_TOKEN_LENGTH = 8_192
 const MAX_TEXT_LENGTH = 512
 const MAX_SHOPS = 200
 
@@ -296,7 +300,7 @@ function validateAccessToken(value: unknown): string {
   if (typeof value !== 'string') throw new EcombusBindingApiError('请填写 ecombus 访问令牌。')
   const trimmed = value.trim()
   if (trimmed === '') throw new EcombusBindingApiError('请填写 ecombus 访问令牌。')
-  if (trimmed.length > MAX_ACCESS_TOKEN_LENGTH) throw new EcombusBindingApiError('ecombus 访问令牌过长。')
+  if (trimmed.length > ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH) throw new EcombusBindingApiError('ecombus 访问令牌过长。')
   if (/[\s\u0000-\u001f\u007f]/u.test(trimmed)) throw new EcombusBindingApiError('ecombus 访问令牌格式不正确。')
   return trimmed
 }

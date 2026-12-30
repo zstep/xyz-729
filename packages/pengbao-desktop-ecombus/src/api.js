@@ -1,10 +1,11 @@
 /** Browser-side wrapper around the desktop ecombus binding IPC bridge. */
 
 export class EcombusBindingClientError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(typeof message === 'string' && message !== '' ? message : 'ecombus 绑定请求失败，请稍后重试。')
     this.name = 'EcombusBindingClientError'
     this.status = typeof status === 'number' ? status : undefined
+    this.code = typeof code === 'string' && code !== '' ? code : undefined
   }
 }
 
@@ -78,7 +79,7 @@ export function createEcombusBindingApi() {
       throw new EcombusBindingClientError(error instanceof Error ? error.message : 'ecombus 绑定请求失败，请稍后重试。')
     }
     if (!response || response.ok !== true) {
-      throw new EcombusBindingClientError(response?.error, response?.status)
+      throw new EcombusBindingClientError(response?.error, response?.status, response?.code)
     }
     return response.result
   }
@@ -92,6 +93,12 @@ export function createEcombusBindingApi() {
         throw new EcombusBindingClientError('请填写 ecombus 访问令牌。')
       }
       return normalizeBindingResult(await request('binding.bind', { accessToken: accessToken.trim() }))
+    },
+    async login() {
+      return normalizeBindingResult(await request('binding.login', {}))
+    },
+    async cancelLogin() {
+      await request('binding.cancelLogin', {})
     },
     async refreshBinding() {
       return normalizeBindingResult(await request('binding.refresh', {}))

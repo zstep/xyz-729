@@ -39,6 +39,7 @@ function fixture({ switching = true, quitting = false } = {}) {
     accountGateway: { stop: gatewayStop },
     activeAccount: { home: 'fixture-home' },
     ecombusBindingClient: undefined,
+    ecombusLoginController: { cancel: vi.fn() },
     ecombusActionsClient: undefined,
     ecombusActionConfirmations: { clear: vi.fn() },
     stopTaskArtifactService: undefined,
@@ -79,6 +80,7 @@ describe('account switch resource teardown', () => {
     expect(relay.stop).toHaveBeenCalledOnce()
     expect(stopLan).toHaveBeenCalledOnce()
     expect(f.revokeLeases).toHaveBeenCalledOnce()
+    expect(f.context.ecombusLoginController.cancel).toHaveBeenCalledOnce()
     expect(f.revokeMcpLease).toHaveBeenCalledOnce()
     expect(f.removeMcpOverlay).toHaveBeenCalledWith('fixture-home')
     expect(f.removeWorkbenchMarketOverlay).toHaveBeenCalledWith('fixture-home')

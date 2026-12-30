@@ -40,6 +40,8 @@ import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledg
 import { createKnowledgeIpc } from './knowledge-ipc'
 import { createTaskArtifactService } from '../enterprise/task-artifacts'
 import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
+import { ECOMMBUS_LOGIN_URL, EcombusLoginController, EcombusLoginError } from '../enterprise/ecombus-login'
+import { createElectronEcombusLoginWindow } from '../enterprise/ecombus-login-window'
 import { createEcombusBindingIpc } from './ecombus-binding-ipc'
 import { createEcombusActionsIpc } from './ecombus-actions-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
@@ -260,6 +262,7 @@ let knowledgeClient: PengbaoKnowledgeClient | undefined
 let knowledgePluginKey: string | undefined
 let stopTaskArtifactService: (() => Promise<void>) | undefined
 let ecombusBindingClient: PengbaoEcombusBindingClient | undefined
+let ecombusLoginController: EcombusLoginController | undefined
 let ecombusActionsClient: PengbaoEcombusActionsClient | undefined
 /** User-confirmed action credentials stay in Main until the MCP execute_action call. */
 const ecombusActionConfirmations = new EcombusActionConfirmationStore()
@@ -481,6 +484,7 @@ async function deactivateAccount(): Promise<void> {
   }
   accountGateway = undefined
   knowledgeClient = undefined
+  try { ecombusLoginController?.cancel() } catch { /* Login cleanup must not block teardown. */ }
   ecombusBindingClient = undefined
   ecombusActionsClient = undefined
   ecombusActionConfirmations.clear()
@@ -1794,7 +1798,22 @@ async function main(): Promise<void> {
     assertMain(event)
     return knoxMailIpc.handle(action, payload)
   })
-  const ecombusBindingIpc = createEcombusBindingIpc(() => ecombusBindingClient)
+  ecombusLoginController?.cancel()
+  const ecombusLogin = new EcombusLoginController({
+    createWindow: () => createElectronEcombusLoginWindow({
+      loginUrl: ECOMMBUS_LOGIN_URL,
+      ...(mainWindow !== undefined && !mainWindow.isDestroyed() ? { parent: mainWindow } : {})
+    }),
+    bind: async accessToken => {
+      const client = ecombusBindingClient
+      if (client === undefined) {
+        throw new EcombusLoginError('LOGIN_ACCOUNT_UNAVAILABLE', '鹏宝账号尚未就绪，请登录后重试。')
+      }
+      return await client.bind(accessToken)
+    }
+  })
+  ecombusLoginController = ecombusLogin
+  const ecombusBindingIpc = createEcombusBindingIpc(() => ecombusBindingClient, { login: ecombusLogin })
   ipcMain.removeHandler(DESKTOP_IPC.ecombusBindingRequest)
   ipcMain.handle(DESKTOP_IPC.ecombusBindingRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)

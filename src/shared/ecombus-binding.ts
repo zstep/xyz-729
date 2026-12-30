@@ -33,12 +33,18 @@ export interface EcombusBindingIpcResult {
   ok: boolean
   result?: unknown
   error?: string
+  code?: string
   status?: number
 }
+
+/** Maximum accepted ecombus access token length across login and manual binding. */
+export const ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH = 8_192
 
 export const ECOMMBUS_BINDING_ACTIONS = {
   get: 'binding.get',
   bind: 'binding.bind',
+  login: 'binding.login',
+  cancelLogin: 'binding.cancelLogin',
   refresh: 'binding.refresh',
   unbind: 'binding.unbind'
 } as const

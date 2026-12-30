@@ -1,8 +1,11 @@
 import type { PengbaoEcombusBindingClient } from '../enterprise/ecombus-binding'
 import { EcombusBindingApiError } from '../enterprise/ecombus-binding'
-import { ECOMMBUS_BINDING_ACTIONS, type EcombusBindingIpcResult } from '../../shared/ecombus-binding'
-
-const MAX_ACCESS_TOKEN_LENGTH = 8_192
+import { EcombusLoginError, type EcombusLoginController } from '../enterprise/ecombus-login'
+import {
+  ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH,
+  ECOMMBUS_BINDING_ACTIONS,
+  type EcombusBindingIpcResult
+} from '../../shared/ecombus-binding'
 
 class PayloadError extends Error {}
 
@@ -25,9 +28,13 @@ function accessTokenOf(value: unknown): string {
   if (typeof raw !== 'string') throw new PayloadError('请填写 ecombus 访问令牌。')
   const token = raw.trim()
   if (token === '') throw new PayloadError('请填写 ecombus 访问令牌。')
-  if (token.length > MAX_ACCESS_TOKEN_LENGTH) throw new PayloadError('ecombus 访问令牌过长。')
+  if (token.length > ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH) throw new PayloadError('ecombus 访问令牌过长。')
   if (/[\s\u0000-\u001f\u007f]/u.test(token)) throw new PayloadError('ecombus 访问令牌格式不正确。')
   return token
+}
+
+export interface EcombusBindingIpcOptions {
+  login?: EcombusLoginController
 }
 
 export interface EcombusBindingIpcHandler {
@@ -35,7 +42,10 @@ export interface EcombusBindingIpcHandler {
 }
 
 /** Validate one renderer request and forward it to the authenticated binding client. */
-export function createEcombusBindingIpc(getClient: () => PengbaoEcombusBindingClient | undefined): EcombusBindingIpcHandler {
+export function createEcombusBindingIpc(
+  getClient: () => PengbaoEcombusBindingClient | undefined,
+  options: EcombusBindingIpcOptions = {}
+): EcombusBindingIpcHandler {
   async function dispatch(client: PengbaoEcombusBindingClient, action: string, payload: unknown): Promise<unknown> {
     switch (action) {
       case ECOMMBUS_BINDING_ACTIONS.get:
@@ -60,11 +70,26 @@ export function createEcombusBindingIpc(getClient: () => PengbaoEcombusBindingCl
         if (typeof action !== 'string' || action === '' || action.length > 64) {
           throw new PayloadError('不支持的 ecombus 绑定操作。')
         }
+        if (action === ECOMMBUS_BINDING_ACTIONS.cancelLogin) {
+          emptyPayload(payload)
+          return { ok: true, result: { cancelled: options.login?.cancel() === true } }
+        }
+        if (action === ECOMMBUS_BINDING_ACTIONS.login) {
+          emptyPayload(payload)
+          const login = options.login
+          if (login === undefined) throw new PayloadError('当前环境不支持 ecombus 登录窗口。')
+          const client = getClient()
+          if (client === undefined) throw new PayloadError('鹏宝账号尚未就绪，请登录后重试。')
+          return { ok: true, result: await login.login() }
+        }
         const client = getClient()
         if (client === undefined) throw new PayloadError('鹏宝账号尚未就绪，请登录后重试。')
         const result = await dispatch(client, action, payload)
         return { ok: true, result }
       } catch (error) {
+        if (error instanceof EcombusLoginError) {
+          return { ok: false, error: error.message, code: error.code }
+        }
         if (error instanceof EcombusBindingApiError) {
           return { ok: false, error: error.message, ...(error.status === undefined ? {} : { status: error.status }) }
         }

@@ -136,6 +136,14 @@ describe('ecombus connector client bundle contract', () => {
     expect(prompts).toEqual([{ sessionId: 'session-1', blocks: [{ type: 'text', text: 'hello' }], mode: 'queue' }])
   })
 
+  it('keeps zh and en connector dictionaries aligned', () => {
+    expect(Object.keys(dictionaries.zh).sort()).toEqual(Object.keys(dictionaries.en).sort())
+    for (const key of Object.keys(dictionaries.zh)) {
+      expect(dictionaries.zh[key], key).not.toBe('')
+      expect(dictionaries.en[key], key).not.toBe('')
+    }
+  })
+
   it('renders the unconnected state clearly in both languages', () => {
     const api = { getBinding: vi.fn(async () => ({ bound: false, phase: 'unbound', status: 'unbound', shops: [] })) }
     const zh = renderToStaticMarkup(React.createElement(EcombusConnectorPanel, { api, t }))
@@ -156,9 +164,12 @@ describe('ecombus browser API wrapper', () => {
     else globalThis.window = previousWindow
   })
 
-  it('normalizes bridge results and forwards the token only when binding', async () => {
+  it('normalizes bridge results, forwards tokens only when binding and carries login error codes', async () => {
     const request = vi.fn(async (action, payload) => {
-      if (action === 'binding.bind') return { ok: true, result: { bound: true, phase: 'bound', status: 'active', ecombusUsername: 'alice', shops: [{ id: 's1', name: '一店' }] } }
+      if (action === 'binding.bind' || action === 'binding.login') {
+        return { ok: true, result: { bound: true, phase: 'bound', status: 'active', ecombusUsername: 'alice', shops: [{ id: 's1', name: '一店' }] } }
+      }
+      if (action === 'binding.cancelLogin') return { ok: true, result: { cancelled: true } }
       return { ok: true, result: { bound: false, phase: 'unbound', status: 'unbound', shops: [] } }
     })
     globalThis.window = { dshDesktop: { ecombusBinding: { request } } }
@@ -166,6 +177,10 @@ describe('ecombus browser API wrapper', () => {
     expect(await api.getBinding()).toMatchObject({ bound: false, phase: 'unbound' })
     expect(await api.bind('  token-1  ')).toMatchObject({ bound: true, ecombusUsername: 'alice', shops: [{ id: 's1', name: '一店' }] })
     expect(request).toHaveBeenLastCalledWith('binding.bind', { accessToken: 'token-1' })
+    expect(await api.login()).toMatchObject({ bound: true, ecombusUsername: 'alice' })
+    expect(request).toHaveBeenLastCalledWith('binding.login', {})
+    await api.cancelLogin()
+    expect(request).toHaveBeenLastCalledWith('binding.cancelLogin', {})
     await api.refreshBinding()
     expect(request).toHaveBeenLastCalledWith('binding.refresh', {})
     await api.unbind()
@@ -174,6 +189,8 @@ describe('ecombus browser API wrapper', () => {
     await expect(api.bind('   ')).rejects.toMatchObject({ name: 'EcombusBindingClientError' })
     request.mockResolvedValueOnce({ ok: false, error: '令牌无效', status: 422 })
     await expect(api.getBinding()).rejects.toMatchObject({ message: '令牌无效', status: 422 })
+    request.mockResolvedValueOnce({ ok: false, error: '已取消 ecombus 登录。', code: 'LOGIN_CANCELLED' })
+    await expect(api.login()).rejects.toMatchObject({ message: '已取消 ecombus 登录。', code: 'LOGIN_CANCELLED' })
     globalThis.window = {}
     await expect(api.getBinding()).rejects.toMatchObject({ name: 'EcombusBindingClientError' })
   })
@@ -256,7 +273,7 @@ describe('ecombus connector panel interaction', () => {
     })
   }
 
-  it('opens the connect dialog, binds a token and shows the bound account', async () => {
+  it('opens the ecombus web login flow, binds automatically and shows the authorized account', async () => {
     const unbound = { bound: false, phase: 'unbound', status: 'unbound', shops: [] }
     const bound = {
       bound: true,
@@ -270,6 +287,8 @@ describe('ecombus connector panel interaction', () => {
     }
     const api = {
       getBinding: vi.fn(async () => unbound),
+      login: vi.fn(async () => bound),
+      cancelLogin: vi.fn(async () => {}),
       bind: vi.fn(async () => bound),
       refreshBinding: vi.fn(async () => bound),
       unbind: vi.fn(async () => unbound)
@@ -277,19 +296,13 @@ describe('ecombus connector panel interaction', () => {
     await act(async () => { root.render(React.createElement(EcombusConnectorPanel, { api, t })) })
     await waitFor(() => container.textContent.includes('未连接'))
     expect(container.textContent).toContain('尚未绑定 ecombus 账号')
+    expect(container.textContent).toContain('会打开 ecombus 登录窗口')
 
     const connect = [...container.querySelectorAll('button')].find(button => button.textContent === '连接 ecombus')
     await click(connect)
-    const dialog = container.querySelector('[role="dialog"]')
-    expect(dialog).toBeTruthy()
-    expect(dialog.getAttribute('aria-modal')).toBe('true')
-    const input = dialog.querySelector('input[type="password"]')
-    expect(input).toBeTruthy()
-    await typeInto(input, 'ecombus-token-1')
-    const submit = [...dialog.querySelectorAll('button')].find(button => button.textContent === '连接')
-    await click(submit)
     await waitFor(() => container.textContent.includes('已授权'))
-    expect(api.bind).toHaveBeenCalledWith('ecombus-token-1')
+    expect(api.login).toHaveBeenCalledOnce()
+    expect(api.bind).not.toHaveBeenCalled()
     expect(container.querySelector('[role="dialog"]')).toBeNull()
     expect(container.textContent).toContain('alice')
     expect(container.textContent).toContain('一店（s1）')
@@ -301,11 +314,131 @@ describe('ecombus connector panel interaction', () => {
     expect(api.refreshBinding).toHaveBeenCalledOnce()
   })
 
-  it('shows a safe error inside the dialog and supports cancel and unbind', async () => {
+  it('keeps manual token paste as a fallback', async () => {
+    const unbound = { bound: false, phase: 'unbound', status: 'unbound', shops: [] }
+    const bound = {
+      bound: true,
+      phase: 'bound',
+      status: 'active',
+      ecombusUserId: 'eu-1',
+      ecombusUsername: 'alice',
+      orgId: 'org-1',
+      orgName: '鹏宝',
+      shops: [{ id: 's1', name: '一店' }]
+    }
+    const api = {
+      getBinding: vi.fn(async () => unbound),
+      login: vi.fn(async () => bound),
+      cancelLogin: vi.fn(async () => {}),
+      bind: vi.fn(async () => bound),
+      refreshBinding: vi.fn(async () => bound),
+      unbind: vi.fn(async () => unbound)
+    }
+    await act(async () => { root.render(React.createElement(EcombusConnectorPanel, { api, t })) })
+    await waitFor(() => container.textContent.includes('未连接'))
+
+    const manual = [...container.querySelectorAll('button')].find(button => button.textContent === '手动粘贴访问令牌')
+    await click(manual)
+    const dialog = container.querySelector('[role="dialog"]')
+    expect(dialog).toBeTruthy()
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    const input = dialog.querySelector('input[type="password"]')
+    expect(input).toBeTruthy()
+    await typeInto(input, 'ecombus-token-1')
+    const submit = [...dialog.querySelectorAll('button')].find(button => button.textContent === '连接')
+    await click(submit)
+    await waitFor(() => container.textContent.includes('已授权'))
+    expect(api.bind).toHaveBeenCalledWith('ecombus-token-1')
+    expect(api.login).not.toHaveBeenCalled()
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(container.textContent).toContain('alice')
+  })
+
+  it('shows waiting state during web login and supports cancelling it', async () => {
+    const unbound = { bound: false, phase: 'unbound', status: 'unbound', shops: [] }
+    let resolveLogin
+    let rejectLogin
+    const pendingLogin = new Promise((resolve, reject) => {
+      resolveLogin = resolve
+      rejectLogin = reject
+    })
+    const api = {
+      getBinding: vi.fn(async () => unbound),
+      login: vi.fn(() => pendingLogin),
+      cancelLogin: vi.fn(async () => {
+        rejectLogin(Object.assign(new Error('ignored'), { code: 'LOGIN_CANCELLED' }))
+      }),
+      bind: vi.fn(),
+      refreshBinding: vi.fn(),
+      unbind: vi.fn()
+    }
+    await act(async () => { root.render(React.createElement(EcombusConnectorPanel, { api, t })) })
+    await waitFor(() => container.textContent.includes('未连接'))
+
+    const connect = [...container.querySelectorAll('button')].find(button => button.textContent === '连接 ecombus')
+    await click(connect)
+    await waitFor(() => container.textContent.includes('请在打开的登录窗口中登录'))
+    const cancel = [...container.querySelectorAll('button')].find(button => button.textContent === '取消登录')
+    expect(cancel).toBeTruthy()
+    await click(cancel)
+    await waitFor(() => container.textContent.includes('已取消 ecombus 登录'))
+    expect(api.cancelLogin).toHaveBeenCalledOnce()
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('已取消 ecombus 登录')
+    expect(container.textContent).not.toContain('请在打开的登录窗口中登录')
+    expect(resolveLogin).toBeDefined()
+  })
+
+  it.each([
+    ['LOGIN_TIMEOUT', '等待 ecombus 登录超时，请重试。'],
+    ['LOGIN_WINDOW_CLOSED', 'ecombus 登录窗口已关闭，未完成授权。'],
+    ['LOGIN_FAILED', '无法打开 ecombus 登录窗口，请检查网络后重试。']
+  ])('maps %s to a localized login failure message', async (code, expected) => {
+    const api = {
+      getBinding: vi.fn(async () => ({ bound: false, phase: 'unbound', status: 'unbound', shops: [] })),
+      login: vi.fn(async () => {
+        throw Object.assign(new Error('ignored'), { code })
+      }),
+      cancelLogin: vi.fn(),
+      bind: vi.fn(),
+      refreshBinding: vi.fn(),
+      unbind: vi.fn()
+    }
+    await act(async () => { root.render(React.createElement(EcombusConnectorPanel, { api, t })) })
+    await waitFor(() => container.textContent.includes('未连接'))
+    const connect = [...container.querySelectorAll('button')].find(button => button.textContent === '连接 ecombus')
+    await click(connect)
+    await waitFor(() => container.textContent.includes(expected))
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(expected)
+    expect([...container.querySelectorAll('button')].some(button => button.textContent === '取消登录')).toBe(false)
+  })
+
+  it('lets a bound account reconnect to switch organizations', async () => {
+    const bound = { bound: true, phase: 'bound', status: 'active', ecombusUsername: 'alice', orgName: '旧组织', shops: [] }
+    const rebound = { ...bound, orgName: '新组织' }
+    const api = {
+      getBinding: vi.fn(async () => bound),
+      login: vi.fn(async () => rebound),
+      cancelLogin: vi.fn(),
+      bind: vi.fn(),
+      refreshBinding: vi.fn(),
+      unbind: vi.fn()
+    }
+    await act(async () => { root.render(React.createElement(EcombusConnectorPanel, { api, t })) })
+    await waitFor(() => container.textContent.includes('旧组织'))
+    const reconnect = [...container.querySelectorAll('button')].find(button => button.textContent === '重新连接')
+    await click(reconnect)
+    await waitFor(() => container.textContent.includes('新组织'))
+    expect(api.login).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain('ecombus 账号已绑定')
+  })
+
+  it('shows a safe error inside the manual dialog and supports refresh, cancel and unbind', async () => {
     const bound = { bound: true, phase: 'bound', status: 'active', ecombusUsername: 'alice', shops: [] }
     const unbound = { bound: false, phase: 'unbound', status: 'unbound', shops: [] }
     const api = {
       getBinding: vi.fn(async () => bound),
+      login: vi.fn(),
+      cancelLogin: vi.fn(),
       bind: vi.fn(async () => { throw new Error('令牌无效') }),
       refreshBinding: vi.fn(async () => { throw new Error('同步失败') }),
       unbind: vi.fn(async () => unbound)
@@ -334,8 +467,8 @@ describe('ecombus connector panel interaction', () => {
     expect(api.unbind).toHaveBeenCalledOnce()
     expect(container.textContent).toContain('已解绑 ecombus 账号')
 
-    const connect = [...container.querySelectorAll('button')].find(button => button.textContent === '连接 ecombus')
-    await click(connect)
+    const manual = [...container.querySelectorAll('button')].find(button => button.textContent === '手动粘贴访问令牌')
+    await click(manual)
     dialog = container.querySelector('[role="dialog"]')
     const input = dialog.querySelector('input')
     await typeInto(input, 'bad-token')
@@ -351,6 +484,8 @@ describe('ecombus connector panel interaction', () => {
       getBinding: vi.fn()
         .mockRejectedValueOnce(new Error('网络不可用'))
         .mockResolvedValueOnce({ bound: false, phase: 'expired', status: 'expired', shops: [] }),
+      login: vi.fn(),
+      cancelLogin: vi.fn(),
       bind: vi.fn(),
       refreshBinding: vi.fn(),
       unbind: vi.fn()

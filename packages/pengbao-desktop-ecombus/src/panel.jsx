@@ -15,6 +15,16 @@ function errorText(error, fallback) {
   return fallback
 }
 
+function loginErrorText(error, t) {
+  const code = error !== null && typeof error === 'object' ? error.code : undefined
+  if (code === 'LOGIN_CANCELLED') return t('webLoginCancelled')
+  if (code === 'LOGIN_WINDOW_CLOSED') return t('webLoginWindowClosed')
+  if (code === 'LOGIN_TIMEOUT') return t('webLoginTimeout')
+  if (code === 'LOGIN_FAILED') return t('webLoginFailed')
+  if (code === 'LOGIN_ACCOUNT_UNAVAILABLE') return t('accountUnavailable')
+  return errorText(error, t('webLoginFailedFallback'))
+}
+
 function Modal({ title, onClose, busy = false, labelledBy, children, closeLabel }) {
   const dialogRef = React.useRef(null)
   React.useEffect(() => {
@@ -166,6 +176,7 @@ export function EcombusConnectorPanel({ api, t }) {
   const [binding, setBinding] = React.useState(null)
   const [loadError, setLoadError] = React.useState('')
   const [action, setAction] = React.useState(null)
+  const [loggingIn, setLoggingIn] = React.useState(false)
   const [actionError, setActionError] = React.useState('')
   const [notice, setNotice] = React.useState('')
   const [modal, setModal] = React.useState(null)
@@ -219,6 +230,34 @@ export function EcombusConnectorPanel({ api, t }) {
     }
   }
 
+  async function startLogin() {
+    if (loading || action !== null || loggingIn) return
+    setLoggingIn(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const state = await api.login()
+      if (!aliveRef.current) return
+      setBinding(state)
+      setModal(null)
+      setNotice(t('connectedNotice'))
+    } catch (cause) {
+      if (!aliveRef.current) return
+      setActionError(loginErrorText(cause, t))
+    } finally {
+      if (aliveRef.current) setLoggingIn(false)
+    }
+  }
+
+  async function cancelLogin() {
+    if (!loggingIn) return
+    try {
+      await api.cancelLogin()
+    } catch (cause) {
+      if (aliveRef.current) setActionError(loginErrorText(cause, t))
+    }
+  }
+
   function onBound(state) {
     setBinding(state)
     setModal(null)
@@ -238,7 +277,7 @@ export function EcombusConnectorPanel({ api, t }) {
   const badgeClass = phase === 'bound'
     ? 'pb-ecombus-badge pb-ecombus-badge-bound'
     : phase === 'expired' ? 'pb-ecombus-badge pb-ecombus-badge-expired' : 'pb-ecombus-badge'
-  const busy = action !== null || loading
+  const busy = action !== null || loading || loggingIn
 
   return (
     <div className="pb-ecombus-page" data-connector-page="ecombus">
@@ -312,18 +351,45 @@ export function EcombusConnectorPanel({ api, t }) {
                       <button type="button" className="pb-ecombus-btn" disabled={busy} onClick={() => { void refresh() }}>
                         {action === 'refresh' ? t('refreshing') : t('refresh')}
                       </button>
+                      <button type="button" className="pb-ecombus-btn" disabled={busy} onClick={() => { void startLogin() }}>
+                        {loggingIn ? t('reconnecting') : t('reconnect')}
+                      </button>
                       <button type="button" className="pb-ecombus-btn pb-ecombus-btn-danger" disabled={busy} onClick={() => { setModal('unbind') }}>
                         {t('unbind')}
                       </button>
                     </div>
+                    {loggingIn
+                      ? (
+                        <>
+                          <p className="pb-ecombus-hint" aria-live="polite">{t('webLoginWaiting')}</p>
+                          <div className="pb-ecombus-actions">
+                            <button type="button" className="pb-ecombus-btn" onClick={() => { void cancelLogin() }}>
+                              {t('webLoginCancel')}
+                            </button>
+                          </div>
+                        </>
+                      )
+                      : null}
                   </>
                 )
                 : (
                   <>
                     <p className="pb-ecombus-hint">{phase === 'expired' ? t('expiredHint') : t('disconnectedHint')}</p>
+                    <p className="pb-ecombus-hint">{t('webLoginHint')}</p>
+                    {loggingIn ? <p className="pb-ecombus-hint" aria-live="polite">{t('webLoginWaiting')}</p> : null}
                     <div className="pb-ecombus-actions">
-                      <button type="button" className="pb-ecombus-btn pb-ecombus-btn-primary" disabled={busy} onClick={() => { setModal('bind') }}>
-                        {t('connect')}
+                      <button type="button" className="pb-ecombus-btn pb-ecombus-btn-primary" disabled={busy} onClick={() => { void startLogin() }}>
+                        {loggingIn ? t('connecting') : t('connect')}
+                      </button>
+                      {loggingIn
+                        ? (
+                          <button type="button" className="pb-ecombus-btn" onClick={() => { void cancelLogin() }}>
+                            {t('webLoginCancel')}
+                          </button>
+                        )
+                        : null}
+                      <button type="button" className="pb-ecombus-btn" disabled={busy} onClick={() => { setModal('bind') }}>
+                        {t('manualTokenAction')}
                       </button>
                     </div>
                   </>

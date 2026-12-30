@@ -112,7 +112,7 @@ const desktopBridge: {
     request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string }>
   }
   ecombusBinding?: {
-    request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, status?: number }>
+    request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string, status?: number }>
   }
   ecombusActions?: {
     request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string, status?: number }>
@@ -227,6 +227,7 @@ if (appDocument) {
       ok: boolean
       result?: unknown
       error?: string
+      code?: string
       status?: number
     }>
   }

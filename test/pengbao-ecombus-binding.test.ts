@@ -6,6 +6,7 @@ import {
   ecombusBindingErrorMessage,
   normalizeEcombusBinding
 } from '../src/main/enterprise/ecombus-binding'
+import { EcombusLoginError } from '../src/main/enterprise/ecombus-login'
 import { createEcombusBindingIpc } from '../src/main/shell/ecombus-binding-ipc'
 
 function jsonResponse(value: unknown, status = 200): Response {
@@ -246,5 +247,45 @@ describe('ecombus binding IPC validation', () => {
 
     const unavailable = createEcombusBindingIpc(() => undefined)
     expect(await unavailable.handle('binding.get', {})).toMatchObject({ ok: false })
+  })
+
+  it('dispatches web login and cancel through the login controller and preserves error codes', async () => {
+    const state = { bound: true, phase: 'bound', status: 'active', shops: [] }
+    const client = {
+      getBinding: vi.fn(async () => ({ bound: false, phase: 'unbound', status: 'unbound', shops: [] })),
+      bind: vi.fn(async () => state),
+      refreshBinding: vi.fn(async () => state),
+      unbind: vi.fn(async () => ({ bound: false, phase: 'unbound', status: 'unbound', shops: [] }))
+    }
+    const login = {
+      login: vi.fn(async () => state),
+      cancel: vi.fn(() => true)
+    }
+    const ipc = createEcombusBindingIpc(() => client as never, { login: login as never })
+    expect(await ipc.handle('binding.login', {})).toEqual({ ok: true, result: state })
+    expect(login.login).toHaveBeenCalledOnce()
+    expect(await ipc.handle('binding.cancelLogin', null)).toEqual({ ok: true, result: { cancelled: true } })
+    expect(login.cancel).toHaveBeenCalledOnce()
+    expect(await ipc.handle('binding.login', { extra: true })).toMatchObject({ ok: false })
+    expect(await ipc.handle('binding.cancelLogin', { extra: true })).toMatchObject({ ok: false })
+
+    const noClient = createEcombusBindingIpc(() => undefined, { login: login as never })
+    expect(await noClient.handle('binding.cancelLogin', {})).toEqual({ ok: true, result: { cancelled: true } })
+    expect(await noClient.handle('binding.login', {})).toMatchObject({ ok: false })
+
+    login.login.mockRejectedValueOnce(new EcombusLoginError('LOGIN_TIMEOUT', '等待 ecombus 登录超时，请重试。'))
+    expect(await ipc.handle('binding.login', {})).toEqual({
+      ok: false,
+      error: '等待 ecombus 登录超时，请重试。',
+      code: 'LOGIN_TIMEOUT'
+    })
+
+    login.login.mockRejectedValueOnce(new EcombusLoginError('LOGIN_CANCELLED', '已取消 ecombus 登录。'))
+    const cancelled = await ipc.handle('binding.login', {})
+    expect(cancelled).toEqual({ ok: false, error: '已取消 ecombus 登录。', code: 'LOGIN_CANCELLED' })
+    expect(JSON.stringify(cancelled)).not.toContain('accessToken')
+
+    const noLogin = createEcombusBindingIpc(() => client as never)
+    expect(await noLogin.handle('binding.login', {})).toMatchObject({ ok: false })
   })
 })
