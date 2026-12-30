@@ -88,6 +88,33 @@ describe('client module combo build', () => {
     expect(loads).toBe(1)
   })
 
+  it('wraps package-local chunk bundles for lazy prepareSource reads', async () => {
+    const bundle = await readFile(
+      path.join(projectRoot, 'node_modules/@deepseek-ai/dsh-client-modules/lib/index.js'),
+      'utf8'
+    )
+    // chunkResponse feeds prepareSource too; a raw Buffer breaks every dynamic
+    // package-local chunk with "resource.bundle is not a function".
+    expect(bundle).not.toContain('bundle: await readFile(clientPath)')
+    expect(bundle).toContain('bundle: () => bundle')
+    const start = bundle.indexOf('function prepareSource(resource)')
+    const end = bundle.indexOf('\n}\n', start) + 2
+    expect(start).toBeGreaterThan(-1)
+    const prepareSource = new Function(
+      'SOURCE_URL_TRAILER',
+      'SOURCE_MAP_TRAILER',
+      `${bundle.slice(start, end)}\nreturn prepareSource;`
+    )(
+      /__never_match_source_url__/g,
+      /__never_match_source_map__/g
+    ) as (resource: { id: string; fileName: string; bundle: () => Buffer }) => { source: string }
+    expect(prepareSource({
+      id: 'chunk-owner',
+      fileName: 'client.react-dom-client.js',
+      bundle: () => Buffer.from('window.__chunk = 1;')
+    }).source).toContain('window.__chunk = 1;')
+  })
+
   it('produces byte-identical counts and source-map segments to upstream', async () => {
     const { newlineCount, identitySectionMap } = await loadPatched()
     const bundles = [
