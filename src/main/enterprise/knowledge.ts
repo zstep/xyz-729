@@ -9,7 +9,9 @@ import type {
   KnowledgeRawContent,
   KnowledgeSearchResponse,
   KnowledgeShare,
-  KnowledgeSpace
+  KnowledgeSpace,
+  TaskArtifactIngestPayload,
+  TaskArtifactShareGrant
 } from '../../shared/knowledge'
 
 export const KNOWLEDGE_SERVER_URL = 'https://data.ecombus.net'
@@ -82,6 +84,32 @@ export interface SaveInput {
   metadata?: Record<string, unknown>
 }
 
+export interface TaskArtifactIngestInput extends TaskArtifactIngestPayload {
+  bytes: Uint8Array
+}
+
+export interface TaskArtifactSharingInput {
+  visibility: string
+  shares: TaskArtifactShareGrant[]
+  item_id?: string
+}
+
+export interface TaskArtifactIngestResponse {
+  item?: KnowledgeItem
+  artifact?: {
+    artifact_id?: string
+    item_id?: string
+    id?: string
+    space_id?: string
+    viewer_url?: string
+    sync_status?: string
+  }
+  item_id?: string
+  space_id?: string
+  viewer_url?: string
+  sync_status?: string
+}
+
 export interface ShareInput {
   share_type: string
   target_id?: string | null
@@ -128,6 +156,8 @@ export interface PengbaoKnowledgeClient {
   search(payload: SearchInput): Promise<KnowledgeSearchResponse>
   ask(payload: AskInput): Promise<KnowledgeAskResponse>
   save(payload: SaveInput): Promise<KnowledgeItem>
+  ingestTaskArtifact(payload: TaskArtifactIngestInput): Promise<TaskArtifactIngestResponse>
+  updateTaskArtifactSharing(artifactId: string, payload: TaskArtifactSharingInput): Promise<TaskArtifactIngestResponse>
   listProjects(): Promise<KnowledgeProject[]>
   listPluginKeys(): Promise<PluginKeyInfo[]>
   createPluginKey(name: string): Promise<PluginKeyInfo>
@@ -354,6 +384,45 @@ export function createPengbaoKnowledgeClient(options: PengbaoKnowledgeClientOpti
     },
     async save(payload) {
       return requestJson<KnowledgeItem>(`${KNOWLEDGE_API_PREFIX}/save`, { method: 'POST', body: payload })
+    },
+    async ingestTaskArtifact(payload) {
+      const form = new FormData()
+      const blob = new Blob([Uint8Array.from(payload.bytes)], { type: payload.mime_type || 'application/octet-stream' })
+      form.append('file', blob, payload.filename)
+      const fields: Record<string, string | undefined> = {
+        artifact_id: payload.artifact_id,
+        task_id: payload.task_id,
+        task_title: payload.task_title,
+        filename: payload.filename,
+        title: payload.title,
+        description: payload.description,
+        resource_type: payload.resource_type,
+        artifact_kind: payload.artifact_kind,
+        mime_type: payload.mime_type,
+        source: payload.source,
+        visibility: payload.visibility,
+        shares: JSON.stringify(payload.shares ?? []),
+        sha256: payload.sha256,
+        size: String(payload.size),
+        created_at: payload.created_at,
+        updated_at: payload.updated_at,
+        ...(payload.event_seq === undefined ? {} : { event_seq: String(payload.event_seq) }),
+        ...(payload.metadata === undefined ? {} : { metadata: JSON.stringify(payload.metadata) })
+      }
+      for (const [key, value] of Object.entries(fields)) {
+        if (value !== undefined && value !== '') form.append(key, value)
+      }
+      return requestJson<TaskArtifactIngestResponse>(`${KNOWLEDGE_API_PREFIX}/task-artifacts`, {
+        method: 'POST',
+        form,
+        timeoutMs: UPLOAD_TIMEOUT_MS
+      })
+    },
+    async updateTaskArtifactSharing(artifactId, payload) {
+      return requestJson<TaskArtifactIngestResponse>(
+        `${KNOWLEDGE_API_PREFIX}/task-artifacts/${encodeURIComponent(artifactId)}`,
+        { method: 'PATCH', body: payload }
+      )
     },
     async listProjects() {
       const body = await requestJson<KnowledgeProject[]>('/api/v1/projects')

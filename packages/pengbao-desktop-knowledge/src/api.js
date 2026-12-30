@@ -99,6 +99,43 @@ export function createKnowledgeApi() {
     async listProjects() {
       const result = await request('projects.list', {})
       return Array.isArray(result?.projects) ? result.projects : []
+    },
+    async listTaskArtifacts(params = {}) {
+      const result = await request('artifacts.list', params)
+      if (!result || typeof result !== 'object') {
+        return {
+          tasks: [],
+          artifacts: [],
+          summary: { total: 0, synced: 0, pending: 0, failed: 0, unsupported: 0, missing: 0 },
+          sync_available: false
+        }
+      }
+      return {
+        tasks: Array.isArray(result.tasks) ? result.tasks : [],
+        artifacts: Array.isArray(result.artifacts) ? result.artifacts : [],
+        summary: result.summary || { total: 0, synced: 0, pending: 0, failed: 0, unsupported: 0, missing: 0 },
+        sync_available: result.sync_available === true,
+        ...(typeof result.source_error === 'string' ? { source_error: result.source_error } : {})
+      }
+    },
+    async readTaskArtifact(artifactId) {
+      const result = await request('artifacts.read', { artifactId })
+      return result?.preview
+    },
+    async openTaskArtifact(artifactId) {
+      return await request('artifacts.open', { artifactId })
+    },
+    async syncTaskArtifacts(artifactId) {
+      const result = await request('artifacts.sync', artifactId ? { artifactId } : {})
+      return result && typeof result === 'object' ? result : undefined
+    },
+    async updateTaskArtifactSharing(artifactId, payload = {}) {
+      const result = await request('artifacts.share', {
+        artifactId,
+        visibility: payload.visibility || 'private',
+        shares: Array.isArray(payload.shares) ? payload.shares : []
+      })
+      return result && typeof result === 'object' ? result : undefined
     }
   }
 }

@@ -1,6 +1,22 @@
 import React from 'react'
 import { readFileAsBase64 } from './api.js'
 import { formatScore, splitCitationMarkers } from './tool-results.js'
+import { buildLibraryModel, buildLibraryRows } from './artifacts-model.js'
+import {
+  classifyItemKind,
+  filterLibraryHits,
+  filterLibraryItems,
+  ITEM_TYPE_FILTERS,
+  platformResourceFilter
+} from './filters.js'
+import {
+  ArtifactPreviewModal,
+  ArtifactShareModal,
+  ConnectorsView,
+  ItemPreviewSection,
+  LibraryItemRows,
+  TaskArtifactGroups
+} from './artifacts-view.jsx'
 
 const RESOURCE_TYPE_KEYS = {
   note: 'type_note',
@@ -13,7 +29,26 @@ const RESOURCE_TYPE_KEYS = {
   semantic_model: 'type_semantic_model'
 }
 
-const ITEM_TYPES_FILTER = ['', 'note', 'document', 'analysis', 'webpage', 'dashboard.web', 'dashboard.native', 'dashboard.superset', 'semantic_model']
+const EMPTY_ARTIFACTS = {
+  tasks: [],
+  artifacts: [],
+  summary: { total: 0, synced: 0, pending: 0, failed: 0, unsupported: 0, missing: 0 },
+  sync_available: false
+}
+
+function typeFilterLabel(key, t) {
+  switch (key) {
+    case 'image': return t('type_image')
+    case 'webpage': return t('type_webpage')
+    case 'pdf': return t('type_pdf')
+    case 'report': return t('type_report')
+    case 'document': return t('type_document')
+    case 'note': return t('type_note')
+    case 'analysis': return t('type_analysis')
+    case 'dashboard': return t('type_dashboard')
+    default: return key || t('k93')
+  }
+}
 
 function formatTime(value, t) {
   if (typeof value !== 'string' || value.trim() === '') return '—'
@@ -306,6 +341,13 @@ export function KnowledgePanel({ api, navigation, t }) {
   const [newSpace, setNewSpace] = React.useState({ open: false, name: '', kind: 'team', description: '', project: '', teamId: '', busy: false, error: '' })
   const [newDoc, setNewDoc] = React.useState({ open: false, spaceId: '', title: '', description: '', content: '', resourceType: 'note', sourceUrl: '', busy: false, error: '' })
   const [uploadState, setUploadState] = React.useState({ open: false, spaceId: '', file: null, title: '', description: '', busy: false, error: '' })
+  const [artifactData, setArtifactData] = React.useState(EMPTY_ARTIFACTS)
+  const [artifactsLoading, setArtifactsLoading] = React.useState(false)
+  const [artifactsError, setArtifactsError] = React.useState('')
+  const [artifactPreview, setArtifactPreview] = React.useState({ open: false, row: null })
+  const [artifactShare, setArtifactShare] = React.useState({ open: false, row: null })
+  const [syncBusy, setSyncBusy] = React.useState('')
+  const artifactsSupported = Boolean(api && typeof api.listTaskArtifacts === 'function')
 
   const personalSpace = React.useMemo(() => spaces.find(space => space.kind === 'personal') || null, [spaces])
   const writableSpaces = React.useMemo(() => spaces.filter(space => canManageSpace(space)), [spaces])
@@ -353,7 +395,7 @@ export function KnowledgePanel({ api, navigation, t }) {
         limit: currentView.type === 'org' ? 100 : 50,
         offset,
         ...(itemsQuery.trim() === '' ? {} : { q: itemsQuery.trim() }),
-        ...(itemType === '' ? {} : { resource_type: itemType })
+        ...(platformResourceFilter(itemType) === '' ? {} : { resource_type: platformResourceFilter(itemType) })
       }
       if (currentView.type === 'mine') {
         const personal = personalSpace || (spaces.find(space => space.kind === 'personal') || null)
@@ -365,9 +407,8 @@ export function KnowledgePanel({ api, navigation, t }) {
       let nextItems = Array.isArray(result?.items) ? result.items : []
       if (currentView.type === 'org') {
         nextItems = nextItems.filter(item => item.space_kind === 'team' || item.space_kind === 'project')
-      } else if (currentView.type === 'all' || currentView.type === 'recent') {
-        nextItems = nextItems
       }
+      nextItems = filterLibraryItems(nextItems)
       setItems(prev => options.append ? [...prev, ...nextItems] : nextItems)
       setItemsTotal(currentView.type === 'org' ? nextItems.length : (typeof result?.total === 'number' ? result.total : nextItems.length))
       setItemsSummary(result?.summary || null)
@@ -379,10 +420,31 @@ export function KnowledgePanel({ api, navigation, t }) {
     }
   }, [api, view, sort, itemsQuery, itemType, personalSpace, spaces, items.length])
 
+  const loadArtifacts = React.useCallback(async (options = {}) => {
+    if (!artifactsSupported) return
+    if (options.silent !== true) setArtifactsLoading(true)
+    setArtifactsError('')
+    try {
+      const result = await api.listTaskArtifacts(options.refresh === true ? { refresh: true } : {})
+      setArtifactData(result && typeof result === 'object' ? { ...EMPTY_ARTIFACTS, ...result } : EMPTY_ARTIFACTS)
+    } catch (error) {
+      setArtifactsError(errorText(error, t))
+    } finally {
+      if (options.silent !== true) setArtifactsLoading(false)
+    }
+  }, [api, artifactsSupported])
+
   React.useEffect(() => {
     void refreshSpaces()
     void refreshProjects()
   }, [refreshSpaces, refreshProjects])
+
+  React.useEffect(() => {
+    if (!artifactsSupported) return undefined
+    void loadArtifacts({ refresh: true })
+    const timer = setInterval(() => { void loadArtifacts({ silent: true }) }, 15_000)
+    return () => clearInterval(timer)
+  }, [artifactsSupported, loadArtifacts])
 
   React.useEffect(() => {
     if (tab !== 'items') return undefined
@@ -391,16 +453,34 @@ export function KnowledgePanel({ api, navigation, t }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, tab, sort, itemType, itemsQuery, refreshSpaces, personalSpace?.id])
 
+  const fetchDetailRaw = React.useCallback(async item => {
+    if (!api || !item?.id || typeof api.getRaw !== 'function') return
+    setDetail(prev => prev.item?.id === item.id ? ({ ...prev, rawLoading: true, rawError: '', raw: null }) : prev)
+    try {
+      const raw = await api.getRaw(item.id)
+      setDetail(prev => prev.item?.id === item.id ? ({ ...prev, raw, rawLoading: false }) : prev)
+    } catch (error) {
+      setDetail(prev => prev.item?.id === item.id ? ({ ...prev, rawLoading: false, rawError: errorText(error, t) }) : prev)
+    }
+  }, [api, t])
+
   const openDetail = React.useCallback(async itemId => {
     if (!api || !itemId) return
     setDetail({ open: true, item: null, loading: true, error: '', raw: null, rawLoading: false, rawError: '' })
     try {
       const item = await api.getItem(itemId)
       setDetail(prev => ({ ...prev, item: item || null, loading: false, error: item ? '' : (t('k31')) }))
+      if (item) {
+        const kind = classifyItemKind(item)
+        const viewer = item.viewer_url || (item.metadata && (item.metadata.embed_url || item.metadata.viewer_url))
+        if (['image', 'webpage', 'pdf', 'report', 'analysis'].includes(kind) || Boolean(viewer)) {
+          void fetchDetailRaw(item)
+        }
+      }
     } catch (error) {
       setDetail(prev => ({ ...prev, loading: false, error: errorText(error, t) }))
     }
-  }, [api, t])
+  }, [api, t, fetchDetailRaw])
 
   React.useEffect(() => {
     if (!navigation || typeof navigation.subscribe !== 'function') return undefined
@@ -447,7 +527,11 @@ export function KnowledgePanel({ api, navigation, t }) {
         mode: searchMode,
         rerank: true
       })
-      setSearchResult(result || null)
+      setSearchResult(result ? {
+        ...result,
+        ...(Array.isArray(result.hits) ? { hits: filterLibraryHits(result.hits) } : {}),
+        ...(Array.isArray(result.results) ? { results: filterLibraryHits(result.results) } : {})
+      } : null)
     } catch (error) {
       setSearchError(errorText(error, t))
       setSearchResult(null)
@@ -759,6 +843,74 @@ export function KnowledgePanel({ api, navigation, t }) {
     else if (viewerUrl && typeof window.open === 'function') window.open(viewerUrl, '_blank', 'noopener,noreferrer')
   }
 
+  function openArtifactRow(row) {
+    if (!row) return
+    if (row.artifact && row.localAvailable) {
+      setArtifactPreview({ open: true, row })
+      return
+    }
+    if (row.remoteItem) {
+      void openDetail(row.remoteItem.id)
+      return
+    }
+    if (row.artifact) setArtifactPreview({ open: true, row })
+  }
+
+  function openRemoteDetailFromPreview(itemId) {
+    setArtifactPreview({ open: false, row: null })
+    void openDetail(itemId)
+  }
+
+  async function handleRetrySync(row) {
+    const artifactId = row?.artifact?.artifact_id
+    if (!artifactId || !api || typeof api.syncTaskArtifacts !== 'function') return
+    setSyncBusy(artifactId)
+    setArtifactsError('')
+    try {
+      const result = await api.syncTaskArtifacts(artifactId)
+      if (result && Array.isArray(result.artifacts)) {
+        setArtifactData({ ...EMPTY_ARTIFACTS, ...result })
+        const updated = result.artifacts.find(entry => entry.artifact_id === artifactId)
+        if (updated) {
+          setArtifactPreview(prev => prev.open && prev.row?.artifact?.artifact_id === artifactId
+            ? { ...prev, row: { ...prev.row, artifact: updated, syncState: updated.sync_state, storage: updated.storage, syncError: updated.sync_error } }
+            : prev)
+        }
+      } else {
+        await loadArtifacts({ silent: true })
+      }
+    } catch (error) {
+      setArtifactsError(errorText(error, t))
+      if (detail.open) setDetail(prev => ({ ...prev, rawError: errorText(error, t) }))
+    } finally {
+      setSyncBusy('')
+    }
+  }
+
+  function handleShareSaved(result) {
+    if (result && Array.isArray(result.artifacts)) {
+      setArtifactData({ ...EMPTY_ARTIFACTS, ...result })
+    } else {
+      void loadArtifacts({ silent: true })
+    }
+    flash(t('share_saved'))
+  }
+
+  function refreshAll() {
+    void refreshSpaces()
+    void refreshProjects()
+    void loadItems()
+    if (artifactsSupported) void loadArtifacts({ refresh: true })
+  }
+
+  const libraryModel = React.useMemo(() => buildLibraryModel({
+    artifactsResponse: artifactData,
+    items,
+    filterKey: itemType,
+    query: itemsQuery
+  }), [artifactData, items, itemType, itemsQuery])
+  const generalRows = React.useMemo(() => buildLibraryRows(items), [items])
+
   const totalSpaceItems = spaces.reduce((sum, space) => sum + (typeof space.item_count === 'number' ? space.item_count : 0), 0)
   const visibleSpaceIds = new Set(spaces.map(space => space.id))
 
@@ -776,7 +928,7 @@ export function KnowledgePanel({ api, navigation, t }) {
             <span className="pb-knowledge-badge">{t('spaces_count', { count: spaces.length })}</span>
             <span className="pb-knowledge-badge">{t('items_count', { count: totalSpaceItems })}</span>
           </span>
-          <button type="button" className="pb-knowledge-btn" disabled={spacesLoading} onClick={() => { void refreshSpaces(); void refreshProjects(); void loadItems() }}>
+          <button type="button" className="pb-knowledge-btn" disabled={spacesLoading} onClick={refreshAll}>
             <Icon name="refresh" /> {t('k57')}
           </button>
           <button type="button" className="pb-knowledge-btn" onClick={() => openNewDoc()}>
@@ -802,19 +954,24 @@ export function KnowledgePanel({ api, navigation, t }) {
           </div>
           <button type="button" className="pb-knowledge-rail-item" aria-current={view.type === 'recent'} onClick={() => openView({ type: 'recent' })}>
             <span className="pb-knowledge-rail-glyph"><Icon name="clock" /></span>
-            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('k63')}</span><span className="pb-knowledge-rail-meta">{t('k64')}</span></span>
+            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('nav_recent')}</span><span className="pb-knowledge-rail-meta">{t('nav_recent_meta')}</span></span>
           </button>
-          <button type="button" className="pb-knowledge-rail-item" aria-current={view.type === 'all'} onClick={() => openView({ type: 'all' })}>
-            <span className="pb-knowledge-rail-glyph"><Icon name="library" /></span>
-            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('k65')}</span><span className="pb-knowledge-rail-meta">{t('k66')}</span></span>
+          <button type="button" className="pb-knowledge-rail-item" aria-current={view.type === 'tasks'} onClick={() => openView({ type: 'tasks' })}>
+            <span className="pb-knowledge-rail-glyph"><Icon name="folder" /></span>
+            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('nav_tasks')}</span><span className="pb-knowledge-rail-meta">{t('nav_tasks_meta')}</span></span>
+            {artifactsSupported && artifactData.summary.total > 0 ? <span className="pb-knowledge-rail-count">{artifactData.summary.total}</span> : null}
           </button>
           <button type="button" className="pb-knowledge-rail-item" aria-current={view.type === 'mine'} onClick={() => openView({ type: 'mine' })}>
             <span className="pb-knowledge-rail-glyph">{t('glyph_personal')}</span>
-            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('k67')}</span><span className="pb-knowledge-rail-meta">{personalSpace ? personalSpace.name : (t('k68'))}</span></span>
+            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('nav_mine')}</span><span className="pb-knowledge-rail-meta">{personalSpace ? personalSpace.name : (t('k68'))}</span></span>
           </button>
           <button type="button" className="pb-knowledge-rail-item" aria-current={view.type === 'org'} onClick={() => openView({ type: 'org' })}>
             <span className="pb-knowledge-rail-glyph">{t('glyph_team')}</span>
-            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('k69')}</span><span className="pb-knowledge-rail-meta">{t('k70')}</span></span>
+            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('nav_org')}</span><span className="pb-knowledge-rail-meta">{t('nav_org_meta')}</span></span>
+          </button>
+          <button type="button" className="pb-knowledge-rail-item" aria-current={view.type === 'connect'} onClick={() => openView({ type: 'connect' })}>
+            <span className="pb-knowledge-rail-glyph"><Icon name="link" /></span>
+            <span className="pb-knowledge-rail-main"><span className="pb-knowledge-rail-name">{t('nav_connect')}</span><span className="pb-knowledge-rail-meta">{t('nav_connect_meta')}</span></span>
           </button>
 
           <div className="pb-knowledge-rail-section">{t('k71')}</div>
@@ -850,6 +1007,7 @@ export function KnowledgePanel({ api, navigation, t }) {
           </div>
 
           {tab === 'items' ? (
+            view.type === 'connect' ? <ConnectorsView t={t} /> : (
             <>
               {view.type === 'space' && selectedSpace ? (
                 <div className="pb-knowledge-space-head">
@@ -875,7 +1033,7 @@ export function KnowledgePanel({ api, navigation, t }) {
                 <div className="pb-knowledge-space-head">
                   <div className="pb-knowledge-space-title-row">
                     <h2 className="pb-knowledge-space-title">
-                      {view.type === 'recent' ? (t('k86')) : view.type === 'mine' ? (t('k87')) : view.type === 'org' ? (t('k88')) : (t('k89'))}
+                      {view.type === 'recent' ? t('nav_recent') : view.type === 'tasks' ? t('nav_tasks') : view.type === 'mine' ? (t('k87')) : view.type === 'org' ? (t('k88')) : (t('k89'))}
                     </h2>
                     <span className="pb-knowledge-badge">{itemsTotal} {t('k90')}</span>
                     {itemsSummary ? (
@@ -884,77 +1042,153 @@ export function KnowledgePanel({ api, navigation, t }) {
                       </span>
                     ) : null}
                   </div>
-                  <div className="pb-knowledge-toolbar">
-                    <input
-                      className="pb-knowledge-input pb-knowledge-grow"
-                      type="search"
-                      value={itemsQuery}
-                      placeholder={t('k91')}
-                      onChange={event => setItemsQuery(event.target.value)}
-                    />
-                    <select className="pb-knowledge-select" value={itemType} aria-label={t('k92')} onChange={event => setItemType(event.target.value)}>
-                      <option value="">{t('k93')}</option>
-                      {ITEM_TYPES_FILTER.filter(Boolean).map(type => <option key={type} value={type}>{typeLabel(type, t)}</option>)}
-                    </select>
-                    <select className="pb-knowledge-select" value={sort} aria-label={t('k94')} onChange={event => setSort(event.target.value)}>
-                      <option value="recent">{t('k95')}</option>
-                      <option value="updated">{t('k96')}</option>
-                      <option value="created">{t('k97')}</option>
-                      <option value="title">{t('k98')}</option>
-                    </select>
-                    <button type="button" className="pb-knowledge-btn" disabled={itemsLoading} onClick={() => { void loadItems() }}>
-                      <Icon name="refresh" /> {t('k99')}
-                    </button>
-                  </div>
                 </div>
               )}
-              {itemsError ? <ErrorBanner message={itemsError} onRetry={() => { void loadItems() }} t={t} /> : null}
-              {itemsLoading && items.length === 0 ? <div className="pb-knowledge-empty"><Spinner /> {t('k100')}</div> : null}
-              {!itemsLoading && items.length === 0 ? (
-                <div className="pb-knowledge-empty">
-                  {t('k101')}
+
+              <div className="pb-knowledge-toolbar">
+                <input
+                  className="pb-knowledge-input pb-knowledge-grow"
+                  type="search"
+                  value={itemsQuery}
+                  placeholder={t('search_placeholder')}
+                  onChange={event => setItemsQuery(event.target.value)}
+                />
+                <select className="pb-knowledge-select" value={itemType} aria-label={t('k92')} onChange={event => setItemType(event.target.value)}>
+                  {ITEM_TYPE_FILTERS.map(type => <option key={type || 'all'} value={type}>{typeFilterLabel(type, t)}</option>)}
+                </select>
+                <select className="pb-knowledge-select" value={sort} aria-label={t('k94')} onChange={event => setSort(event.target.value)}>
+                  <option value="recent">{t('k95')}</option>
+                  <option value="updated">{t('k96')}</option>
+                  <option value="created">{t('k97')}</option>
+                  <option value="title">{t('k98')}</option>
+                </select>
+                <button type="button" className="pb-knowledge-btn" disabled={itemsLoading} onClick={() => { void loadItems(); if (artifactsSupported) void loadArtifacts({ refresh: true }) }}>
+                  <Icon name="refresh" /> {t('k99')}
+                </button>
+              </div>
+
+              {artifactsSupported && (artifactData.summary.total > 0 || artifactData.source_error || artifactsLoading) ? (
+                <div className="pb-knowledge-sync-bar" role="status" aria-live="polite">
+                  {artifactData.summary.total > 0 ? (
+                    <span className="pb-knowledge-hint">{t('artifact_sync_summary', { synced: artifactData.summary.synced ?? 0, pending: artifactData.summary.pending ?? 0, failed: artifactData.summary.failed ?? 0 })}</span>
+                  ) : null}
+                  {artifactData.source_error ? <span className="pb-knowledge-hint">{artifactData.source_error}</span> : null}
+                  {artifactsLoading ? <span className="pb-knowledge-loading"><Spinner /> {t('artifacts_loading')}</span> : null}
                 </div>
               ) : null}
-              {items.length > 0 ? (
-                <div className="pb-knowledge-list">
-                  {items.map(item => (
-                    <article key={item.id} className="pb-knowledge-item" data-knowledge-item-id={item.id}>
-                      <div className="pb-knowledge-item-main">
-                        <div className="pb-knowledge-item-title-row">
-                          <button type="button" className="pb-knowledge-item-title" onClick={() => { void openDetail(item.id) }}>{item.title || (t('k102'))}</button>
-                          <span className="pb-knowledge-badge pb-knowledge-badge-accent">{typeLabel(item.resource_type, t)}</span>
-                          <span className={`pb-knowledge-badge${statusTone(item.status) === 'success' ? ' pb-knowledge-badge-success' : statusTone(item.status) === 'danger' ? ' pb-knowledge-badge-danger' : statusTone(item.status) === 'warn' ? ' pb-knowledge-badge-warn' : ''}`}>{statusLabel(item.status, t)}</span>
-                          {item.citation_type === 'semantic_model' ? <span className="pb-knowledge-badge pb-knowledge-badge-warn">{t('k103')}</span> : null}
-                          {!canManageItem(item) ? <span className="pb-knowledge-badge">{t('k104')}</span> : null}
-                        </div>
-                        {item.description ? <p className="pb-knowledge-item-desc">{item.description}</p> : null}
-                        <div className="pb-knowledge-item-meta">
-                          {item.space_name ? <span>{item.space_name}</span> : null}
-                          <span>{t('k105')} {formatTime(item.updated_at, t)}</span>
-                          {item.last_viewed_at ? <span>{t('k106')} {formatTime(item.last_viewed_at, t)}</span> : null}
-                          {item.error ? <span className="pb-knowledge-tool-error">{item.error}</span> : null}
-                          {item.viewer_url ? <a className="pb-knowledge-link" href={item.viewer_url} target="_blank" rel="noopener noreferrer">{t('k107')}</a> : null}
-                        </div>
-                      </div>
-                      <div className="pb-knowledge-item-actions">
-                        <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" onClick={() => { void openDetail(item.id) }}>{t('k108')}</button>
-                        {canManageItem(item) ? (
-                          <>
-                            <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" disabled={busy === `reindex:${item.id}`} onClick={() => { void handleReindex(item) }}>{busy === `reindex:${item.id}` ? <Spinner /> : <Icon name="reindex" />} {t('k109')}</button>
-                            <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small pb-knowledge-btn-danger" disabled={busy === `delete:${item.id}`} onClick={() => { void handleDelete(item) }}>{busy === `delete:${item.id}` ? <Spinner /> : <Icon name="delete" />} {t('k110')}</button>
-                          </>
+
+              {itemsError ? <ErrorBanner message={itemsError} onRetry={() => { void loadItems() }} t={t} /> : null}
+              {artifactsError ? <ErrorBanner message={artifactsError} onRetry={() => { void loadArtifacts({ refresh: true }) }} t={t} /> : null}
+
+              {view.type === 'recent' || view.type === 'tasks' ? (
+                <>
+                  {(view.type === 'tasks' || artifactsSupported || libraryModel.taskGroups.length > 0) ? (
+                    <section className="pb-knowledge-section" data-knowledge-tasks>
+                      <div className="pb-knowledge-section-head">
+                        <h3 className="pb-knowledge-section-heading">{view.type === 'tasks' ? t('task_from_title') : t('task_recent_title')}</h3>
+                        {artifactsSupported && artifactData.summary.total > 0 ? (
+                          <span className="pb-knowledge-hint">{t('artifact_sync_summary', { synced: artifactData.summary.synced ?? 0, pending: artifactData.summary.pending ?? 0, failed: artifactData.summary.failed ?? 0 })}</span>
                         ) : null}
                       </div>
-                    </article>
-                  ))}
+                      {artifactsLoading && libraryModel.taskGroups.length === 0 ? <div className="pb-knowledge-empty"><Spinner /> {t('artifacts_loading')}</div> : null}
+                      {!artifactsLoading && libraryModel.taskGroups.length === 0 ? (
+                        <div className="pb-knowledge-empty" data-knowledge-tasks-empty>
+                          <div>{t('task_empty')}</div>
+                          <p className="pb-knowledge-hint">{t('task_empty_hint')}</p>
+                        </div>
+                      ) : null}
+                      {libraryModel.taskGroups.length > 0 ? (
+                        <TaskArtifactGroups
+                          groups={libraryModel.taskGroups}
+                          t={t}
+                          formatTime={formatTime}
+                          onOpenRow={openArtifactRow}
+                          onOpenDetail={openRemoteDetailFromPreview}
+                          onShare={row => setArtifactShare({ open: true, row })}
+                          onRetrySync={handleRetrySync}
+                          busyId={syncBusy}
+                        />
+                      ) : null}
+                    </section>
+                  ) : null}
+                  {view.type === 'recent' ? (
+                    <section className="pb-knowledge-section" data-knowledge-recent>
+                      <div className="pb-knowledge-section-head">
+                        <h3 className="pb-knowledge-section-heading">{t('recent_items_title')}</h3>
+                      </div>
+                      {itemsLoading && items.length === 0 ? <div className="pb-knowledge-empty"><Spinner /> {t('k100')}</div> : null}
+                      {!itemsLoading && !itemsError && libraryModel.otherRows.length === 0 ? (
+                        <div className="pb-knowledge-empty">
+                          <div>{itemType || itemsQuery.trim() !== '' ? t('empty_filter') : (libraryModel.taskGroups.length === 0 ? t('library_empty_title') : t('k101'))}</div>
+                          {itemType || itemsQuery.trim() !== '' ? (
+                            <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" style={{ marginTop: 8 }} onClick={() => { setItemType(''); setItemsQuery('') }}>{t('clear_filter')}</button>
+                          ) : <p className="pb-knowledge-hint">{t('library_empty_hint')}</p>}
+                        </div>
+                      ) : null}
+                      {libraryModel.otherRows.length > 0 ? (
+                        <LibraryItemRows
+                          rows={libraryModel.otherRows}
+                          t={t}
+                          formatTime={formatTime}
+                          onOpen={item => { void openDetail(item.id) }}
+                          onReindex={item => { void handleReindex(item) }}
+                          onDelete={item => { void handleDelete(item) }}
+                          busy={busy}
+                          typeLabel={typeLabel}
+                          statusLabel={statusLabel}
+                          statusTone={statusTone}
+                          canManageItem={canManageItem}
+                        />
+                      ) : null}
+                      {itemsHasMore ? (
+                        <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 4 }}>
+                          <button type="button" className="pb-knowledge-btn" disabled={itemsLoading} onClick={() => { void loadItems({ append: true }) }}>{itemsLoading ? <Spinner /> : null} {t('k111')}</button>
+                        </div>
+                      ) : null}
+                    </section>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  {itemsLoading && items.length === 0 ? <div className="pb-knowledge-empty"><Spinner /> {t('k100')}</div> : null}
+                  {!itemsLoading && itemsError && /没有权限|forbidden|401|403/iu.test(itemsError) ? (
+                    <div className="pb-knowledge-empty" data-knowledge-no-permission>
+                      <div>{t('no_permission_title')}</div>
+                      <p className="pb-knowledge-hint">{t('no_permission_hint')}</p>
+                    </div>
+                  ) : null}
+                  {!itemsLoading && !itemsError && generalRows.length === 0 ? (
+                    <div className="pb-knowledge-empty">
+                      <div>{itemType || itemsQuery.trim() !== '' ? t('empty_filter') : t('library_empty_title')}</div>
+                      {itemType || itemsQuery.trim() !== '' ? (
+                        <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" style={{ marginTop: 8 }} onClick={() => { setItemType(''); setItemsQuery('') }}>{t('clear_filter')}</button>
+                      ) : <p className="pb-knowledge-hint">{t('library_empty_hint')}</p>}
+                    </div>
+                  ) : null}
+                  {generalRows.length > 0 ? (
+                    <LibraryItemRows
+                      rows={generalRows}
+                      t={t}
+                      formatTime={formatTime}
+                      onOpen={item => { void openDetail(item.id) }}
+                      onReindex={item => { void handleReindex(item) }}
+                      onDelete={item => { void handleDelete(item) }}
+                      busy={busy}
+                      typeLabel={typeLabel}
+                      statusLabel={statusLabel}
+                      statusTone={statusTone}
+                      canManageItem={canManageItem}
+                    />
+                  ) : null}
                   {itemsHasMore ? (
                     <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 4 }}>
                       <button type="button" className="pb-knowledge-btn" disabled={itemsLoading} onClick={() => { void loadItems({ append: true }) }}>{itemsLoading ? <Spinner /> : null} {t('k111')}</button>
                     </div>
                   ) : null}
-                </div>
-              ) : null}
+                </>
+              )}
             </>
+            )
           ) : null}
 
           {tab === 'search' ? (
@@ -1117,13 +1351,7 @@ export function KnowledgePanel({ api, navigation, t }) {
               {detail.item.error ? <div className="pb-knowledge-tool-error">{detail.item.error}</div> : null}
               <section>
                 <h4 className="pb-knowledge-section-title">{t('k157')}</h4>
-                {detail.item.content ? <pre className="pb-knowledge-pre">{detail.item.content}</pre> : Array.isArray(detail.item.chunks) && detail.item.chunks.length > 0 ? (
-                  <div className="pb-knowledge-list">
-                    {detail.item.chunks.map((chunk, index) => (
-                      <pre key={index} className="pb-knowledge-pre">{typeof chunk?.content === 'string' ? chunk.content : JSON.stringify(chunk, null, 2)}</pre>
-                    ))}
-                  </div>
-                ) : <p className="pb-knowledge-hint">{t('k158')}</p>}
+                <ItemPreviewSection item={detail.item} raw={detail.raw} rawLoading={detail.rawLoading} rawError={detail.rawError} t={t} />
               </section>
               {detail.raw ? (
                 <section>
@@ -1137,7 +1365,6 @@ export function KnowledgePanel({ api, navigation, t }) {
                   ) : null}
                 </section>
               ) : null}
-              {detail.rawError ? <ErrorBanner message={detail.rawError} t={t} /> : null}
               <div className="pb-knowledge-modal-actions">
                 {detail.item.viewer_url ? <a className="pb-knowledge-btn" href={detail.item.viewer_url} target="_blank" rel="noopener noreferrer"><Icon name="external" /> {t('k161')}</a> : null}
                 <button type="button" className="pb-knowledge-btn" disabled={detail.rawLoading} onClick={() => { void loadRaw() }}>{detail.rawLoading ? <Spinner /> : null} {t('k162')}</button>
@@ -1380,6 +1607,27 @@ export function KnowledgePanel({ api, navigation, t }) {
             </div>
           </form>
         </Modal>
+      ) : null}
+
+      {artifactPreview.open && artifactPreview.row ? (
+        <ArtifactPreviewModal
+          api={api}
+          row={artifactPreview.row}
+          t={t}
+          onClose={() => setArtifactPreview({ open: false, row: null })}
+          onOpenDetail={openRemoteDetailFromPreview}
+          onRetrySync={handleRetrySync}
+        />
+      ) : null}
+
+      {artifactShare.open && artifactShare.row ? (
+        <ArtifactShareModal
+          api={api}
+          row={artifactShare.row}
+          t={t}
+          onClose={() => setArtifactShare({ open: false, row: null })}
+          onSaved={handleShareSaved}
+        />
       ) : null}
     </section>
   )

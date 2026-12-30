@@ -1,6 +1,7 @@
 import type { PengbaoKnowledgeClient } from '../enterprise/knowledge'
 import { KnowledgeApiError } from '../enterprise/knowledge'
-import type { KnowledgeIpcResult } from '../../shared/knowledge'
+import type { KnowledgeIpcResult, TaskArtifactShareGrant, TaskArtifactVisibility, TaskArtifactsResponse } from '../../shared/knowledge'
+import { isModelLikeItem, type TaskArtifactService } from '../enterprise/task-artifacts'
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 const ID_PATTERN = /^[A-Za-z0-9_.:-]{1,191}$/u
@@ -11,6 +12,18 @@ const SORTS = new Set(['updated', 'created', 'title', 'recent'])
 const SEARCH_MODES = new Set(['hybrid', 'semantic', 'keyword'])
 const SHARE_TYPES = new Set(['project_members', 'user', 'organization', 'team', 'link'])
 const SPACE_KINDS = new Set(['team', 'project'])
+const ARTIFACT_VISIBILITIES = new Set<TaskArtifactVisibility>(['private', 'shared', 'public'])
+const ARTIFACT_SHARE_TYPES = new Set(['user', 'team', 'organization', 'link'])
+const ARTIFACT_ACTIONS = new Set(['artifacts.list', 'artifacts.read', 'artifacts.open', 'artifacts.sync', 'artifacts.share'])
+
+function emptyArtifactsResponse(): TaskArtifactsResponse {
+  return {
+    tasks: [],
+    artifacts: [],
+    summary: { total: 0, synced: 0, pending: 0, failed: 0, unsupported: 0, missing: 0 },
+    sync_available: false
+  }
+}
 
 class PayloadError extends Error {}
 
@@ -97,10 +110,63 @@ export interface KnowledgeIpcHandler {
   handle(action: unknown, payload: unknown): Promise<KnowledgeIpcResult>
 }
 
+export interface KnowledgeIpcOptions {
+  artifacts?: TaskArtifactService
+}
+
 /** Validate one renderer request and forward it to the authenticated platform knowledge API. */
-export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | undefined): KnowledgeIpcHandler {
+export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | undefined, options: KnowledgeIpcOptions = {}): KnowledgeIpcHandler {
+  const artifacts = options.artifacts
   async function dispatch(client: PengbaoKnowledgeClient, action: string, raw: unknown): Promise<unknown> {
     switch (action) {
+      case 'artifacts.list': {
+        if (artifacts === undefined) return emptyArtifactsResponse()
+        const input = optionalRecord(raw)
+        const refresh = booleanValue(input.refresh, 'refresh')
+        return await artifacts.list(refresh === undefined ? {} : { refresh })
+      }
+      case 'artifacts.read': {
+        if (artifacts === undefined) throw new PayloadError('本地产物服务不可用。')
+        const input = recordOf(raw)
+        return { preview: await artifacts.readArtifact(identifier(input.artifactId, 'artifactId')) }
+      }
+      case 'artifacts.open': {
+        if (artifacts === undefined) throw new PayloadError('本地产物服务不可用。')
+        const input = recordOf(raw)
+        return await artifacts.openArtifact(identifier(input.artifactId, 'artifactId'))
+      }
+      case 'artifacts.sync': {
+        if (artifacts === undefined) throw new PayloadError('本地产物服务不可用。')
+        const input = optionalRecord(raw)
+        const artifactId = input.artifactId === undefined || input.artifactId === null || input.artifactId === ''
+          ? undefined
+          : identifier(input.artifactId, 'artifactId')
+        return await artifacts.sync(artifactId)
+      }
+      case 'artifacts.share': {
+        if (artifacts === undefined) throw new PayloadError('本地产物服务不可用。')
+        const input = recordOf(raw)
+        const artifactId = identifier(input.artifactId, 'artifactId')
+        const visibility = text(input.visibility, 'visibility', { required: true, max: 16 })!
+        if (!ARTIFACT_VISIBILITIES.has(visibility as TaskArtifactVisibility)) throw new PayloadError('不支持的可见范围。')
+        let shares: TaskArtifactShareGrant[] = []
+        if (input.shares !== undefined && input.shares !== null) {
+          if (!Array.isArray(input.shares) || input.shares.length > 20) throw new PayloadError('授权列表格式不正确。')
+          shares = input.shares.map((entry, index) => {
+            const share = recordOf(entry)
+            const shareType = text(share.share_type, `shares[${index}].share_type`, { required: true, max: 32 })!
+            if (!ARTIFACT_SHARE_TYPES.has(shareType)) throw new PayloadError('不支持的授权类型。')
+            const targetId = text(share.target_id, `shares[${index}].target_id`, { max: 191 }) ?? ''
+            if (shareType !== 'link' && targetId === '') throw new PayloadError('请填写授权对象标识。')
+            return {
+              share_type: shareType,
+              target_id: targetId,
+              ...(text(share.label, `shares[${index}].label`, { max: 255 }) === undefined ? {} : { label: text(share.label, `shares[${index}].label`, { max: 255 })! })
+            }
+          })
+        }
+        return await artifacts.updateSharing(artifactId, { visibility: visibility as TaskArtifactVisibility, shares })
+      }
       case 'projects.list': {
         return { projects: await client.listProjects() }
       }
@@ -193,7 +259,7 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
         const input = optionalRecord(raw)
         const sort = text(input.sort, 'sort', { max: 16 })
         if (sort !== undefined && sort !== '' && !SORTS.has(sort)) throw new PayloadError('不支持的排序方式。')
-        return await client.listItems({
+        const result = await client.listItems({
           space_id: input.space_id === undefined ? undefined : identifier(input.space_id, 'space_id'),
           resource_type: text(input.resource_type, 'resource_type', { max: 64 }),
           status: text(input.status, 'status', { max: 16 }),
@@ -203,6 +269,12 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
           limit: integerValue(input.limit, 'limit', 1, 200),
           offset: integerValue(input.offset, 'offset', 0, 1_000_000)
         })
+        const items = Array.isArray(result?.items) ? result.items.filter(item => !isModelLikeItem(item as unknown as Record<string, unknown>)) : []
+        return {
+          ...result,
+          items,
+          total: items.length
+        }
       }
       case 'items.get': {
         const input = recordOf(raw)
@@ -312,15 +384,20 @@ export function createKnowledgeIpc(getClient: () => PengbaoKnowledgeClient | und
     async handle(action: unknown, payload: unknown) {
       try {
         if (typeof action !== 'string' || action === '' || action.length > 64) throw new PayloadError('不支持的知识库操作。')
+        const localAction = ARTIFACT_ACTIONS.has(action)
         const client = getClient()
-        if (client === undefined) throw new PayloadError('鹏宝账号尚未就绪，请登录后重试。')
-        const result = await dispatch(client, action, payload)
+        if (!localAction && client === undefined) throw new PayloadError('鹏宝账号尚未就绪，请登录后重试。')
+        const result = await dispatch(localAction ? undefined as unknown as PengbaoKnowledgeClient : client!, action, payload)
         return { ok: true, result }
       } catch (error) {
         if (error instanceof KnowledgeApiError) {
           return { ok: false, error: error.message, ...(error.status === undefined ? {} : { status: error.status }) }
         }
         if (error instanceof PayloadError) return { ok: false, error: error.message }
+        if (typeof error === 'object' && error !== null && 'status' in error && typeof (error as { status?: unknown }).status === 'number') {
+          const status = (error as { status: number }).status
+          return { ok: false, error: error instanceof Error ? error.message : '知识库操作失败，请稍后重试。', status }
+        }
         return { ok: false, error: '知识库操作失败，请稍后重试。' }
       }
     }
