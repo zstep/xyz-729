@@ -77,3 +77,13 @@
 
 - 默认仅提交者可见；授权对象可为同事（`user`）、团队/组织（`team`/`organization`）或公开链接（`link`）。
 - 预览继续走现有鉴权：平台条目使用桌面端主进程 Bearer 客户端 `items/{id}/raw` 或 `viewer_url`；本地产物仅在主进程账本命中 ID 后读取，不接受渲染进程传入任意路径。
+
+## V3 对齐说明（pengbao-data `deploy/pengbao-library-v3-contract.md`）
+
+- 桌面/手机任务产物只在执行设备本机自动归档（`sync_state=local`），旧自动上传/待重试队列在启动时迁移为本机归档并停止重试；未显式确认不会调用上传接口发送文件、路径或摘要。
+- 用户点「上传到鹏宝数智 / 分享前需要上传 / 更新云端版本」后，桌面端才调用 `POST /api/v1/knowledge/task-artifacts` 并携带 `upload_confirmed=true`、`client=desktop`、`storage_location=cloud`、`artifact_name`、`session_id` 等字段；同一 `artifact_id` 更新为新版本，云端分享链接地址保持不变。未确认请求平台应返回 `428 upload_confirmation_required`。
+- 本地原件修改后状态变为 `outdated`，由用户主动确认「更新云端版本」，不自动重新上传。
+- 资料库使用 `GET /api/v1/library/items`（404 时回退既有 `GET /api/v1/knowledge/items`）、`/api/v1/library/sets`、`/api/v1/library/principals`、`/api/v1/library/pins`、`/api/v1/library/views`，普通资源详情/原件优先走 `/api/v1/library/items/{ref}` 与 `/items/{ref}/raw`（404 回退旧知识条目接口）。
+- 分享与权限使用统一分享链接接口 `/api/v1/share-links`（列表按链接、创建、详情、修改范围/密码/有效期/下载/角色、逐条撤销、外源失败重试），默认私有，内部链接需登录并按授权主体鉴权，公开链接必须显式选择；本地产物分享前必须显式确认上传。
+- 快捷方式（已固定）按账号保存在本机 `library-pins.json`（本地文件/账号设备隔离），云端条目固定时尽力同步平台 `/api/v1/library/pins`；每次加载以当前账号可访问资料校验并自动移除已撤权/过期/删除项。
+- 会话「＋ 从资料库选择」支持多选：本机产物通过会话临时草稿附件发送（仅随消息，不进入数智资料库）；云端资料/知识集以 `pengbao_item`/`pengbao_set` 引用插入草稿并在发送时重新校验权限；普通会话与 Bot 草稿按 Session 隔离。

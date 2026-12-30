@@ -148,41 +148,38 @@ describe('task artifact extraction and filtering', () => {
   })
 })
 
-describe('local task artifact service', () => {
-  it('scans sessions, queues failed syncs locally, retries, shares and persists', async () => {
+describe('local task artifact service (V3 local archive)', () => {
+  it('archives locally without any network upload, then uploads only on explicit confirmation', async () => {
     const { root, workspace, storagePath, html, png } = await setupFixture()
     const records = sessionRecords('.workbuddy/generated-images/hash.png')
     const calls: string[] = []
-    let failReport = true
-    const ingestTaskArtifact = vi.fn(async (payload: Record<string, unknown>) => {
-      if (payload.filename === 'report.html' && failReport) {
-        failReport = false
-        throw Object.assign(new Error('接口尚未上线'), { status: 404 })
+    const ingestTaskArtifact = vi.fn(async (payload: Record<string, unknown>) => ({
+      item: {
+        id: `item-${String(payload.artifact_id)}`,
+        item_id: `item-${String(payload.artifact_id)}`,
+        space_id: 'space-1',
+        resource_id: `res-${String(payload.artifact_id)}`,
+        viewer_url: `https://data.ecombus.net/knowledge/preview/${String(payload.artifact_id)}`
       }
-      return {
-        item: {
-          id: `item-${String(payload.artifact_id)}`,
-          item_id: `item-${String(payload.artifact_id)}`,
-          space_id: 'space-1',
-          viewer_url: `https://data.ecombus.net/knowledge/items/${String(payload.artifact_id)}`
-        }
-      }
-    })
+    }))
     const updateTaskArtifactSharing = vi.fn(async () => ({ item_id: 'updated' }))
     const client = { ingestTaskArtifact, updateTaskArtifactSharing }
     const openPath = vi.fn(async () => '')
+    const revealPath = vi.fn()
     const service = createTaskArtifactService({
       storagePath,
       harnessUrl: () => 'http://127.0.0.1:4999',
       harnessCookie: () => 'dsh-auth=test',
       getClient: () => client as never,
       fetch: harnessFetch(workspace, records, calls),
-      openPath
+      openPath,
+      revealPath
     })
 
+    // Starting the service and refreshing local sessions must never upload anything.
+    service.start()
     const first = await service.list({ refresh: true })
-    expect(calls.some(call => call.startsWith('/api/session/list'))).toBe(true)
-    expect(calls.some(call => call.startsWith('/api/session/page'))).toBe(true)
+    expect(ingestTaskArtifact).not.toHaveBeenCalled()
     expect(first.tasks).toHaveLength(1)
     expect(first.tasks[0]?.task_title).toBe(TASK_TITLE)
     expect(first.artifacts.map(item => item.filename).sort()).toEqual(['hash.png', 'page.html', 'report.html', 'report.pdf'].sort())
@@ -193,28 +190,54 @@ describe('local task artifact service', () => {
       resource_type: 'webpage',
       visibility: 'private',
       storage: 'local',
-      sync_state: 'pending'
+      sync_state: 'local'
     })
-    expect(report?.remote_item_id).toBeUndefined()
-    expect(report?.sync_error).toContain('平台任务产物接口尚未上线')
+    expect(report?.sync_hint).toContain('本机归档')
+    expect(first.artifacts.every(item => item.sync_state === 'local')).toBe(true)
+    expect(calls.some(call => call.startsWith('/api/session/list'))).toBe(true)
+    expect(calls.some(call => call.startsWith('/api/session/page'))).toBe(true)
+
+    // Sharing a local-only artifact is rejected until explicit upload.
+    await expect(service.updateSharing(report!.artifact_id, {
+      visibility: 'shared',
+      shares: [{ share_type: 'user', target_id: 'colleague-1' }]
+    })).rejects.toMatchObject({ status: 428 })
+
+    // Explicit confirmed upload sends V3 contract fields.
+    const reportId = report!.artifact_id
+    const uploaded = await service.upload(reportId)
+    expect(ingestTaskArtifact).toHaveBeenCalledTimes(1)
     expect(ingestTaskArtifact).toHaveBeenCalledWith(expect.objectContaining({
+      artifact_id: reportId,
+      upload_confirmed: true,
+      client: 'desktop',
+      storage_location: 'cloud',
+      artifact_name: 'report.html',
       visibility: 'private',
       shares: [],
       source: 'artifact',
       metadata: expect.objectContaining({ source: 'task_artifact', task_id: 'sess-1', task_title: TASK_TITLE })
     }))
-    const synced = first.artifacts.filter(item => item.sync_state === 'synced')
-    expect(synced.length).toBe(3)
-    expect(synced[0]?.storage).toBe('cloud')
+    const reportAfter = uploaded.artifacts.find(item => item.artifact_id === reportId)
+    expect(reportAfter).toMatchObject({
+      sync_state: 'synced',
+      storage: 'cloud',
+      remote_item_id: `item-${reportId}`,
+      remote_resource_id: `res-${reportId}`
+    })
+    expect(uploaded.artifacts.filter(item => item.sync_state === 'local').length).toBe(3)
 
-    const ledger = JSON.parse(await readFile(storagePath, 'utf8')) as { artifacts: Record<string, { sync_state: string }> }
-    expect(Object.keys(ledger.artifacts).length).toBe(4)
+    // Editing the local original marks the cloud version outdated without auto-uploading.
+    await writeFile(resolve(workspace, 'report.html'), `${html}<!-- v2 -->`, 'utf8')
+    const refreshed = await service.refresh()
+    expect(ingestTaskArtifact).toHaveBeenCalledTimes(1)
+    expect(refreshed.artifacts.find(item => item.artifact_id === reportId)).toMatchObject({ sync_state: 'outdated', storage: 'cloud' })
+    const updated = await service.upload(reportId)
+    expect(ingestTaskArtifact).toHaveBeenCalledTimes(2)
+    expect(ingestTaskArtifact.mock.calls[1]?.[0]).toMatchObject({ artifact_id: reportId, upload_confirmed: true, artifact_name: 'report.html' })
+    expect(updated.artifacts.find(item => item.artifact_id === reportId)).toMatchObject({ sync_state: 'synced' })
 
-    const reportId = report!.artifact_id
-    const retried = await service.sync(reportId)
-    const reportAfter = retried.artifacts.find(item => item.artifact_id === reportId)
-    expect(reportAfter).toMatchObject({ sync_state: 'synced', storage: 'cloud', remote_item_id: `item-${reportId}` })
-
+    // Sharing is an explicit platform update and is persisted.
     const shared = await service.updateSharing(reportId, {
       visibility: 'shared',
       shares: [{ share_type: 'user', target_id: 'colleague-1', label: '同事' }]
@@ -229,16 +252,24 @@ describe('local task artifact service', () => {
 
     const htmlPreview = await service.readArtifact(reportId)
     expect(htmlPreview).toMatchObject({ kind: 'html', contentType: 'text/html' })
-    expect(htmlPreview.text).toBe(html)
-    const imageRow = retried.artifacts.find(item => item.filename === 'hash.png')!
+    expect(htmlPreview.text).toContain('<!-- v2 -->')
+    const imageRow = updated.artifacts.find(item => item.filename === 'hash.png')!
     const imagePreview = await service.readArtifact(imageRow.artifact_id)
     expect(imagePreview).toMatchObject({ kind: 'image', contentType: 'image/png' })
     expect(Buffer.from(imagePreview.base64 || '', 'base64').equals(png)).toBe(true)
-    const pdfRow = retried.artifacts.find(item => item.filename === 'report.pdf')!
-    expect(await service.readArtifact(pdfRow.artifact_id)).toMatchObject({ kind: 'pdf', contentType: 'application/pdf' })
+    const attachment = await service.readAttachment(reportId)
+    expect(attachment).toMatchObject({ filename: 'report.html', mime_type: 'text/html' })
+    expect(Buffer.from(attachment.data_base64, 'base64').toString('utf8')).toContain('<!-- v2 -->')
     expect(await service.openArtifact(reportId)).toEqual({ opened: true })
     expect(openPath).toHaveBeenCalledWith(resolve(workspace, 'report.html'))
+    expect(await service.revealArtifact(reportId)).toEqual({ revealed: true })
+    expect(revealPath).toHaveBeenCalledWith(resolve(workspace, 'report.html'))
     await expect(service.readArtifact('ta_missing')).rejects.toThrow('未找到该任务产物')
+
+    const ledger = JSON.parse(await readFile(storagePath, 'utf8')) as { artifacts: Record<string, { sync_state: string, uploaded_fingerprint?: string }> }
+    expect(Object.keys(ledger.artifacts).length).toBe(4)
+    expect(ledger.artifacts[reportId]?.sync_state).toBe('synced')
+    expect(typeof ledger.artifacts[reportId]?.uploaded_fingerprint).toBe('string')
 
     const reloadedService = createTaskArtifactService({
       storagePath,
@@ -248,35 +279,94 @@ describe('local task artifact service', () => {
     })
     const reloaded = await reloadedService.list()
     expect(reloaded.artifacts).toHaveLength(4)
-    expect(reloaded.artifacts.find(item => item.artifact_id === reportId)).toMatchObject({ sync_state: 'synced', visibility: 'shared' })
+    expect(reloaded.artifacts.find(item => item.artifact_id === reportId)).toMatchObject({ sync_state: 'synced', visibility: 'shared', storage: 'cloud' })
     expect(reloaded.sync_available).toBe(false)
     expect(root).toBeTruthy()
+    await service.stop()
   })
 
-  it('does not upload unsupported large files and reports missing local files', async () => {
+  it('migrates legacy auto-upload queues to local without sending any data', async () => {
+    const { workspace, storagePath } = await setupFixture()
+    const htmlPath = resolve(workspace, 'report.html')
+    const stats = await import('node:fs/promises').then(fs => fs.stat(htmlPath))
+    const legacy = {
+      version: 1,
+      sessions: {},
+      artifacts: {
+        ta_legacy: {
+          artifact_id: 'ta_legacy',
+          task_id: 'sess-1',
+          session_id: 'sess-1',
+          task_title: '旧任务',
+          path: htmlPath,
+          filename: 'report.html',
+          title: 'report.html',
+          resource_type: 'webpage',
+          artifact_kind: 'html',
+          mime_type: 'text/html',
+          size: stats.size,
+          fingerprint: `${stats.size}:${Math.trunc(stats.mtimeMs)}`,
+          created_at: '2026-12-20T10:00:00Z',
+          updated_at: '2026-12-20T10:00:00Z',
+          source: 'artifact',
+          sync_state: 'pending',
+          sync_error: '平台任务产物接口尚未上线，已加入本地待同步队列',
+          attempts: 3,
+          visibility: 'private',
+          shares: [],
+          sharing_dirty: false,
+          local_available: true,
+          last_seen_at: '2026-12-20T10:00:00Z',
+          session_updated_at: '2026-12-20T10:00:00Z'
+        }
+      }
+    }
+    await writeFile(storagePath, JSON.stringify(legacy), 'utf8')
+    const ingestTaskArtifact = vi.fn(async () => ({ item: { id: 'it-1' } }))
+    const calls: string[] = []
+    const service = createTaskArtifactService({
+      storagePath,
+      harnessUrl: () => 'http://127.0.0.1:4999',
+      harnessCookie: () => 'dsh-auth=test',
+      getClient: () => ({ ingestTaskArtifact }) as never,
+      fetch: harnessFetch(workspace, [], calls)
+    })
+    const snapshot = await service.list({ refresh: true })
+    expect(ingestTaskArtifact).not.toHaveBeenCalled()
+    expect(snapshot.artifacts.find(item => item.artifact_id === 'ta_legacy')).toMatchObject({ sync_state: 'local', storage: 'local' })
+  })
+
+  it('keeps failed explicit uploads retryable and reports missing local files', async () => {
     const { workspace, storagePath } = await setupFixture()
     const missingPath = join(workspace, 'removed.pdf')
     const records = [
       event(1, 'deliverables/presented', { turn: 1, callId: 'call-present', files: [{ path: 'removed.pdf' }] }),
       event(2, 'deliverables/presented', { turn: 1, callId: 'call-present-2', files: [{ path: 'report.html' }] })
     ]
-    const client = { ingestTaskArtifact: vi.fn(async () => ({ item: { id: 'it-1' } })) }
-    let missing = missingPath
+    await writeFile(missingPath, '%PDF-1.4')
+    const ingestTaskArtifact = vi.fn(async () => { throw Object.assign(new Error('网络错误'), { status: 503 }) })
     const service = createTaskArtifactService({
       storagePath,
       harnessUrl: () => 'http://127.0.0.1:4999',
       harnessCookie: () => 'dsh-auth=test',
-      getClient: () => client as never,
+      getClient: () => ({ ingestTaskArtifact }) as never,
       fetch: harnessFetch(workspace, records, [])
     })
-    // First create removed.pdf, scan it, then delete it before the next refresh.
-    await writeFile(missing, '%PDF-1.4')
     const first = await service.list({ refresh: true })
-    expect(first.artifacts.find(item => item.filename === 'removed.pdf')?.sync_state).toBe('synced')
-    await rm(missing)
-    const second = await service.refresh()
-    expect(second.artifacts.find(item => item.filename === 'removed.pdf')?.local_available).toBe(false)
-    expect(second.summary.missing).toBe(1)
+    expect(ingestTaskArtifact).not.toHaveBeenCalled()
+    const localArtifact = first.artifacts.find(item => item.filename === 'removed.pdf')!
+    expect(localArtifact.sync_state).toBe('local')
+    await expect(service.upload(localArtifact.artifact_id)).rejects.toThrow('网络错误')
+    expect(ingestTaskArtifact).toHaveBeenCalledTimes(1)
+    const afterFailure = await service.list()
+    expect(afterFailure.artifacts.find(item => item.artifact_id === localArtifact.artifact_id)).toMatchObject({ sync_state: 'failed', sync_error: '网络错误' })
+    // Refreshing again must not retry automatically.
+    await service.refresh()
+    expect(ingestTaskArtifact).toHaveBeenCalledTimes(1)
+    await rm(missingPath)
+    const refreshed = await service.refresh()
+    expect(refreshed.artifacts.find(item => item.filename === 'removed.pdf')?.local_available).toBe(false)
+    expect(refreshed.summary.missing).toBe(1)
   })
 })
 
@@ -381,6 +471,9 @@ describe('platform task artifact client contract', () => {
     expect(JSON.parse(String(form.get('shares')))).toEqual([{ share_type: 'user', target_id: 'colleague-1', label: '同事' }])
     expect(JSON.parse(String(form.get('metadata')))).toEqual({ source: 'task_artifact', task_id: 'sess-1' })
     expect(form.get('event_seq')).toBe('7')
+    expect(form.get('upload_confirmed')).toBe('true')
+    expect(form.get('client')).toBe('desktop')
+    expect(form.get('storage_location')).toBe('cloud')
     expect(form.get('file')).toBeInstanceOf(Blob)
 
     await client.updateTaskArtifactSharing('ta_123', {

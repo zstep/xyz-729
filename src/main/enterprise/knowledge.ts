@@ -10,6 +10,11 @@ import type {
   KnowledgeSearchResponse,
   KnowledgeShare,
   KnowledgeSpace,
+  LibraryPinsResponse,
+  LibraryPrincipalsResponse,
+  ShareLink,
+  ShareLinkPrincipal,
+  ShareLinksResponse,
   TaskArtifactIngestPayload,
   TaskArtifactShareGrant
 } from '../../shared/knowledge'
@@ -106,7 +111,12 @@ export interface TaskArtifactIngestResponse {
   }
   item_id?: string
   space_id?: string
+  resource_id?: string
   viewer_url?: string
+  preview_url?: string
+  raw_url?: string
+  source_label?: string
+  storage_label?: string
   sync_status?: string
 }
 
@@ -144,6 +154,11 @@ export interface PengbaoKnowledgeClient {
     project?: string
     q?: string
     sort?: string
+    scope?: string
+    source?: string
+    storage?: string
+    location?: string
+    task_id?: string
     limit?: number
     offset?: number
   }): Promise<KnowledgeItemsResponse>
@@ -158,6 +173,23 @@ export interface PengbaoKnowledgeClient {
   save(payload: SaveInput): Promise<KnowledgeItem>
   ingestTaskArtifact(payload: TaskArtifactIngestInput): Promise<TaskArtifactIngestResponse>
   updateTaskArtifactSharing(artifactId: string, payload: TaskArtifactSharingInput): Promise<TaskArtifactIngestResponse>
+  listLibraryItems(params?: Record<string, unknown>): Promise<KnowledgeItemsResponse & { has_more?: boolean, scope?: string, legacy?: boolean }>
+  listLibraryPins(): Promise<LibraryPinsResponse>
+  addLibraryPin(payload: { item_id: string, resource_id?: string, sort_order?: number }): Promise<Record<string, unknown>>
+  updateLibraryPin(itemId: string, payload: { sort_order: number }): Promise<Record<string, unknown>>
+  removeLibraryPin(itemId: string): Promise<void>
+  recordLibraryView(payload: { item_id?: string, resource_id?: string }): Promise<void>
+  listLibrarySets(): Promise<KnowledgeSpace[]>
+  createLibrarySet(payload: { name: string, description?: string, visibility?: string, principals?: ShareLinkPrincipal[] }): Promise<KnowledgeSpace>
+  updateLibrarySet(setId: string, payload: Record<string, unknown>): Promise<KnowledgeSpace>
+  addLibrarySetReferences(setId: string, itemIds: string[]): Promise<Record<string, unknown>>
+  searchLibraryPrincipals(params?: { q?: string, type?: string, limit?: number, offset?: number }): Promise<LibraryPrincipalsResponse>
+  listShareLinks(params?: Record<string, unknown>): Promise<ShareLinksResponse>
+  createShareLink(payload: Record<string, unknown>): Promise<ShareLink>
+  getShareLink(linkId: string): Promise<ShareLink & { events?: Array<Record<string, unknown>> }>
+  updateShareLink(linkId: string, patch: Record<string, unknown>): Promise<ShareLink>
+  revokeShareLink(linkId: string): Promise<Record<string, unknown>>
+  retryShareLink(linkId: string): Promise<Record<string, unknown>>
   listProjects(): Promise<KnowledgeProject[]>
   listPluginKeys(): Promise<PluginKeyInfo[]>
   createPluginKey(name: string): Promise<PluginKeyInfo>
@@ -336,10 +368,23 @@ export function createPengbaoKnowledgeClient(options: PengbaoKnowledgeClientOpti
       return body ?? { items: [], total: 0 }
     },
     async getItem(itemId) {
-      return requestJson<KnowledgeItem>(itemPath(itemId))
+      try {
+        const body = await requestJson<KnowledgeItem & { item?: KnowledgeItem }>(`/api/v1/library/items/${encodeURIComponent(itemId)}`)
+        if (body && typeof body === 'object' && body.item && typeof body.item === 'object' && typeof body.item.id === 'string') return body.item
+        return body as KnowledgeItem
+      } catch (error) {
+        if (!(error instanceof KnowledgeApiError) || error.status !== 404) throw error
+        return requestJson<KnowledgeItem>(itemPath(itemId))
+      }
     },
     async getRaw(itemId) {
-      const response = await requestRaw(`${itemPath(itemId)}/raw`, { timeoutMs: UPLOAD_TIMEOUT_MS })
+      let response: Response
+      try {
+        response = await requestRaw(`/api/v1/library/items/${encodeURIComponent(itemId)}/raw`, { timeoutMs: UPLOAD_TIMEOUT_MS })
+      } catch (error) {
+        if (!(error instanceof KnowledgeApiError) || error.status !== 404) throw error
+        response = await requestRaw(`${itemPath(itemId)}/raw`, { timeoutMs: UPLOAD_TIMEOUT_MS })
+      }
       const contentType = response.headers.get('content-type') ?? 'application/octet-stream'
       const buffer = new Uint8Array(await response.arrayBuffer())
       if (/json/iu.test(contentType)) {
@@ -353,7 +398,10 @@ export function createPengbaoKnowledgeClient(options: PengbaoKnowledgeClientOpti
       if (/^text\//iu.test(contentType) || /markdown|xml|html/iu.test(contentType)) {
         return { item_id: itemId, contentType, kind: 'text', text: Buffer.from(buffer).toString('utf8'), size: buffer.byteLength }
       }
-      return { item_id: itemId, contentType, kind: 'binary', base64: bytesToBase64(buffer), size: buffer.byteLength }
+      const pages = contentType === 'application/pdf' || /pdf/iu.test(contentType)
+        ? (Buffer.from(buffer).toString('latin1').match(/\/Type\s*\/Page(?!s)\b/g)?.length || undefined)
+        : undefined
+      return { item_id: itemId, contentType, kind: 'binary', base64: bytesToBase64(buffer), size: buffer.byteLength, ...(pages === undefined ? {} : { pages }) }
     },
     async createItem(spaceId, payload) {
       return requestJson<KnowledgeItem>(`${spacePath(spaceId)}/items`, { method: 'POST', body: payload })
@@ -406,6 +454,15 @@ export function createPengbaoKnowledgeClient(options: PengbaoKnowledgeClientOpti
         size: String(payload.size),
         created_at: payload.created_at,
         updated_at: payload.updated_at,
+        upload_confirmed: String(payload.upload_confirmed ?? true),
+        client: payload.client ?? 'desktop',
+        storage_location: payload.storage_location ?? 'cloud',
+        artifact_name: payload.artifact_name ?? payload.filename,
+        ...(payload.session_id === undefined ? {} : { session_id: payload.session_id }),
+        ...(payload.local_archive_only === undefined ? {} : { local_archive_only: String(payload.local_archive_only) }),
+        ...(payload.source_session === undefined ? {} : { source_session: payload.source_session }),
+        ...(payload.version === undefined ? {} : { version: String(payload.version) }),
+        ...(payload.update_reason === undefined ? {} : { update_reason: payload.update_reason }),
         ...(payload.event_seq === undefined ? {} : { event_seq: String(payload.event_seq) }),
         ...(payload.metadata === undefined ? {} : { metadata: JSON.stringify(payload.metadata) })
       }
@@ -423,6 +480,107 @@ export function createPengbaoKnowledgeClient(options: PengbaoKnowledgeClientOpti
         `${KNOWLEDGE_API_PREFIX}/task-artifacts/${encodeURIComponent(artifactId)}`,
         { method: 'PATCH', body: payload }
       )
+    },
+    async listLibraryItems(params = {}) {
+      try {
+        const body = await requestJson<KnowledgeItemsResponse & { has_more?: boolean, scope?: string }>('/api/v1/library/items', { query: { ...params } })
+        return body ?? { items: [], total: 0 }
+      } catch (error) {
+        if (!(error instanceof KnowledgeApiError) || error.status !== 404) throw error
+        const legacyParams: Record<string, unknown> = { ...params }
+        delete legacyParams.scope
+        delete legacyParams.location
+        delete legacyParams.source
+        delete legacyParams.storage
+        const body = await requestJson<KnowledgeItemsResponse>('/api/v1/knowledge/items', { query: legacyParams })
+        return { ...(body ?? { items: [], total: 0 }), legacy: true }
+      }
+    },
+    async listLibraryPins() {
+      try {
+        const body = await requestJson<Record<string, unknown>>('/api/v1/library/pins')
+        const pins = Array.isArray(body?.pins) ? body.pins : Array.isArray(body?.items) ? body.items : []
+        return { pins: pins as LibraryPinsResponse['pins'], collapsed: body?.collapsed === true }
+      } catch (error) {
+        if (error instanceof KnowledgeApiError && error.status === 404) return { pins: [], collapsed: false }
+        throw error
+      }
+    },
+    async addLibraryPin(payload) {
+      return requestJson<Record<string, unknown>>('/api/v1/library/pins', { method: 'POST', body: payload })
+    },
+    async updateLibraryPin(itemId, payload) {
+      return requestJson<Record<string, unknown>>(`/api/v1/library/pins/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: payload })
+    },
+    async removeLibraryPin(itemId) {
+      await requestRaw(`/api/v1/library/pins/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
+    },
+    async recordLibraryView(payload) {
+      try {
+        await requestRaw('/api/v1/library/views', { method: 'POST', body: payload })
+      } catch (error) {
+        if (error instanceof KnowledgeApiError && error.status === 404) return
+        throw error
+      }
+    },
+    async listLibrarySets() {
+      try {
+        const body = await requestJson<{ sets?: KnowledgeSpace[] }>('/api/v1/library/sets')
+        if (Array.isArray(body?.sets)) return body.sets
+        return []
+      } catch (error) {
+        if (!(error instanceof KnowledgeApiError) || error.status !== 404) throw error
+        const spaces = await requestJson<{ spaces?: KnowledgeSpace[] }>(`${KNOWLEDGE_API_PREFIX}/spaces`, { query: {} })
+        return (Array.isArray(spaces?.spaces) ? spaces.spaces : []).map(space => ({ ...space, kind: 'team' }))
+      }
+    },
+    async createLibrarySet(payload) {
+      return requestJson<KnowledgeSpace>('/api/v1/library/sets', { method: 'POST', body: payload })
+    },
+    async updateLibrarySet(setId, payload) {
+      return requestJson<KnowledgeSpace>(`/api/v1/library/sets/${encodeURIComponent(setId)}`, { method: 'PATCH', body: payload })
+    },
+    async addLibrarySetReferences(setId, itemIds) {
+      return requestJson<Record<string, unknown>>(`/api/v1/library/sets/${encodeURIComponent(setId)}/references`, { method: 'POST', body: { item_ids: itemIds } })
+    },
+    async searchLibraryPrincipals(params = {}) {
+      try {
+        const body = await requestJson<{ items?: unknown[], total?: number, limit?: number, offset?: number, has_more?: boolean }>('/api/v1/library/principals', { query: { ...params } })
+        return {
+          items: Array.isArray(body?.items) ? body.items as LibraryPrincipalsResponse['items'] : [],
+          ...(typeof body?.total === 'number' ? { total: body.total } : {}),
+          ...(typeof body?.limit === 'number' ? { limit: body.limit } : {}),
+          ...(typeof body?.offset === 'number' ? { offset: body.offset } : {}),
+          ...(body?.has_more === true ? { has_more: true } : {})
+        }
+      } catch (error) {
+        if (error instanceof KnowledgeApiError && error.status === 404) return { items: [], total: 0 }
+        throw error
+      }
+    },
+    async listShareLinks(params = {}) {
+      const body = await requestJson<ShareLinksResponse>('/api/v1/share-links', { query: { ...params } })
+      if (Array.isArray(body?.links)) return body
+      if (Array.isArray(body)) return { links: body as ShareLink[] }
+      return { links: [], total: 0 }
+    },
+    async createShareLink(payload) {
+      const body = await requestJson<ShareLink & { link?: ShareLink }>('/api/v1/share-links', { method: 'POST', body: payload })
+      return (body?.link ?? body) as ShareLink
+    },
+    async getShareLink(linkId) {
+      const body = await requestJson<ShareLink & { link?: ShareLink }>(`/api/v1/share-links/${encodeURIComponent(linkId)}`)
+      return (body?.link ?? body) as ShareLink & { events?: Array<Record<string, unknown>> }
+    },
+    async updateShareLink(linkId, patch) {
+      const body = await requestJson<ShareLink & { link?: ShareLink }>(`/api/v1/share-links/${encodeURIComponent(linkId)}`, { method: 'PATCH', body: patch })
+      return (body?.link ?? body) as ShareLink
+    },
+    async revokeShareLink(linkId) {
+      return requestJson<Record<string, unknown>>(`/api/v1/share-links/${encodeURIComponent(linkId)}/revoke`, { method: 'POST', body: {} })
+    },
+    async retryShareLink(linkId) {
+      return requestJson<Record<string, unknown>>(`/api/v1/share-links/${encodeURIComponent(linkId)}/retry`, { method: 'POST', body: {} })
     },
     async listProjects() {
       const body = await requestJson<KnowledgeProject[]>('/api/v1/projects')

@@ -26,7 +26,7 @@ export async function buildKnowledgeUi({ rootDir = root } = {}) {
       format: 'cjs',
       platform: 'browser',
       jsx: 'transform',
-      external: ['react'],
+      external: ['react', 'react-dom'],
       minify: true,
       write: false,
       legalComments: 'none',
@@ -45,8 +45,8 @@ ${output.text}
 })
 `
     const requires = requiredModules(output.text)
-    if (requires.length === 0 || requires.some(id => id !== 'react')) {
-      throw new Error(`Knowledge client bundle must only require react, found: ${[...new Set(requires)].join(', ') || '(none)'}`)
+    if (requires.length === 0 || requires.some(id => id !== 'react' && id !== 'react-dom')) {
+      throw new Error(`Knowledge client bundle must only require react and react-dom, found: ${[...new Set(requires)].join(', ') || '(none)'}`)
     }
     let definition
     vm.runInNewContext(bundle, {
@@ -67,6 +67,7 @@ ${output.text}
     }
     const client = definition.factory(name => {
       if (name === 'react') return {}
+      if (name === 'react-dom') return { createPortal: value => value }
       throw new Error(`Unexpected require in knowledge client bundle: ${name}`)
     })
     if (!client || typeof client.apply !== 'function' || !Array.isArray(client.inject)) {

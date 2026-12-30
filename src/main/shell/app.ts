@@ -39,6 +39,7 @@ import {
 import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
 import { createKnowledgeIpc } from './knowledge-ipc'
 import { createTaskArtifactService } from '../enterprise/task-artifacts'
+import { createLibraryPinStore, pinStoragePath } from '../enterprise/library-pins'
 import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
 import { ECOMMBUS_LOGIN_URL, EcombusLoginController, EcombusLoginError } from '../enterprise/ecombus-login'
 import { createElectronEcombusLoginWindow } from '../enterprise/ecombus-login-window'
@@ -261,6 +262,7 @@ let accountGateway: PengbaoGateway | undefined
 let knowledgeClient: PengbaoKnowledgeClient | undefined
 let knowledgePluginKey: string | undefined
 let stopTaskArtifactService: (() => Promise<void>) | undefined
+let stopLibraryPinStore: (() => Promise<void>) | undefined
 let ecombusBindingClient: PengbaoEcombusBindingClient | undefined
 let ecombusLoginController: EcombusLoginController | undefined
 let ecombusActionsClient: PengbaoEcombusActionsClient | undefined
@@ -462,7 +464,9 @@ async function deactivateAccount(): Promise<void> {
         }
         const stopArtifacts = typeof stopTaskArtifactService === 'function' ? stopTaskArtifactService : undefined
         if (typeof stopTaskArtifactService !== 'undefined') stopTaskArtifactService = undefined
-        await Promise.all([stopArtifacts?.(), gateway?.stop(), stopLanBridge?.()])
+        const stopPins = typeof stopLibraryPinStore === 'function' ? stopLibraryPinStore : undefined
+        if (typeof stopLibraryPinStore !== 'undefined') stopLibraryPinStore = undefined
+        await Promise.all([stopArtifacts?.(), stopPins?.(), gateway?.stop(), stopLanBridge?.()])
         stopLanBridge = undefined
         if (home !== undefined) {
           await removePengbaoProviderOverlay(home)
@@ -1778,12 +1782,23 @@ async function main(): Promise<void> {
     harnessCookie: () => hostSessionCookie(hostCookie()),
     getClient: () => knowledgeClient,
     openPath: path => shell.openPath(path),
+    revealPath: path => shell.showItemInFolder(path),
     log: line => { console.warn(line); harnessLog.note(line) }
   })
   if (taskArtifactService !== undefined) {
     stopTaskArtifactService = () => taskArtifactService.stop()
   }
-  const knowledgeIpc = createKnowledgeIpc(() => knowledgeClient, taskArtifactService === undefined ? {} : { artifacts: taskArtifactService })
+  const libraryPinStore = safeMode ? undefined : createLibraryPinStore({
+    storagePath: pinStoragePath(dirname(accountHome())),
+    log: line => { console.warn(line); harnessLog.note(line) }
+  })
+  if (libraryPinStore !== undefined) {
+    stopLibraryPinStore = () => libraryPinStore.flush()
+  }
+  const knowledgeIpc = createKnowledgeIpc(() => knowledgeClient, {
+    ...(taskArtifactService === undefined ? {} : { artifacts: taskArtifactService }),
+    ...(libraryPinStore === undefined ? {} : { pins: libraryPinStore })
+  })
   ipcMain.removeHandler(DESKTOP_IPC.knowledgeRequest)
   ipcMain.handle(DESKTOP_IPC.knowledgeRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)

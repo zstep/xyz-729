@@ -57,14 +57,17 @@ describe('knowledge client bundle contract', () => {
       '@deepseek-ai/dsh-client-locale',
       '@deepseek-ai/dsh-client-ui-layout',
       '@deepseek-ai/dsh-client-ui-sidebar',
-      '@deepseek-ai/dsh-client-ui-tool'
+      '@deepseek-ai/dsh-client-ui-tool',
+      '@deepseek-ai/dsh-client-ui-conversation',
+      '@deepseek-ai/dsh-api-session-controller',
+      '@deepseek-ai/dsh-client-ui-input-trigger'
     ]))
 
     const source = await readFile(path.join(projectRoot, 'packages/pengbao-desktop-knowledge/client.js'), 'utf8')
     expect(source).toContain('window.__ModuleLoader__.load({')
     expect(source).toMatch(/id:\s*'pengbao-desktop-knowledge'/)
     const requires = [...new Set([...source.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/gu)].map(match => match[1]))]
-    expect(requires).toEqual(['react'])
+    expect(requires).toEqual(['react', 'react-dom'])
 
     let definition
     vm.runInNewContext(source, {
@@ -84,10 +87,11 @@ describe('knowledge client bundle contract', () => {
     expect(typeof definition.factory).toBe('function')
     const plugin = definition.factory(name => {
       if (name === 'react') return React
+      if (name === 'react-dom') return { createPortal: value => value }
       throw new Error(`unexpected require ${name}`)
     })
     expect(typeof plugin.apply).toBe('function')
-    expect(plugin.inject).toEqual(['slots', 'locale', 'layout'])
+    expect(plugin.inject).toEqual(['slots', 'locale', 'layout', 'sessions', 'uiConversation'])
 
     const registrations = []
     const selectPanel = vi.fn()
@@ -114,6 +118,8 @@ describe('knowledge client bundle contract', () => {
     expect(registrations.map(({ config }) => config.name).sort()).toEqual([
       'main',
       'sidebar.panellist',
+      'sidebar.pinned',
+      'conversation.input.left',
       ...KNOWLEDGE_TOOL_NAMES.map(() => 'tool.call.toolview')
     ].sort())
     const main = registrations.find(({ config }) => config.name === 'main')
@@ -121,6 +127,9 @@ describe('knowledge client bundle contract', () => {
     const panelInject = main?.config.inject?.()
     expect(panelInject?.api).toBeDefined()
     expect(panelInject?.navigation).toBeDefined()
+    expect(panelInject?.pinStore).toBeDefined()
+    expect(panelInject?.composerBridge).toBeDefined()
+    expect(typeof panelInject?.openSession).toBe('function')
     const sidebar = registrations.find(({ config }) => config.name === 'sidebar.panellist')
     expect(sidebar?.config.id).toBe('knowledge')
     expect(sidebar?.config.label()).toBe('资料库')
@@ -289,11 +298,15 @@ describe('knowledge conversation citation views', () => {
       t: translator('zh-CN')
     }))
     expect(markup).toContain('资料库')
-    expect(markup).toContain('最近访问')
-    expect(markup).toContain('新建知识空间')
+    expect(markup).toContain('最近')
+    expect(markup).toContain('来自任务')
+    expect(markup).toContain('我的资料')
+    expect(markup).toContain('团队资料')
+    expect(markup).toContain('分享给我')
+    expect(markup).toContain('已固定')
+    expect(markup).toContain('新建知识集')
     expect(markup).toContain('上传文件')
     expect(markup).toContain('检索')
     expect(markup).toContain('问答')
-    expect(markup).toContain('团队 / 项目资料')
   })
 })

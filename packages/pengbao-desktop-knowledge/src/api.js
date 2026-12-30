@@ -136,6 +136,137 @@ export function createKnowledgeApi() {
         shares: Array.isArray(payload.shares) ? payload.shares : []
       })
       return result && typeof result === 'object' ? result : undefined
+    },
+    async uploadTaskArtifact(artifactId, payload = {}) {
+      const body = { artifactId }
+      if (payload.visibility !== undefined) body.visibility = payload.visibility
+      if (Array.isArray(payload.shares)) body.shares = payload.shares
+      const result = await request('artifacts.upload', body)
+      return result && typeof result === 'object' ? result : undefined
+    },
+    async readTaskArtifactAttachment(artifactId) {
+      const result = await request('artifacts.attachment', { artifactId })
+      return result?.attachment
+    },
+    async revealTaskArtifact(artifactId) {
+      return await request('artifacts.reveal', { artifactId })
+    },
+    async listPins() {
+      const result = await request('pins.list', {})
+      return {
+        pins: Array.isArray(result?.pins) ? result.pins : [],
+        collapsed: result?.collapsed === true
+      }
+    },
+    async setPin(pin) {
+      const result = await request('pins.set', { pin })
+      return {
+        pins: Array.isArray(result?.pins) ? result.pins : [],
+        collapsed: result?.collapsed === true
+      }
+    },
+    async removePin(key) {
+      const result = await request('pins.remove', { key })
+      return {
+        pins: Array.isArray(result?.pins) ? result.pins : [],
+        collapsed: result?.collapsed === true
+      }
+    },
+    async movePinTop(key) {
+      const result = await request('pins.moveTop', { key })
+      return {
+        pins: Array.isArray(result?.pins) ? result.pins : [],
+        collapsed: result?.collapsed === true
+      }
+    },
+    async setPinsCollapsed(collapsed) {
+      const result = await request('pins.setCollapsed', { collapsed: collapsed === true })
+      return {
+        pins: Array.isArray(result?.pins) ? result.pins : [],
+        collapsed: result?.collapsed === true
+      }
+    },
+    async prunePins(validKeys) {
+      const result = await request('pins.prune', { validKeys: Array.isArray(validKeys) ? validKeys : [] })
+      return {
+        pins: Array.isArray(result?.pins) ? result.pins : [],
+        collapsed: result?.collapsed === true
+      }
+    },
+    async listLibraryItems(params = {}) {
+      const result = await request('library.items', params)
+      if (!result || typeof result !== 'object') return { items: [], total: 0, has_more: false }
+      return {
+        items: Array.isArray(result.items) ? result.items : [],
+        total: typeof result.total === 'number' ? result.total : 0,
+        summary: result.summary,
+        has_more: result.has_more === true,
+        sort: result.sort,
+        scope: result.scope,
+        legacy: result.legacy === true
+      }
+    },
+    async listLibrarySets() {
+      const result = await request('library.sets', {})
+      return Array.isArray(result?.sets) ? result.sets : []
+    },
+    async createLibrarySet(payload) {
+      const result = await request('library.set.create', payload)
+      return result?.set
+    },
+    async updateLibrarySet(setId, payload) {
+      const result = await request('library.set.update', { setId, ...payload })
+      return result?.set
+    },
+    async addLibrarySetReferences(setId, itemIds) {
+      return await request('library.set.references', { setId, itemIds })
+    },
+    async searchLibraryPrincipals(params = {}) {
+      try {
+        const result = await request('library.principals', params)
+        return {
+          items: Array.isArray(result?.items) ? result.items : [],
+          total: typeof result?.total === 'number' ? result.total : 0,
+          has_more: result?.has_more === true
+        }
+      } catch {
+        return { items: [], total: 0, has_more: false }
+      }
+    },
+    async recordLibraryView(payload) {
+      try {
+        await request('library.view.record', payload)
+      } catch {
+        // Recent view recording is best-effort; access checks still apply on open.
+      }
+    },
+    async listShareLinks(params = {}) {
+      const result = await request('shareLinks.list', params)
+      return {
+        links: Array.isArray(result?.links) ? result.links : [],
+        total: typeof result?.total === 'number' ? result.total : 0,
+        summary: result?.summary,
+        facets: result?.facets,
+        has_more: result?.has_more === true
+      }
+    },
+    async createShareLink(payload) {
+      const result = await request('shareLinks.create', payload)
+      return result?.link
+    },
+    async getShareLink(linkId) {
+      const result = await request('shareLinks.get', { linkId })
+      return result?.link
+    },
+    async updateShareLink(linkId, patch) {
+      const result = await request('shareLinks.update', { linkId, patch })
+      return result?.link
+    },
+    async revokeShareLink(linkId) {
+      return await request('shareLinks.revoke', { linkId })
+    },
+    async retryShareLink(linkId) {
+      return await request('shareLinks.retry', { linkId })
     }
   }
 }

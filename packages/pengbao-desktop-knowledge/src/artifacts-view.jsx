@@ -16,6 +16,13 @@ const KIND_ICON_PATHS = {
   external: ['M14 4h6v6', 'M20 4 11 13', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'],
   link: ['M10 13a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 6.3', 'M14 11a4 4 0 0 0-5.7 0L6 13.3a4 4 0 0 0 5.7 5.7L13 17.7'],
   plus: ['M12 5v14', 'M5 12h14'],
+  pin: ['M9 3h6l1 7 4 5H4l4-5z', 'M12 15v7'],
+  upload: ['M12 16V4', 'M7 9l5-5 5 5', 'M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'],
+  dots: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
+  info: ['M12 11v6', 'M12 7h.01', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'],
+  lock: ['M5 10h14v11H5z', 'M8 10V7a4 4 0 0 1 8 0v3', 'M12 15v2'],
+  chat: ['M4 5.5h16v10H9l-5 4z'],
+  back: ['M15 5l-7 7 7 7'],
   close: ['m6 6 12 12', 'M6 18 18 6'],
   check: ['m5 12 4 4 10-10'],
   alert: ['M12 4 2.5 20h19z', 'M12 10v4', 'M12 17h.01']
@@ -134,27 +141,56 @@ export function PanelModal({ title, onClose, extraWide = false, busy = false, ch
 }
 
 /** Render one binary/text preview without touching the network. */
-export function PreviewBody({ kind, contentType, text, base64, viewerUrl, title, t }) {
+export function PreviewBody({ kind, contentType, text, base64, viewerUrl, title, t, pages }) {
+  const [zoom, setZoom] = React.useState(1)
+  const [page, setPage] = React.useState(1)
+  React.useEffect(() => { setZoom(1); setPage(1) }, [kind, base64, text, viewerUrl])
+  const totalPages = typeof pages === 'number' && Number.isInteger(pages) && pages > 0 ? pages : 1
   if (kind === 'html' || (typeof text === 'string' && isHtmlText(text, contentType))) {
     if (typeof text === 'string' && text !== '') {
       return (
         <div className="pb-knowledge-preview-live">
           <p className="pb-knowledge-hint">{t('preview_html_hint')}</p>
-          <iframe className="pb-knowledge-preview-frame" title={title || t('preview_title')} sandbox="allow-scripts allow-popups" srcDoc={decodeHtmlPreview(text)} />
+          <iframe className="pb-knowledge-preview-frame" title={title || t('preview_title')} sandbox="allow-scripts allow-popups" referrerPolicy="no-referrer" srcDoc={decodeHtmlPreview(text)} />
         </div>
       )
     }
   }
   if (kind === 'image') {
     if (typeof base64 === 'string' && base64 !== '') {
-      return <img className="pb-knowledge-preview-image" alt={title || t('preview_title')} src={`data:${contentType || 'image/png'};base64,${base64}`} />
+      return (
+        <div className="pb-preview-zoomable">
+          <div className="pb-preview-tools" role="toolbar" aria-label={t('preview_zoom_tools')}>
+            <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" aria-label={t('preview_zoom_out')} onClick={() => setZoom(value => Math.max(0.25, Number((value - 0.25).toFixed(2))))}>−</button>
+            <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" title={t('preview_zoom_reset')} onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
+            <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" aria-label={t('preview_zoom_in')} onClick={() => setZoom(value => Math.min(4, Number((value + 0.25).toFixed(2))))}>+</button>
+          </div>
+          <div className="pb-preview-image-stage">
+            <img className="pb-knowledge-preview-image" style={{ width: `${Math.round(zoom * 100)}%`, maxWidth: 'none' }} alt={title || t('preview_title')} src={`data:${contentType || 'image/png'};base64,${base64}`} />
+          </div>
+        </div>
+      )
     }
     if (typeof text === 'string' && /svg/iu.test(contentType || '')) {
       return <iframe className="pb-knowledge-preview-frame" title={title || t('preview_title')} sandbox="" srcDoc={text} />
     }
   }
   if (kind === 'pdf' && typeof base64 === 'string' && base64 !== '') {
-    return <iframe className="pb-knowledge-preview-frame pb-knowledge-preview-pdf" title={title || t('preview_title')} src={`data:application/pdf;base64,${base64}`} />
+    const src = `data:application/pdf;base64,${base64}#page=${page}&zoom=${Math.round(zoom * 100)}`
+    return (
+      <div className="pb-preview-zoomable">
+        <div className="pb-preview-tools" role="toolbar" aria-label={t('preview_pdf_tools')}>
+          <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" aria-label={t('preview_prev_page')} disabled={page <= 1} onClick={() => setPage(value => Math.max(1, value - 1))}>‹</button>
+          <span className="pb-preview-page" aria-live="polite">{page} / {totalPages}</span>
+          <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" aria-label={t('preview_next_page')} disabled={page >= totalPages} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>›</button>
+          <span className="pb-preview-tools-gap" />
+          <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" aria-label={t('preview_zoom_out')} onClick={() => setZoom(value => Math.max(0.5, Number((value - 0.25).toFixed(2))))}>−</button>
+          <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" title={t('preview_zoom_reset')} onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
+          <button type="button" className="pb-knowledge-btn pb-knowledge-btn-small" aria-label={t('preview_zoom_in')} onClick={() => setZoom(value => Math.min(3, Number((value + 0.25).toFixed(2))))}>+</button>
+        </div>
+        <iframe className="pb-knowledge-preview-frame pb-knowledge-preview-pdf" title={title || t('preview_title')} src={src} />
+      </div>
+    )
   }
   if (viewerUrl && ['webpage', 'dashboard'].includes(kind)) {
     return (
@@ -206,7 +242,7 @@ export function ItemPreviewSection({ item, raw, rawLoading, rawError, t }) {
         return <PreviewBody kind="image" contentType={raw.contentType} base64={raw.base64} title={item?.title} t={t} />
       }
       if (raw.contentType === 'application/pdf' || /pdf/iu.test(raw.contentType || '')) {
-        return <PreviewBody kind="pdf" contentType="application/pdf" base64={raw.base64} title={item?.title} t={t} />
+        return <PreviewBody kind="pdf" contentType="application/pdf" base64={raw.base64} pages={raw.pages} title={item?.title} t={t} />
       }
       return <p className="pb-knowledge-hint">{t('preview_unavailable')}</p>
     }
@@ -241,12 +277,17 @@ export function ItemPreviewSection({ item, raw, rawLoading, rawError, t }) {
 }
 
 export function SyncBadge({ row, t }) {
-  if (!row.localAvailable && row.storage !== 'cloud') {
+  if (row.syncState === 'cloud') return null
+  if (row.localAvailable === false && row.storage !== 'cloud' && row.location !== 'cloud' && row.syncState !== 'local') {
     return <span className="pb-knowledge-badge pb-knowledge-badge-danger">{t('artifact_missing')}</span>
   }
   switch (row.syncState) {
     case 'synced':
       return <span className="pb-knowledge-badge pb-knowledge-badge-success" title={row.syncError || undefined}>{t('sync_synced')}</span>
+    case 'outdated':
+      return <span className="pb-knowledge-badge pb-knowledge-badge-warn" title={row.syncError || undefined}>{t('sync_outdated')}</span>
+    case 'local':
+      return <span className="pb-knowledge-badge" title={row.syncError || undefined}>{t('sync_local')}</span>
     case 'syncing':
       return <span className="pb-knowledge-badge pb-knowledge-badge-warn" title={row.syncError || undefined}>{t('sync_syncing')}</span>
     case 'pending':
@@ -261,11 +302,14 @@ export function SyncBadge({ row, t }) {
 }
 
 function StorageCell({ row, t }) {
-  const isCloud = row.storage === 'cloud'
+  const location = row.location || row.storage || 'cloud'
+  const isLocal = location === 'local' || location === 'device'
+  const label = row.locationLabel || (row.locationLabelKey ? t(row.locationLabelKey) : (isLocal ? t('storage_local') : t('storage_cloud')))
   return (
     <span className="pb-knowledge-storage-cell">
-      <span className="pb-knowledge-storage-glyph" aria-hidden="true"><ArtifactIcon name={isCloud ? 'cloud' : 'monitor'} size={13} /></span>
-      <span>{isCloud ? t('storage_cloud') : t('storage_local')}</span>
+      <span className="pb-knowledge-storage-glyph" aria-hidden="true"><ArtifactIcon name={isLocal ? 'monitor' : location === 'team' || location === 'project' || location === 'personal' ? 'folder' : 'cloud'} size={13} /></span>
+      <span>{label}</span>
+      {row.hasLocalOriginal && location === 'cloud' ? <span className="pb-knowledge-badge">{t('artifact_local_original')}</span> : null}
       <SyncBadge row={row} t={t} />
     </span>
   )
@@ -435,7 +479,175 @@ export function LibraryItemRows({ rows, t, formatTime, onOpen, onReindex, onDele
   )
 }
 
-export function ArtifactPreviewModal({ api, row, t, onClose, onOpenDetail, onRetrySync }) {
+export function UploadConfirmModal({ artifact, mode = 'upload', t, onClose, onConfirm }) {
+  const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState('')
+  const title = mode === 'update' ? t('upload_update_title') : mode === 'share' ? t('upload_before_share_title') : t('upload_title')
+  const confirmLabel = mode === 'update' ? t('upload_update_confirm') : mode === 'share' ? t('upload_share_confirm') : t('upload_confirm')
+  const note = mode === 'update' ? t('upload_update_note') : t('upload_note')
+  async function confirm() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await onConfirm?.()
+    } catch (confirmError) {
+      setError(errorMessageOf(confirmError, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <PanelModal title={title} onClose={onClose} busy={busy} t={t}>
+      <div className="pb-knowledge-form">
+        <div className="pb-upload-file">
+          <span className="pb-knowledge-artifact-glyph" aria-hidden="true"><ArtifactIcon name={artifact?.artifact_kind === 'html' ? 'webpage' : artifact?.artifact_kind || 'file'} size={16} /></span>
+          <div className="pb-knowledge-name-text">
+            <strong>{artifact?.filename || artifact?.title || t('k102')}</strong>
+            <span className="pb-knowledge-hint">{artifact?.task_title || ''}</span>
+          </div>
+        </div>
+        <dl className="pb-knowledge-detail-grid">
+          <div><dt>{t('upload_destination')}</dt><dd>{t('upload_destination_value')}</dd></div>
+          <div><dt>{t('upload_visibility')}</dt><dd>{t('visibility_private')}</dd></div>
+          <div><dt>{t('col_storage')}</dt><dd>{t('storage_cloud')}</dd></div>
+        </dl>
+        <p className="pb-knowledge-hint">{note}{mode === 'share' ? ` ${t('upload_share_suffix')}` : ''}</p>
+        <p className="pb-knowledge-hint">{t('upload_confirm_hint')}</p>
+        {error ? <div className="pb-knowledge-error" role="alert">{error}</div> : null}
+        <div className="pb-knowledge-modal-actions">
+          <button type="button" className="pb-knowledge-btn" disabled={busy} onClick={onClose}>{t('k178')}</button>
+          <button type="button" className="pb-knowledge-btn pb-knowledge-btn-primary" disabled={busy} onClick={() => { void confirm() }}>
+            {busy ? <Spinner /> : null} {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </PanelModal>
+  )
+}
+
+export function LibraryRows({
+  rows,
+  t,
+  formatTime,
+  pinnedKeys = new Set(),
+  getMenuActions,
+  onOpenRow,
+  onTogglePin
+}) {
+  const [menuKey, setMenuKey] = React.useState('')
+  const rootRef = React.useRef(null)
+  React.useEffect(() => {
+    if (menuKey === '') return undefined
+    const onPointer = event => {
+      if (rootRef.current && !rootRef.current.contains(event.target)) setMenuKey('')
+    }
+    const onKey = event => { if (event.key === 'Escape') setMenuKey('') }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menuKey])
+  return (
+    <div ref={rootRef} className="pb-knowledge-table pb-library-rows" role="table" aria-label={t('panel_label')}>
+      <div className="pb-knowledge-table-head" role="row">
+        <span role="columnheader">{t('col_name')}</span>
+        <span role="columnheader">{t('col_source')}</span>
+        <span role="columnheader">{t('col_storage')}</span>
+        <span role="columnheader">{t('col_updated')}</span>
+        <span role="columnheader" className="pb-knowledge-table-head-actions">{t('col_actions')}</span>
+      </div>
+      {rows.map(row => {
+        const pinned = pinnedKeys.has(row.pinKey)
+        const menuOpen = menuKey === row.key
+        const sourceLabel = row.sourceLabel || (row.sourceLabelKey ? t(row.sourceLabelKey) : t('source_platform'))
+        const actions = typeof getMenuActions === 'function' ? getMenuActions(row) : []
+        return (
+          <article
+            key={row.key}
+            className="pb-knowledge-table-row pb-knowledge-item pb-library-row"
+            data-knowledge-row-key={row.key}
+            data-knowledge-item-id={row.type === 'item' ? row.item?.id : undefined}
+            data-artifact-id={row.artifact?.artifact_id}
+            data-set-id={row.type === 'set' ? row.setId : undefined}
+            data-pin-key={row.pinKey}
+            role="row"
+          >
+            <div className="pb-knowledge-table-cell pb-knowledge-name-cell" role="cell">
+              <span className="pb-knowledge-artifact-glyph" aria-hidden="true"><ArtifactIcon name={row.kind === 'set' ? 'folder' : row.kind === 'html' ? 'webpage' : row.kind} size={16} /></span>
+              <div className="pb-knowledge-name-text">
+                <div className="pb-knowledge-item-title-row">
+                  <button type="button" className="pb-knowledge-item-title" onClick={() => onOpenRow(row)}>{row.title || t('k102')}</button>
+                  <span className="pb-knowledge-badge pb-knowledge-badge-accent">{row.kind === 'set' ? t('source_knowledge_set') : kindLabelOf(row.kind, t)}</span>
+                  {row.canManage === false ? <span className="pb-knowledge-badge">{t('k104')}</span> : null}
+                  {row.taskTitle && row.type !== 'set' ? <span className="pb-knowledge-hint">{row.taskTitle}</span> : null}
+                </div>
+                {row.description ? <p className="pb-knowledge-item-desc">{row.description}</p> : null}
+                {row.filename && row.filename !== row.title ? <span className="pb-knowledge-hint">{row.filename}</span> : null}
+                {row.syncError ? <span className="pb-knowledge-tool-error">{row.syncError}</span> : null}
+              </div>
+            </div>
+            <div className="pb-knowledge-table-cell" role="cell">
+              <span className="pb-knowledge-badge">{sourceLabel}</span>
+              {row.ownerName ? <span className="pb-knowledge-hint pb-library-owner">{row.ownerName}</span> : null}
+            </div>
+            <div className="pb-knowledge-table-cell" role="cell">
+              <StorageCell row={row} t={t} />
+            </div>
+            <div className="pb-knowledge-table-cell pb-knowledge-time-cell" role="cell">
+              {formatTime(row.lastViewedAt && row.source === 'recent' ? row.lastViewedAt : (row.updatedAt || row.lastViewedAt), t)}
+            </div>
+            <div className="pb-knowledge-table-cell pb-knowledge-row-actions" role="cell">
+              <button
+                type="button"
+                className={`pb-knowledge-btn pb-knowledge-btn-small pb-top-pin${pinned ? ' marked' : ''}`}
+                aria-label={pinned ? t('pin_unpin') : t('pin_add_sidebar')}
+                title={pinned ? t('pin_unpin') : t('pin_add_sidebar')}
+                disabled={!onTogglePin}
+                onClick={() => onTogglePin?.(row)}
+              >
+                <ArtifactIcon name="pin" size={12} />
+              </button>
+              <button
+                type="button"
+                className="pb-knowledge-btn pb-knowledge-btn-small pb-row-more"
+                aria-label={`${row.title} ${t('row_menu')}`}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuKey(current => current === row.key ? '' : row.key)}
+              >
+                ⋯
+              </button>
+              {menuOpen ? (
+                <div className="pb-row-menu" role="menu" aria-label={`${row.title} ${t('row_menu')}`}>
+                  {actions.map(action => (
+                    action.separator ? <hr key={action.id} /> : (
+                      <button
+                        key={action.id}
+                        type="button"
+                        role="menuitem"
+                        className={action.danger ? 'danger' : undefined}
+                        disabled={action.disabled === true}
+                        onClick={() => { setMenuKey(''); action.onClick?.() }}
+                      >
+                        {action.icon ? <ArtifactIcon name={action.icon} size={13} /> : null}
+                        <span>{action.label}</span>
+                      </button>
+                    )
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </article>
+        )
+      })}
+    </div>
+  )
+}
+
+export function ArtifactPreviewModal({ api, row, t, onClose, onOpenDetail, onRetrySync, pinned = false, onTogglePin, onUpload, onShare }) {
   const [state, setState] = React.useState({ loading: true, error: '', preview: null, source: 'local' })
   const [actionError, setActionError] = React.useState('')
   const [busy, setBusy] = React.useState(false)
@@ -526,6 +738,17 @@ export function ArtifactPreviewModal({ api, row, t, onClose, onOpenDetail, onRet
         <StorageCell row={row} t={t} />
         <span className="pb-knowledge-hint">{t('artifact_updated_at', { time: row.updatedAt ? new Date(row.updatedAt).toLocaleString(t('k1'), { hour12: false }) : '—' })}</span>
         {row.taskTitle ? <span className="pb-knowledge-hint">{row.taskTitle}</span> : null}
+        {onTogglePin ? (
+          <button
+            type="button"
+            className={`pb-knowledge-btn pb-knowledge-btn-small pb-top-pin${pinned ? ' marked' : ''}`}
+            aria-label={pinned ? t('pin_unpin') : t('pin_add_sidebar')}
+            title={pinned ? t('pin_unpin') : t('pin_add_sidebar')}
+            onClick={onTogglePin}
+          >
+            <ArtifactIcon name="pin" size={13} /> {pinned ? t('pin_unpin') : t('pin_add_sidebar')}
+          </button>
+        ) : null}
       </div>
       {row.artifact && row.artifact.sync_error ? <p className="pb-knowledge-hint">{row.artifact.sync_error}</p> : null}
       {row.remoteItem && row.remoteItem.description ? <p className="pb-knowledge-hint">{row.remoteItem.description}</p> : null}
@@ -551,10 +774,26 @@ export function ArtifactPreviewModal({ api, row, t, onClose, onOpenDetail, onRet
             viewerUrl={state.source === 'remote' ? viewer : ''}
             title={title}
             t={t}
+            pages={state.preview.pages}
           />
         </div>
       ) : null}
       <div className="pb-knowledge-modal-actions">
+        {artifact && ['local', 'failed'].includes(row.syncState) && onUpload ? (
+          <button type="button" className="pb-knowledge-btn" onClick={() => onUpload(row)}>
+            <ArtifactIcon name="cloud" size={13} /> {t('upload_title')}
+          </button>
+        ) : null}
+        {artifact && row.syncState === 'outdated' && onUpload ? (
+          <button type="button" className="pb-knowledge-btn" onClick={() => onUpload(row)}>
+            <ArtifactIcon name="cloud" size={13} /> {t('upload_update_title')}
+          </button>
+        ) : null}
+        {artifact && (row.remoteItem || artifact.remote_item_id) && onShare ? (
+          <button type="button" className="pb-knowledge-btn" onClick={() => onShare(row)}>
+            <ArtifactIcon name="share" size={13} /> {t('artifact_share')}
+          </button>
+        ) : null}
         {artifact && row.localAvailable && api && typeof api.openTaskArtifact === 'function' ? (
           <button type="button" className="pb-knowledge-btn" onClick={() => { void openExternal() }}>
             <ArtifactIcon name="external" size={13} /> {t('preview_open_external')}

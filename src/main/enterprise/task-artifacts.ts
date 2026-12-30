@@ -4,6 +4,7 @@ import { basename, dirname, extname, isAbsolute, resolve } from 'node:path'
 import type { PengbaoKnowledgeClient } from './knowledge'
 import type {
   TaskArtifact,
+  TaskArtifactAttachment,
   TaskArtifactGroup,
   TaskArtifactKind,
   TaskArtifactPreview,
@@ -383,6 +384,10 @@ interface StoredArtifact {
   remote_item_id?: string
   remote_space_id?: string
   remote_viewer_url?: string
+  remote_resource_id?: string
+  uploaded_at?: string
+  uploaded_fingerprint?: string
+  last_viewed_at?: string | null
   visibility: TaskArtifactVisibility
   shares: TaskArtifactShareGrant[]
   sharing_dirty: boolean
@@ -431,9 +436,9 @@ function sanitizeStoredArtifact(value: unknown): StoredArtifact | undefined {
   const record = asRecord(value)
   if (record === undefined) return undefined
   if (typeof record.artifact_id !== 'string' || typeof record.path !== 'string' || typeof record.task_id !== 'string') return undefined
-  const syncState = typeof record.sync_state === 'string' && ['pending', 'syncing', 'synced', 'failed', 'unsupported'].includes(record.sync_state)
+  const syncState = typeof record.sync_state === 'string' && ['local', 'pending', 'syncing', 'synced', 'outdated', 'failed', 'unsupported'].includes(record.sync_state)
     ? record.sync_state as TaskArtifactSyncState
-    : 'pending'
+    : 'local'
   const visibility = typeof record.visibility === 'string' && VISIBILITIES.has(record.visibility as TaskArtifactVisibility)
     ? record.visibility as TaskArtifactVisibility
     : 'private'
@@ -469,6 +474,10 @@ function sanitizeStoredArtifact(value: unknown): StoredArtifact | undefined {
     ...(typeof record.remote_item_id === 'string' ? { remote_item_id: record.remote_item_id } : {}),
     ...(typeof record.remote_space_id === 'string' ? { remote_space_id: record.remote_space_id } : {}),
     ...(typeof record.remote_viewer_url === 'string' ? { remote_viewer_url: record.remote_viewer_url } : {}),
+    ...(typeof record.remote_resource_id === 'string' ? { remote_resource_id: record.remote_resource_id } : {}),
+    ...(typeof record.uploaded_at === 'string' ? { uploaded_at: record.uploaded_at } : {}),
+    ...(typeof record.uploaded_fingerprint === 'string' ? { uploaded_fingerprint: record.uploaded_fingerprint } : {}),
+    ...(typeof record.last_viewed_at === 'string' || record.last_viewed_at === null ? { last_viewed_at: record.last_viewed_at as string | null } : {}),
     visibility,
     shares,
     sharing_dirty: record.sharing_dirty === true,
@@ -562,6 +571,7 @@ export interface TaskArtifactServiceOptions {
   harnessCookie(): string | undefined
   getClient(): PengbaoKnowledgeClient | undefined
   openPath?(path: string): Promise<string>
+  revealPath?(path: string): void
   fetch?: typeof fetch
   now?(): number
   log?(line: string): void
@@ -575,8 +585,11 @@ export interface TaskArtifactService {
   refresh(): Promise<TaskArtifactsResponse>
   list(options?: { refresh?: boolean }): Promise<TaskArtifactsResponse>
   sync(artifactId?: string): Promise<TaskArtifactsResponse>
+  upload(artifactId: string, payload?: { visibility?: TaskArtifactVisibility, shares?: TaskArtifactShareGrant[] }): Promise<TaskArtifactsResponse>
   readArtifact(artifactId: string): Promise<TaskArtifactPreview>
+  readAttachment(artifactId: string): Promise<TaskArtifactAttachment>
   openArtifact(artifactId: string): Promise<{ opened: boolean }>
+  revealArtifact(artifactId: string): Promise<{ revealed: boolean }>
   updateSharing(artifactId: string, payload: { visibility: TaskArtifactVisibility, shares: TaskArtifactShareGrant[] }): Promise<TaskArtifactsResponse>
 }
 
@@ -623,11 +636,24 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
       } catch {
         ledger = emptyLedger()
       }
+      let migrated = false
       for (const artifact of Object.values(ledger.artifacts)) {
-        if (artifact.sync_state === 'syncing') {
-          artifact.sync_state = 'pending'
+        // V3: legacy auto-upload/retry queues stop; unconfirmed artifacts stay local until an explicit upload.
+        if (artifact.sync_state === 'pending' || artifact.sync_state === 'syncing' || artifact.sync_state === 'failed' || artifact.sync_state === 'unsupported') {
+          artifact.sync_state = 'local'
+          artifact.sync_error = undefined
+          artifact.attempts = 0
           artifact.next_retry_at = undefined
+          migrated = true
         }
+        if (artifact.sync_state === 'synced' && artifact.uploaded_fingerprint === undefined) {
+          artifact.uploaded_fingerprint = artifact.fingerprint
+          migrated = true
+        }
+      }
+      if (migrated) {
+        dirty = true
+        void persist()
       }
     })()
     return loaded
@@ -694,13 +720,13 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
     let changed = false
     if (artifact.fingerprint !== fingerprint) {
       if (artifact.fingerprint !== '') {
-        artifact.sync_state = 'pending'
+        artifact.sync_state = artifact.remote_item_id !== undefined || artifact.sync_state === 'synced' || artifact.sync_state === 'outdated' ? 'outdated' : 'local'
         artifact.sync_error = undefined
         artifact.attempts = 0
         artifact.next_retry_at = undefined
         artifact.sha256 = undefined
-      } else if (artifact.sync_state === 'synced' && artifact.sha256 === undefined) {
-        artifact.sync_state = 'pending'
+      } else if (artifact.sync_state === 'synced' && artifact.sha256 === undefined && artifact.remote_item_id !== undefined) {
+        artifact.sync_state = 'outdated'
         artifact.next_retry_at = undefined
       }
       artifact.fingerprint = fingerprint
@@ -807,7 +833,7 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
           updated_at: new Date(0).toISOString(),
           ...(candidate.seq === undefined ? {} : { event_seq: candidate.seq }),
           source: 'artifact',
-          sync_state: 'pending',
+          sync_state: 'local',
           attempts: 0,
           visibility: 'private',
           shares: [],
@@ -862,7 +888,7 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
       if (fingerprint !== artifact.fingerprint && artifact.fingerprint !== '') {
         artifact.fingerprint = fingerprint
         artifact.updated_at = isoFromMs(stats.mtimeMs > 0 ? stats.mtimeMs : now())
-        artifact.sync_state = 'pending'
+        artifact.sync_state = artifact.remote_item_id !== undefined || artifact.sync_state === 'synced' || artifact.sync_state === 'outdated' ? 'outdated' : 'local'
         artifact.sync_error = undefined
         artifact.attempts = 0
         artifact.next_retry_at = undefined
@@ -923,86 +949,65 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
     return { bytes: new Uint8Array(bytes), sha256: createHash('sha256').update(bytes).digest('hex') }
   }
 
-  function markSyncFailure(artifact: StoredArtifact, error: unknown): void {
+  function countPdfPages(bytes: Buffer): number | undefined {
+    const text = bytes.toString('latin1')
+    const matches = text.match(/\/Type\s*\/Page(?!s)\b/g)
+    if (matches === null || matches.length === 0) return undefined
+    return matches.length
+  }
+
+  function markUploadFailure(artifact: StoredArtifact, error: unknown, hadRemote: boolean): void {
     const status = errorStatus(error)
     const message = errorMessage(error)
     artifact.attempts += 1
     artifact.sync_error = message
+    artifact.next_retry_at = null
     if (status === 413 || message.includes('20 MiB')) {
       artifact.sync_state = 'unsupported'
-      artifact.next_retry_at = null
       return
     }
-    if (status === 404 || status === 405 || status === 501) {
-      artifact.sync_error = '平台任务产物接口尚未上线，已加入本地待同步队列，稍后自动重试。'
-      if (artifact.attempts >= MAX_AUTO_ATTEMPTS) {
-        artifact.sync_state = 'failed'
-        artifact.next_retry_at = null
-        return
-      }
-      artifact.sync_state = 'pending'
-      artifact.next_retry_at = isoFromMs(now() + retryDelay(artifact.attempts))
-      return
-    }
-    if (status === 400 || status === 401 || status === 403 || status === 409 || status === 422) {
-      artifact.sync_state = 'failed'
-      artifact.next_retry_at = isoFromMs(now() + retryDelay(artifact.attempts))
-      return
-    }
-    if (artifact.attempts >= MAX_AUTO_ATTEMPTS) {
-      artifact.sync_state = 'failed'
-      artifact.next_retry_at = null
-      return
-    }
-    artifact.sync_state = 'pending'
-    artifact.next_retry_at = isoFromMs(now() + retryDelay(artifact.attempts))
+    // V3: no automatic retry. A failed first upload stays 'failed'; a failed cloud update keeps 'outdated'.
+    artifact.sync_state = hadRemote ? 'outdated' : 'failed'
   }
 
-  async function syncOne(artifact: StoredArtifact, client: PengbaoKnowledgeClient): Promise<void> {
-    if (!artifact.local_available) return
-    if (artifact.sync_state === 'synced' && !artifact.sharing_dirty) return
-    if (artifact.sync_state === 'synced' && artifact.sharing_dirty) {
-      try {
-        if (typeof client.updateTaskArtifactSharing !== 'function') throw new Error('平台任务产物授权接口不可用。')
-        await client.updateTaskArtifactSharing(artifact.artifact_id, {
-          visibility: artifact.visibility,
-          shares: artifact.shares,
-          ...(artifact.remote_item_id === undefined ? {} : { item_id: artifact.remote_item_id })
-        })
-        artifact.sharing_dirty = false
-        artifact.sync_error = undefined
-        artifact.next_retry_at = null
-        dirty = true
-      } catch (error) {
-        artifact.sync_error = `权限同步失败：${errorMessage(error)}`
-        artifact.next_retry_at = isoFromMs(now() + retryDelay(Math.max(1, artifact.attempts)))
-        dirty = true
-      }
-      return
+  async function uploadOne(
+    artifact: StoredArtifact,
+    client: PengbaoKnowledgeClient,
+    payload: { visibility?: TaskArtifactVisibility, shares?: TaskArtifactShareGrant[] } = {}
+  ): Promise<void> {
+    if (!artifact.local_available) {
+      const error = new Error('本地产物文件已移动或删除，无法上传。') as Error & { status?: number }
+      error.status = 404
+      throw error
     }
-    if (artifact.sync_state === 'unsupported') return
-    const nowMs = now()
-    if (artifact.sync_state === 'failed' && artifact.attempts >= MAX_AUTO_ATTEMPTS) return
-    if (artifact.next_retry_at !== undefined && artifact.next_retry_at !== null) {
-      const next = Date.parse(artifact.next_retry_at)
-      if (Number.isFinite(next) && next > nowMs) return
+    if (payload.visibility !== undefined) artifact.visibility = payload.visibility
+    if (payload.shares !== undefined) artifact.shares = payload.shares
+    const hadRemote = artifact.remote_item_id !== undefined
+    if (artifact.size > MAX_UPLOAD_BYTES) {
+      const error = new Error('文件超过 20 MiB 上传限制。') as Error & { status?: number }
+      error.status = 413
+      markUploadFailure(artifact, error, hadRemote)
+      dirty = true
+      await persist()
+      throw error
     }
     artifact.sync_state = 'syncing'
     artifact.sync_error = undefined
     dirty = true
-    let bytes: Uint8Array | undefined
-    let sha256: string | undefined
+    await persist()
     try {
       const file = await hashFile(artifact.path)
-      bytes = file.bytes
-      sha256 = file.sha256
+      const bytes = file.bytes
+      const sha256 = file.sha256
       artifact.sha256 = sha256
       if (artifact.size !== bytes.byteLength) artifact.size = bytes.byteLength
       const response = await client.ingestTaskArtifact({
         artifact_id: artifact.artifact_id,
         task_id: artifact.task_id,
+        session_id: artifact.session_id,
         task_title: artifact.task_title,
         filename: artifact.filename,
+        artifact_name: artifact.filename,
         title: artifact.title,
         ...(artifact.description === undefined ? {} : { description: artifact.description }),
         resource_type: artifact.resource_type,
@@ -1015,6 +1020,9 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
         size: bytes.byteLength,
         created_at: artifact.created_at,
         updated_at: artifact.updated_at,
+        upload_confirmed: true,
+        client: 'desktop',
+        storage_location: 'cloud',
         ...(artifact.event_seq === undefined ? {} : { event_seq: artifact.event_seq }),
         metadata: {
           source: 'task_artifact',
@@ -1025,6 +1033,7 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
           filename: artifact.filename,
           artifact_kind: artifact.artifact_kind,
           mime_type: artifact.mime_type,
+          local_origin: 'desktop',
           ...(artifact.event_seq === undefined ? {} : { event_seq: artifact.event_seq }),
           ...(artifact.description === undefined ? {} : { description: artifact.description })
         },
@@ -1046,46 +1055,46 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
         : typeof response?.viewer_url === 'string' ? response.viewer_url
           : typeof remote?.viewer_url === 'string' ? remote.viewer_url
             : undefined
+      const resourceId = typeof item?.resource_id === 'string' ? item.resource_id
+        : typeof (asRecord(item?.resource)?.id) === 'string' ? String(asRecord(item?.resource)?.id)
+          : typeof response?.resource_id === 'string' ? response.resource_id
+            : undefined
       if (remoteId !== undefined) artifact.remote_item_id = remoteId
       if (spaceId !== undefined) artifact.remote_space_id = spaceId
       if (viewerUrl !== undefined) artifact.remote_viewer_url = viewerUrl
+      if (resourceId !== undefined) artifact.remote_resource_id = resourceId
       artifact.sync_state = 'synced'
       artifact.sync_error = undefined
       artifact.attempts = 0
       artifact.next_retry_at = null
       artifact.sharing_dirty = false
+      artifact.uploaded_fingerprint = artifact.fingerprint
+      artifact.uploaded_at = isoFromMs(now())
       dirty = true
+      await persist()
     } catch (error) {
-      markSyncFailure(artifact, error)
+      markUploadFailure(artifact, error, hadRemote)
       dirty = true
+      await persist()
+      throw error
     }
   }
 
-  async function syncInternal(artifactId?: string): Promise<void> {
+  async function uploadInternal(
+    artifactId: string,
+    payload: { visibility?: TaskArtifactVisibility, shares?: TaskArtifactShareGrant[] } = {}
+  ): Promise<void> {
     await ensureLoaded()
     const client = options.getClient()
-    if (client === undefined) return
-    if (artifactId !== undefined) {
-      const artifact = ledger.artifacts[artifactId]
-      if (artifact === undefined) return
-      artifact.attempts = 0
-      artifact.next_retry_at = undefined
-      if (artifact.sync_state === 'failed' || artifact.sync_state === 'unsupported') {
-        if (artifact.sync_state === 'unsupported' && artifact.size <= MAX_UPLOAD_BYTES) artifact.sync_state = 'pending'
-      }
-      await syncOne(artifact, client)
-      if (dirty) await persist()
-      return
+    if (client === undefined) {
+      const error = new Error('鹏宝账号尚未就绪，请登录后重试。') as Error & { status?: number }
+      error.status = 401
+      throw error
     }
-    const pending = Object.values(ledger.artifacts)
-      .filter(artifact => (artifact.sync_state === 'pending' || artifact.sync_state === 'failed' || (artifact.sync_state === 'synced' && artifact.sharing_dirty)) && artifact.local_available)
-      .sort((a, b) => (Date.parse(a.updated_at) || 0) - (Date.parse(b.updated_at) || 0))
-    for (const artifact of pending) {
-      if (disposed) break
-      await syncOne(artifact, client)
-      if (dirty) await persist()
-    }
-    if (dirty) await persist()
+    const artifact = requireArtifact(artifactId)
+    artifact.attempts = 0
+    artifact.next_retry_at = null
+    await uploadOne(artifact, client, payload)
   }
 
   function tick(): Promise<void> {
@@ -1093,8 +1102,8 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
     if (tickRunning !== undefined) return tickRunning
     tickRunning = (async () => {
       try {
+        // Local archive only: never uploads files or metadata without an explicit user confirmation.
         await refreshInternal()
-        await syncInternal().catch(error => { log(`[task-artifacts] sync failed: ${errorMessage(error)}`) })
       } catch (error) {
         sourceError = errorMessage(error)
       } finally {
@@ -1121,14 +1130,20 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
       created_at: artifact.created_at,
       updated_at: artifact.updated_at,
       source: 'artifact',
-      storage: artifact.sync_state === 'synced' ? 'cloud' : 'local',
+      storage: artifact.remote_item_id !== undefined || artifact.sync_state === 'synced' ? 'cloud' : 'local',
       sync_state: artifact.sync_state,
       ...(artifact.sync_error === undefined ? {} : { sync_error: artifact.sync_error }),
+      ...(artifact.sync_state === 'local' ? { sync_hint: '本机归档，尚未上传到鹏宝数智' } : {}),
+      ...(artifact.sync_state === 'outdated' ? { sync_hint: '本地已修改，更新云端版本后生效' } : {}),
       attempts: artifact.attempts,
       ...(artifact.next_retry_at === undefined ? {} : { next_retry_at: artifact.next_retry_at }),
       ...(artifact.remote_item_id === undefined ? {} : { remote_item_id: artifact.remote_item_id }),
       ...(artifact.remote_space_id === undefined ? {} : { remote_space_id: artifact.remote_space_id }),
       ...(artifact.remote_viewer_url === undefined ? {} : { remote_viewer_url: artifact.remote_viewer_url }),
+      ...(artifact.remote_resource_id === undefined ? {} : { remote_resource_id: artifact.remote_resource_id }),
+      ...(artifact.uploaded_at === undefined ? {} : { uploaded_at: artifact.uploaded_at }),
+      ...(artifact.uploaded_fingerprint === undefined ? {} : { uploaded_fingerprint: artifact.uploaded_fingerprint }),
+      ...(artifact.last_viewed_at === undefined ? {} : { last_viewed_at: artifact.last_viewed_at }),
       visibility: artifact.visibility,
       shares: artifact.shares,
       sharing_dirty: artifact.sharing_dirty,
@@ -1215,9 +1230,15 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
       return snapshot()
     },
     async sync(artifactId) {
-      await ensureLoaded()
+      if (artifactId === undefined || artifactId === '') {
+        await ensureLoaded()
+        return snapshot()
+      }
+      return await this.upload(artifactId)
+    },
+    async upload(artifactId, payload = {}) {
       if (syncing !== undefined) await syncing
-      syncing = syncInternal(artifactId).finally(() => { syncing = undefined })
+      syncing = uploadInternal(artifactId, payload).finally(() => { syncing = undefined })
       await syncing
       return snapshot()
     },
@@ -1231,6 +1252,9 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
         error.status = 404
         throw error
       }
+      artifact.last_viewed_at = isoFromMs(now())
+      dirty = true
+      void persist()
       if (stats.size > MAX_PREVIEW_BYTES) {
         const error = new Error('文件过大，无法内嵌预览，请使用系统应用打开。') as Error & { status?: number }
         error.status = 413
@@ -1243,7 +1267,8 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
         return { artifact_id: artifact.artifact_id, filename: artifact.filename, contentType: 'text/html', kind: 'html', text: bytes.toString('utf8'), size: bytes.byteLength }
       }
       if (ext === '.pdf') {
-        return { artifact_id: artifact.artifact_id, filename: artifact.filename, contentType: 'application/pdf', kind: 'pdf', base64: bytes.toString('base64'), size: bytes.byteLength }
+        const pages = countPdfPages(bytes)
+        return { artifact_id: artifact.artifact_id, filename: artifact.filename, contentType: 'application/pdf', kind: 'pdf', base64: bytes.toString('base64'), size: bytes.byteLength, ...(pages === undefined ? {} : { pages }) }
       }
       if (artifact.artifact_kind === 'image') {
         return { artifact_id: artifact.artifact_id, filename: artifact.filename, contentType, kind: 'image', base64: bytes.toString('base64'), size: bytes.byteLength }
@@ -1253,6 +1278,44 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
         return { artifact_id: artifact.artifact_id, filename: artifact.filename, contentType, kind: 'text', text, size: bytes.byteLength }
       }
       return { artifact_id: artifact.artifact_id, filename: artifact.filename, contentType, kind: 'binary', size: bytes.byteLength }
+    },
+    async readAttachment(artifactId) {
+      await ensureLoaded()
+      const artifact = requireArtifact(artifactId)
+      let stats
+      try { stats = await lstat(artifact.path) } catch { stats = undefined }
+      if (stats === undefined || !stats.isFile()) {
+        const error = new Error('本地产物文件已移动或删除。') as Error & { status?: number }
+        error.status = 404
+        throw error
+      }
+      if (stats.size > MAX_UPLOAD_BYTES) {
+        const error = new Error('文件超过 20 MiB 附件限制。') as Error & { status?: number }
+        error.status = 413
+        throw error
+      }
+      const bytes = await readFile(artifact.path)
+      return {
+        artifact_id: artifact.artifact_id,
+        filename: artifact.filename,
+        mime_type: previewContentType(artifact.filename, artifact.mime_type),
+        size: bytes.byteLength,
+        data_base64: bytes.toString('base64')
+      }
+    },
+    async revealArtifact(artifactId) {
+      await ensureLoaded()
+      const artifact = requireArtifact(artifactId)
+      let stats
+      try { stats = await lstat(artifact.path) } catch { stats = undefined }
+      if (stats === undefined || !stats.isFile()) {
+        const error = new Error('本地产物文件已移动或删除。') as Error & { status?: number }
+        error.status = 404
+        throw error
+      }
+      if (options.revealPath === undefined) throw new Error('当前环境不支持在文件夹中显示。')
+      options.revealPath(artifact.path)
+      return { revealed: true }
     },
     async openArtifact(artifactId) {
       await ensureLoaded()
@@ -1298,17 +1361,40 @@ export function createTaskArtifactService(options: TaskArtifactServiceOptions): 
         })
       }
       const artifact = requireArtifact(artifactId)
+      if (artifact.remote_item_id === undefined) {
+        const error = new Error('请先上传到鹏宝数智，再设置分享范围。') as Error & { status?: number }
+        error.status = 428
+        throw error
+      }
+      const client = options.getClient()
+      if (client === undefined) {
+        const error = new Error('鹏宝账号尚未就绪，请登录后重试。') as Error & { status?: number }
+        error.status = 401
+        throw error
+      }
+      if (typeof client.updateTaskArtifactSharing !== 'function') {
+        const error = new Error('平台任务产物授权接口不可用。') as Error & { status?: number }
+        error.status = 501
+        throw error
+      }
+      try {
+        await client.updateTaskArtifactSharing(artifact.artifact_id, {
+          visibility: payload.visibility,
+          shares,
+          item_id: artifact.remote_item_id
+        })
+      } catch (error) {
+        artifact.sync_error = errorMessage(error)
+        dirty = true
+        await persist()
+        throw error
+      }
       artifact.visibility = payload.visibility
       artifact.shares = shares
-      artifact.sharing_dirty = true
+      artifact.sharing_dirty = false
+      artifact.sync_error = undefined
       dirty = true
       await persist()
-      const client = options.getClient()
-      if (client !== undefined && artifact.sync_state === 'synced') {
-        if (syncing !== undefined) await syncing
-        syncing = syncInternal(undefined).finally(() => { syncing = undefined })
-        await syncing
-      }
       return snapshot()
     }
   }
