@@ -44,7 +44,10 @@ function fixture({ stored, port = 1234 }: { stored?: { port: number; token: stri
     pengbaoSecretStore: () => ({}),
     createManualEndpointStore: () => endpointStore,
     createPengbaoKnowledgeClient: () => ({ updateToken: () => {} }),
-    createPengbaoEcombusBindingClient: () => ({ updateToken: () => {} })
+    createPengbaoEcombusBindingClient: () => ({ updateToken: () => {} }),
+    createPengbaoEcombusActionsClient: () => ({ updateToken: () => {} }),
+    ecombusActionConfirmations: { clear: vi.fn() },
+    injectEcombusConfirmationArguments: (_confirmations: unknown, _toolName: string, args: unknown) => args
   }
   const activate: ConstructorParameters<typeof PengbaoAccountController>[0]['activate'] =
     runInNewContext(code + ';activateAccount', context)
