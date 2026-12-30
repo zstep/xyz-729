@@ -207,6 +207,109 @@ export interface KnowledgeRawContent {
   size: number
 }
 
+
+/** Task/artifact sync contracts shared by the desktop main process and library UI. */
+
+export type TaskArtifactSyncState = 'pending' | 'syncing' | 'synced' | 'failed' | 'unsupported'
+export type TaskArtifactStorage = 'local' | 'cloud'
+export type TaskArtifactVisibility = 'private' | 'shared' | 'public'
+export type TaskArtifactKind = 'html' | 'image' | 'pdf' | 'report' | 'document' | 'file'
+export type TaskArtifactShareType = 'user' | 'team' | 'organization' | 'link'
+
+export interface TaskArtifactShareGrant {
+  share_type: TaskArtifactShareType | string
+  target_id: string
+  label?: string
+  share_url?: string
+}
+
+export interface TaskArtifact {
+  artifact_id: string
+  task_id: string
+  session_id?: string
+  task_title: string
+  filename: string
+  title: string
+  description?: string
+  resource_type: string
+  artifact_kind: TaskArtifactKind | string
+  mime_type: string
+  size: number
+  sha256?: string
+  created_at: string
+  updated_at: string
+  source: 'artifact'
+  storage: TaskArtifactStorage
+  sync_state: TaskArtifactSyncState | string
+  sync_error?: string
+  attempts?: number
+  next_retry_at?: string | null
+  remote_item_id?: string
+  remote_space_id?: string
+  remote_viewer_url?: string
+  visibility: TaskArtifactVisibility | string
+  shares: TaskArtifactShareGrant[]
+  sharing_dirty?: boolean
+  event_seq?: number
+  local_available: boolean
+}
+
+export interface TaskArtifactGroup {
+  task_id: string
+  task_title: string
+  updated_at: string
+  running?: boolean
+  artifacts: TaskArtifact[]
+}
+
+export interface TaskArtifactSummary {
+  total: number
+  synced: number
+  pending: number
+  failed: number
+  unsupported: number
+  missing: number
+}
+
+export interface TaskArtifactsResponse {
+  tasks: TaskArtifactGroup[]
+  artifacts: TaskArtifact[]
+  summary: TaskArtifactSummary
+  sync_available: boolean
+  source_error?: string
+}
+
+export interface TaskArtifactPreview {
+  artifact_id: string
+  filename: string
+  contentType: string
+  kind: 'text' | 'html' | 'image' | 'pdf' | 'binary'
+  text?: string
+  base64?: string
+  size: number
+}
+
+export interface TaskArtifactIngestPayload {
+  artifact_id: string
+  task_id: string
+  task_title: string
+  filename: string
+  title: string
+  description?: string
+  resource_type: string
+  artifact_kind: string
+  mime_type: string
+  source: 'artifact'
+  visibility: TaskArtifactVisibility
+  shares: TaskArtifactShareGrant[]
+  sha256: string
+  size: number
+  created_at: string
+  updated_at: string
+  event_seq?: number
+  metadata?: Record<string, unknown>
+}
+
 export interface KnowledgeRequestPayloads {
   'spaces.list': { kind?: string, project?: string, q?: string, include_archived?: boolean }
   'spaces.create': { name: string, kind: string, description?: string, project?: string, team_id?: string }
@@ -279,6 +382,15 @@ export interface KnowledgeRequestPayloads {
     metadata?: Record<string, unknown>
   }
   'projects.list': Record<string, never>
+  'artifacts.list': { refresh?: boolean }
+  'artifacts.read': { artifactId: string }
+  'artifacts.open': { artifactId: string }
+  'artifacts.sync': { artifactId?: string }
+  'artifacts.share': {
+    artifactId: string
+    visibility: TaskArtifactVisibility
+    shares?: TaskArtifactShareGrant[]
+  }
 }
 
 export type KnowledgeAction = keyof KnowledgeRequestPayloads
@@ -300,7 +412,12 @@ export const KNOWLEDGE_ACTIONS: readonly KnowledgeAction[] = [
   'search',
   'ask',
   'save',
-  'projects.list'
+  'projects.list',
+  'artifacts.list',
+  'artifacts.read',
+  'artifacts.open',
+  'artifacts.sync',
+  'artifacts.share'
 ]
 
 export type KnowledgeIpcResult<T = unknown> =

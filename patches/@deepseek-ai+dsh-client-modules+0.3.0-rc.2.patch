@@ -106,3 +106,26 @@ index d358809..5fb946b 100644
  			baseline
  		});
  		return true;
+@@ -1397,12 +1420,15 @@
+ 		if (!existsSync(clientPath)) return void 0;
+ 		const sourceMapUrl = chunkMapReference(fileName, record.entry.rev);
+-		const resource = async () => ({
+-			id: record.entry.id,
+-			rev: record.entry.rev,
+-			clientPath,
+-			fileName,
+-			bundle: await readFile(clientPath)
+-		});
++		const resource = async () => {
++			const bundle = await readFile(clientPath);
++			return {
++				id: record.entry.id,
++				rev: record.entry.rev,
++				clientPath,
++				fileName,
++				bundle: () => bundle
++			};
++		};
+ 		const response = sourceMap ? {
+ 			body: lazyBody(async () => buildComboSourceMap([await resource()], this.readSourceMap, fileName)),
+ 			contentType: "application/json; charset=utf-8"

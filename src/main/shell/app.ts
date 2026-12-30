@@ -38,6 +38,7 @@ import {
 } from '../enterprise/ecombus-actions'
 import { createKnowledgePluginKeyStore, ensureKnowledgePluginKey, revokeKnowledgePluginKey } from '../enterprise/knowledge-plugin-key'
 import { createKnowledgeIpc } from './knowledge-ipc'
+import { createTaskArtifactService } from '../enterprise/task-artifacts'
 import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
 import { createEcombusBindingIpc } from './ecombus-binding-ipc'
 import { createEcombusActionsIpc } from './ecombus-actions-ipc'
@@ -257,6 +258,7 @@ let accountClient: PengbaoClient | undefined
 let accountGateway: PengbaoGateway | undefined
 let knowledgeClient: PengbaoKnowledgeClient | undefined
 let knowledgePluginKey: string | undefined
+let stopTaskArtifactService: (() => Promise<void>) | undefined
 let ecombusBindingClient: PengbaoEcombusBindingClient | undefined
 let ecombusActionsClient: PengbaoEcombusActionsClient | undefined
 /** User-confirmed action credentials stay in Main until the MCP execute_action call. */
@@ -455,7 +457,9 @@ async function deactivateAccount(): Promise<void> {
             new Promise<void>(resolve => { const timer = setTimeout(resolve, 5_000); timer.unref?.() })
           ])
         }
-        await Promise.all([gateway?.stop(), stopLanBridge?.()])
+        const stopArtifacts = typeof stopTaskArtifactService === 'function' ? stopTaskArtifactService : undefined
+        if (typeof stopTaskArtifactService !== 'undefined') stopTaskArtifactService = undefined
+        await Promise.all([stopArtifacts?.(), gateway?.stop(), stopLanBridge?.()])
         stopLanBridge = undefined
         if (home !== undefined) {
           await removePengbaoProviderOverlay(home)
@@ -1764,7 +1768,18 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
-  const knowledgeIpc = createKnowledgeIpc(() => knowledgeClient)
+  const taskArtifactService = safeMode || knowledgeClient === undefined ? undefined : createTaskArtifactService({
+    storagePath: join(dirname(accountHome()), 'task-artifacts.json'),
+    harnessUrl: () => loopbackHarnessOrigin(hostUrl()),
+    harnessCookie: () => hostSessionCookie(hostCookie()),
+    getClient: () => knowledgeClient,
+    openPath: path => shell.openPath(path),
+    log: line => { console.warn(line); harnessLog.note(line) }
+  })
+  if (taskArtifactService !== undefined) {
+    stopTaskArtifactService = () => taskArtifactService.stop()
+  }
+  const knowledgeIpc = createKnowledgeIpc(() => knowledgeClient, taskArtifactService === undefined ? {} : { artifacts: taskArtifactService })
   ipcMain.removeHandler(DESKTOP_IPC.knowledgeRequest)
   ipcMain.handle(DESKTOP_IPC.knowledgeRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)
@@ -2378,6 +2393,7 @@ let rewriteLoopbackSockets = true
     }
     void mobileBridge.start().catch((error: unknown) => { console.error(error) })
   }
+  if (taskArtifactService !== undefined) taskArtifactService.start()
   const opened = await loadDesktopPage(window, `${SCHEME}://app/`)
   mark(opened ? 'app page opened' : 'app page failed')
   if (!opened) {
