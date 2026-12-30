@@ -78,17 +78,39 @@ export async function readGeneratedWorkspaceImage(root, sha, signal) {
   } finally { await file.close() }
 }
 
+const MAX_PNG_DOWNSCALE_ATTEMPTS = 6
+
 export async function normalizeImage(raw) {
   const sharp = await loadSharp()
   try {
-    const image = sharp(raw, { limitInputPixels: 64_000_000, failOn: 'warning', animated: false })
+    const options = { limitInputPixels: 64_000_000, failOn: 'warning', animated: false }
+    const image = sharp(raw, options)
     const meta = await image.metadata()
     if (!['png', 'jpeg', 'webp'].includes(meta.format) || (meta.pages ?? 1) > 1 || meta.width > 8192 || meta.height > 8192) throw new Error('unsupported image')
-    // The Office asset preserves alpha and full resolution; attachment storage may
-    // independently compress the preview. Never label a normalized WebP as PNG.
-    const { data, info } = await image.rotate().toColourspace('srgb').png().toBuffer({ resolveWithObject: true })
-    if (data.length > MAX_IMAGE_BYTES) throw new ImageError('TOO_LARGE', 'The normalized image exceeds 20 MB.')
-    return { data, width: info.width, height: info.height }
+    // The Office asset preserves alpha and full resolution when it fits; attachment
+    // storage may independently compress the preview. Never label a normalized
+    // WebP as PNG. A detailed 4K image can exceed the asset budget as lossless PNG
+    // even when the provider's compressed source fit, so fall back to stronger
+    // lossless compression and then proportional downscaling instead of failing.
+    const normalized = () => sharp(raw, options).rotate().toColourspace('srgb')
+    const encoded = await image.rotate().toColourspace('srgb').png().toBuffer({ resolveWithObject: true })
+    if (encoded.data.length <= MAX_IMAGE_BYTES) return { data: encoded.data, width: encoded.info.width, height: encoded.info.height }
+    const compact = await normalized().png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer({ resolveWithObject: true })
+    if (compact.data.length <= MAX_IMAGE_BYTES) return { data: compact.data, width: compact.info.width, height: compact.info.height }
+    const smallest = compact.data.length <= encoded.data.length ? compact : encoded
+    const baseWidth = smallest.info.width
+    const baseHeight = smallest.info.height
+    let scale = Math.min(0.95, Math.sqrt((MAX_IMAGE_BYTES * 0.95) / smallest.data.length))
+    for (let attempt = 0; attempt < MAX_PNG_DOWNSCALE_ATTEMPTS; attempt++) {
+      const width = Math.max(1, Math.floor(baseWidth * scale))
+      const height = Math.max(1, Math.floor(baseHeight * scale))
+      const resized = await normalized().resize({ width, height, fit: 'fill' }).png().toBuffer({ resolveWithObject: true })
+      if (resized.data.length <= MAX_IMAGE_BYTES) return { data: resized.data, width: resized.info.width, height: resized.info.height }
+      // PNG size scales roughly with pixel count; keep a margin and guarantee
+      // forward progress even if the estimate was optimistic.
+      scale *= Math.min(0.95, Math.sqrt((MAX_IMAGE_BYTES * 0.95) / resized.data.length))
+    }
+    throw new ImageError('TOO_LARGE', 'The normalized image exceeds 20 MB.')
   } catch (error) {
     if (error instanceof ImageError) throw error
     throw new ImageError('IMAGE', 'The provider returned an unsupported or damaged image.', 502)

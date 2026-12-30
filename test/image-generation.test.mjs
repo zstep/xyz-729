@@ -15,7 +15,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import sharp from 'sharp'
 import { apply, CONFIGURED_IMAGE_PROMPT, IMAGE_PROMPT_SECTION, imageEditTool, imageTool, UNCONFIGURED_IMAGE_PROMPT } from '../packages/dsh-image-generation/index.js'
 import { createSettings } from '../packages/dsh-image-generation/lib/settings.js'
-import { DEFAULTS, MODEL_CATALOG, generate, generationBody, ImageError, profile, readBounded, validateConnection } from '../packages/dsh-image-generation/lib/provider.js'
+import { DEFAULTS, MAX_IMAGE_BYTES, MODEL_CATALOG, generate, generationBody, ImageError, profile, readBounded, validateConnection } from '../packages/dsh-image-generation/lib/provider.js'
 import { normalizeImage } from '../packages/dsh-image-generation/lib/assets.js'
 import { materialize } from '../packages/dsh-image-generation/lib/storage.js'
 import { previewImage, imageResult } from '../packages/dsh-image-generation/lib/preview.js'
@@ -520,6 +520,26 @@ describe('image tool and durable Office assets', () => {
     await rm(target); await symlink(path.join(workspace, 'absent'), target)
     await expect(materialize(workspace, image.data)).rejects.toThrow()
     await expect(normalizeImage(Buffer.from('not a PNG'))).rejects.toMatchObject({ code: 'IMAGE' })
+  })
+  it('downscales a detailed image whose normalized PNG exceeds 20 MB while keeping the PNG contract', async () => {
+    const width = 3200; const height = 2400
+    const raw = Buffer.alloc(width * height * 3)
+    let seed = 123456789
+    for (let index = 0; index < raw.length; index++) {
+      seed = (seed * 1103515245 + 12345) >>> 0
+      raw[index] = (seed >>> 16) & 255
+    }
+    // A noisy 4:3 JPEG fits the provider limit but expands past 20 MiB as PNG.
+    const source = await sharp(raw, { raw: { width, height, channels: 3 } }).jpeg({ quality: 92 }).toBuffer()
+    expect(source.length).toBeLessThan(MAX_IMAGE_BYTES)
+    expect((await sharp(source).png({ compressionLevel: 9 }).toBuffer()).length).toBeGreaterThan(MAX_IMAGE_BYTES)
+    const image = await normalizeImage(source)
+    expect(image.data.length).toBeLessThanOrEqual(MAX_IMAGE_BYTES)
+    expect(image.width).toBeLessThan(width)
+    expect(image.height).toBeLessThan(height)
+    expect(image.width).toBeGreaterThan(width * 0.8)
+    expect(Math.abs(image.width / image.height - width / height)).toBeLessThan(0.01)
+    expect(await sharp(image.data).metadata()).toMatchObject({ format: 'png', width: image.width, height: image.height })
   })
   async function mountPlugin(fixture, routes = []) {
     const plugin = fixture.ctx.plugin({ inject: ['skills', 'systemPrompt', 'tools'], apply: ctx => apply({
