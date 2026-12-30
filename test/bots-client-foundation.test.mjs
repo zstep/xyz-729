@@ -507,6 +507,61 @@ describe('built client plugin', () => {
     expect(localeDispose).toHaveBeenCalledOnce()
   })
 
+  it('waits for first-use Workspace initialization before starting the Bot store', async () => {
+    const document = createFakeDocument()
+    const { client, fetch } = loadClient(document)
+    const { ctx, cleanup } = createContext(document)
+    let resolveDefault
+    let signal
+    const initializeDefault = vi.fn(invocationSignal => {
+      signal = invocationSignal
+      return new Promise(resolve => {
+        resolveDefault = resolve
+      })
+    })
+    ctx.get = vi.fn(name => (name === 'workspaces' ? { initializeDefault } : undefined))
+    try {
+      client.apply(ctx)
+      expect(initializeDefault).toHaveBeenCalledOnce()
+      expect(typeof signal?.aborted).toBe('boolean')
+      await Promise.resolve()
+      expect(fetch.mock.calls.some(([url]) => String(url) === '/api/bot')).toBe(false)
+      resolveDefault({ workspaceId: 'default-workspace' })
+      await vi.waitFor(() => {
+        expect(fetch.mock.calls.some(([url]) => String(url) === '/api/bot')).toBe(true)
+      })
+    } finally {
+      cleanup()
+    }
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('does not start the Bot store when cleaned up while default Workspace initialization is pending', async () => {
+    const document = createFakeDocument()
+    const { client, fetch } = loadClient(document)
+    const { ctx, cleanup } = createContext(document)
+    let resolveDefault
+    let signal
+    ctx.get = vi.fn(name => (name === 'workspaces'
+      ? {
+          initializeDefault: invocationSignal => {
+            signal = invocationSignal
+            return new Promise(resolve => {
+              resolveDefault = resolve
+            })
+          }
+        }
+      : undefined))
+    client.apply(ctx)
+    expect(typeof signal?.aborted).toBe('boolean')
+    cleanup()
+    expect(signal?.aborted).toBe(true)
+    resolveDefault({ workspaceId: 'default-workspace' })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(fetch.mock.calls.some(([url]) => String(url) === '/api/bot')).toBe(false)
+  })
+
   it('does not duplicate an existing style element and removes it on cleanup', () => {
     const existing = { id: BOTS_STYLE_ID, textContent: 'existing', remove: vi.fn() }
     const document = createFakeDocument({ existing })

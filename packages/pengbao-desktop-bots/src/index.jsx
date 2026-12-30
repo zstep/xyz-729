@@ -26,6 +26,24 @@ let workspaceUi = null
 let botsStore = null
 let botsShell = null
 
+function optionalService(ctx, name) {
+  try {
+    if (typeof ctx?.get === 'function') {
+      const value = ctx.get(name)
+      if (value !== undefined && value !== null) return value
+    }
+  } catch {
+    // Fall through to the direct service property.
+  }
+  try {
+    const value = ctx?.[name]
+    if (value !== undefined && value !== null) return value
+  } catch {
+    // Service property access failed; treat it as unavailable.
+  }
+  return null
+}
+
 function mountStyle(id, css) {
   if (typeof document === 'undefined') return () => {}
   const existing = document.getElementById(id)
@@ -274,13 +292,43 @@ export function apply(ctx) {
   }, 'pengbao-bot: notice feed')
 
   ctx.effect(() => {
-    store.start()
-    try {
-      sessionScope.refreshFromState(runtime)
-    } catch {
-      // The state fallback is always silent.
+    let disposed = false
+    let started = false
+    const abort = typeof AbortController === 'function' ? new AbortController() : null
+    const start = () => {
+      if (disposed || started) return
+      started = true
+      store.start()
+      try {
+        sessionScope.refreshFromState(runtime)
+      } catch {
+        // The state fallback is always silent.
+      }
+    }
+    // Prepare the first-use Workspace before Bot bootstrap can create the
+    // first cwd-only Bot Session. Once a Session exists, the Host no longer
+    // treats the profile as fresh and the desktop opens with no Workspace.
+    const workspaces = optionalService(ctx, 'workspaces')
+    let prepared = null
+    if (workspaces && typeof workspaces.initializeDefault === 'function') {
+      try {
+        prepared = workspaces.initializeDefault(abort?.signal)
+      } catch {
+        prepared = null
+      }
+    }
+    if (prepared && typeof prepared.then === 'function') {
+      Promise.resolve(prepared).then(start, () => {
+        // A failed default Workspace must not disable the Bot runtime; the
+        // Workspace UI reports its own initialization failure.
+        start()
+      })
+    } else {
+      start()
     }
     return () => {
+      disposed = true
+      abort?.abort()
       store.stop()
       notifier.dispose()
       sessionScope.dispose()

@@ -1,8 +1,43 @@
 diff --git a/node_modules/@deepseek-ai/dsh-workspace/lib/index.js b/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
-index aef56ee..4cdecb5 100644
+index aef56ee..dd897c2 100644
 --- a/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
-@@ -652,6 +652,26 @@ var WorkspaceRegistry = class WorkspaceRegistry extends Service {
+@@ -482,9 +482,11 @@ var WorkspaceRegistry = class WorkspaceRegistry extends Service {
+ 		return await this.enqueueOperation(() => this.createCanonical(canonical, title));
+ 	}
+ 	/**
+-	* Initialize the default Workspace only while both the registry and Session
+-	* history are empty. Repeated requests reuse its durable identity; deleting
+-	* that registration permanently disables automatic creation.
++	* Initialize the default Workspace only while the Workspace registry is
++	* empty. Existing Session history does not block first-use registration:
++	* Bot bootstrap can persist a cwd-only Bot Session before first use. Repeated
++	* requests reuse its durable identity; deleting that registration permanently
++	* disables automatic creation.
+ 	* @param resolveDirectory - resolve the absolute directory; called only for
+ 	* eligible creation, inside the registry mutation queue. Missing directories
+ 	* are created recursively before registration, and the initial title is the
+@@ -497,14 +499,15 @@ var WorkspaceRegistry = class WorkspaceRegistry extends Service {
+ 		return this.enqueueOperation(async () => {
+ 			const state = this.requireState();
+ 			if (state.defaultWorkspaceId !== void 0) return this.entities.get(state.defaultWorkspaceId);
+-			const sessions = this.ctx.get("sessions");
+-			if (sessions === void 0) throw new Error("default Workspace initialization requires the Session store");
+-			if (state.workspaceIds.length > 0 || state.archivedSessionIds.length > 0 || sessions.list().length > 0 || (await this.listStoredHeaders()).length > 0) return void 0;
++			// PengBao desktop: a Bot can persist a cwd-only Session before first-use
++			// Workspace initialization. defaultWorkspaceId still permanently disables
++			// recreation after deletion, but Session history no longer blocks a fresh
++			// or previously broken profile from receiving its default Workspace.
++			if (state.workspaceIds.length > 0) return void 0;
+ 			const path = await resolveDirectory();
+ 			if (!fullyQualifiedWorkspacePath(path)) throw new TypeError(`Workspace path is not fully qualified: '${path}'`);
+ 			await mkdir(path, { recursive: true });
+ 			const canonical = await realpathNormalize(path);
+-			if ((await this.listStoredHeaders()).length > 0 || sessions.list().length > 0) return void 0;
+ 			return this.createCanonical(canonical, defaultWorkspaceTitle(path), true);
+ 		});
+ 	}
+@@ -652,6 +655,26 @@ var WorkspaceRegistry = class WorkspaceRegistry extends Service {
  			return candidates;
  		});
  	}
@@ -30,10 +65,25 @@ index aef56ee..4cdecb5 100644
  	* Unarchive one session durably by dropping it from the registry-global
  	* archive set; the accounting slot was never touched, so the session
 diff --git a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts
-index 7b15fd2..fe7e0c2 100644
+index 7b15fd2..b75cc28 100644
 --- a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts
-@@ -264,6 +264,8 @@ export declare class WorkspaceRegistry extends Service {
+@@ -197,9 +197,11 @@ export declare class WorkspaceRegistry extends Service {
+      */
+     create(path: string, title?: string): Promise<Workspace>;
+     /**
+-     * Initialize the default Workspace only while both the registry and Session
+-     * history are empty. Repeated requests reuse its durable identity; deleting
+-     * that registration permanently disables automatic creation.
++     * Initialize the default Workspace only while the Workspace registry is
++     * empty. Existing Session history does not block first-use registration:
++     * Bot bootstrap can persist a cwd-only Bot Session before first use. Repeated
++     * requests reuse its durable identity; deleting that registration permanently
++     * disables automatic creation.
+      * @param resolveDirectory - resolve the absolute directory; called only for
+      * eligible creation, inside the registry mutation queue. Missing directories
+      * are created recursively before registration, and the initial title is the
+@@ -264,6 +266,8 @@ export declare class WorkspaceRegistry extends Service {
       * @returns resolution after durability, any stop requests, and follow-up admission.
       */
      archiveSession(sessionId: SessionId, options?: ArchiveSessionOptions): Promise<void>;
@@ -43,10 +93,51 @@ index 7b15fd2..fe7e0c2 100644
       * Archive every unarchived Session the Workspace accounts, in one durable
       * write that also drops those Sessions' pins. Archived members, the Workspace
 diff --git a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js
-index 605db7e..4d1da53 100644
+index 605db7e..6cb62dd 100644
 --- a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js
 +++ b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js
-@@ -411,6 +411,31 @@ export class WorkspaceRegistry extends Service {
+@@ -226,9 +226,11 @@ export class WorkspaceRegistry extends Service {
+         return await this.enqueueOperation(() => this.createCanonical(canonical, title));
+     }
+     /**
+-     * Initialize the default Workspace only while both the registry and Session
+-     * history are empty. Repeated requests reuse its durable identity; deleting
+-     * that registration permanently disables automatic creation.
++     * Initialize the default Workspace only while the Workspace registry is
++     * empty. Existing Session history does not block first-use registration:
++     * Bot bootstrap can persist a cwd-only Bot Session before first use. Repeated
++     * requests reuse its durable identity; deleting that registration permanently
++     * disables automatic creation.
+      * @param resolveDirectory - resolve the absolute directory; called only for
+      * eligible creation, inside the registry mutation queue. Missing directories
+      * are created recursively before registration, and the initial title is the
+@@ -242,20 +244,17 @@ export class WorkspaceRegistry extends Service {
+             const state = this.requireState();
+             if (state.defaultWorkspaceId !== undefined)
+                 return this.entities.get(state.defaultWorkspaceId);
+-            const sessions = this.ctx.get('sessions');
+-            if (sessions === undefined)
+-                throw new Error('default Workspace initialization requires the Session store');
+-            if (state.workspaceIds.length > 0 || state.archivedSessionIds.length > 0
+-                || sessions.list().length > 0 || (await this.listStoredHeaders()).length > 0)
++            // PengBao desktop: a Bot can persist a cwd-only Session before first-use
++            // Workspace initialization. defaultWorkspaceId still permanently disables
++            // recreation after deletion, but Session history no longer blocks a fresh
++            // or previously broken profile from receiving its default Workspace.
++            if (state.workspaceIds.length > 0)
+                 return undefined;
+             const path = await resolveDirectory();
+             if (!fullyQualifiedWorkspacePath(path))
+                 throw new TypeError(`Workspace path is not fully qualified: '${path}'`);
+             await mkdir(path, { recursive: true });
+             const canonical = await realpathNormalize(path);
+-            // A Session can start outside the registry queue while directory preparation awaits I/O.
+-            if ((await this.listStoredHeaders()).length > 0 || sessions.list().length > 0)
+-                return undefined;
+             return this.createCanonical(canonical, defaultWorkspaceTitle(path), true);
+         });
+     }
+@@ -411,6 +410,31 @@ export class WorkspaceRegistry extends Service {
              return candidates;
          });
      }
