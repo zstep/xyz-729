@@ -165,7 +165,10 @@ describe('vendored bot UI bundle contract', () => {
     expect(host).toContain('export function apply()')
 
     const root = await readJson(join(projectRoot, 'package.json'))
-    expect(root.version).toBe('0.16.0+pengbao.19')
+    const lock = await readJson(join(projectRoot, 'package-lock.json'))
+    expect(root.version).toMatch(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u)
+    expect(lock.version).toBe(root.version)
+    expect(lock.packages?.['']?.version).toBe(root.version)
     expect(root.dependencies['pengbao-desktop-bot-ui']).toBe('file:packages/pengbao-desktop-bot-ui')
     for (const script of ['bot:ui:vendor', 'bot:ui:prepare']) {
       expect(root.scripts[script]).toMatch(/^node scripts\/bot\//u)
