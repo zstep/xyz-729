@@ -77,7 +77,7 @@ packages:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
   ds-bot@file:../../../vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz:
-    resolution: {integrity: sha512-iJ+w+3XKmmTQ1e4Q2M2vMTzcq6c2lRaS4G14l054byP1jdAqVFsVwC25fLsCt5aOzaJs0dosXBYZ0q56s+A53w==, tarball: file:../../../vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz}
+    resolution: {integrity: sha512-FyH+YNBVbXaiY0oMc6N+NHySIAvQKw/HiQz5c1LxVbwRLaovCRgnolyAPb9tbYbBB92X5MyDRUeNE/bJXgBkOg==, tarball: file:../../../vendor/pengbao-bot/pengbao-bot-host-0.4.15.tgz}
     version: 0.4.15
     hasBin: true
     peerDependencies:
@@ -118,8 +118,8 @@ packages:
     resolution: {integrity: sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==}
     engines: {node: '>=0.12'}
 
-  eventsource-parser@3.1.1:
-    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
+  eventsource-parser@3.1.2:
+    resolution: {integrity: sha512-/5t4SYyW9BKNYLq0xUpyZlEILwcKHo60oz4fQWIUuLiWuP1rCOfEj+yKX2Yby2dgwFW+Uz3mGPN+VUKIXq+FYA==}
     engines: {node: '>=18.0.0'}
 
   eventsource@3.0.7:
@@ -344,7 +344,7 @@ snapshots:
       '@modelcontextprotocol/core': 2.4.0
       cross-spawn: 7.1.2
       eventsource: 3.0.7
-      eventsource-parser: 3.1.1
+      eventsource-parser: 3.1.2
       jose: 6.3.1
       pkce-challenge: 5.0.2
       zod: 4.6.7
@@ -425,11 +425,11 @@ snapshots:
 
   entities@7.0.1: {}
 
-  eventsource-parser@3.1.1: {}
+  eventsource-parser@3.1.2: {}
 
   eventsource@3.0.7:
     dependencies:
-      eventsource-parser: 3.1.1
+      eventsource-parser: 3.1.2
 
   he@1.2.0: {}
 
