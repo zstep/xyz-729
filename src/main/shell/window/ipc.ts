@@ -45,6 +45,7 @@ export const DESKTOP_IPC = {
   knowledgeRequest: 'pengbao-desktop:knowledge-request',
   knoxMailRequest: 'pengbao-desktop:knox-mail-request',
   ecombusBindingRequest: 'pengbao-desktop:ecombus-binding-request',
+  utoperBindingRequest: 'pengbao-desktop:utoper-binding-request',
   ecombusActionsRequest: 'pengbao-desktop:ecombus-actions-request',
   windowFullscreen: 'pengbao-desktop:window-fullscreen',
   windowsAppearance: 'pengbao-desktop:windows-appearance',

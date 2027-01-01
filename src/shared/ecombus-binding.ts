@@ -1,5 +1,17 @@
 /** Shared contracts for the ecombus connector's account binding. */
 
+/**
+ * Business line sharing the ecombus binding API. Ecombus and utoper are the
+ * same system deployed separately; each keeps its own binding and login flow.
+ */
+export type EcombusBusinessLine = 'ecombus' | 'utoper'
+
+export const ECOMMBUS_BUSINESS_LINES: readonly EcombusBusinessLine[] = ['ecombus', 'utoper']
+
+export function isEcombusBusinessLine(value: unknown): value is EcombusBusinessLine {
+  return value === 'ecombus' || value === 'utoper'
+}
+
 /** Normalized binding state the Main process exposes to the connector UI. */
 export type EcombusBindingPhase = 'bound' | 'unbound' | 'expired'
 
@@ -26,6 +38,9 @@ export interface EcombusBindingState {
   shops: EcombusShopScope[]
   updatedAt?: string
   lastSyncedAt?: string
+  /** Provider/business line echoed by the binding endpoint, when provided. */
+  provider?: string
+  businessLine?: string
 }
 
 /** Result envelope returned by the ecombus binding IPC handler. */

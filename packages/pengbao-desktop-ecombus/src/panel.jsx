@@ -171,7 +171,7 @@ function ShopList({ shops, t }) {
   )
 }
 
-export function EcombusConnectorPanel({ api, t }) {
+export function EcombusConnectorPanel({ api, t, provider = 'ecombus' }) {
   const [loading, setLoading] = React.useState(true)
   const [binding, setBinding] = React.useState(null)
   const [loadError, setLoadError] = React.useState('')
@@ -280,7 +280,7 @@ export function EcombusConnectorPanel({ api, t }) {
   const busy = action !== null || loading || loggingIn
 
   return (
-    <div className="pb-ecombus-page" data-connector-page="ecombus">
+    <div className="pb-ecombus-page" data-connector-page={provider}>
       <div className="pb-ecombus-head">
         <span className="pb-ecombus-icon" aria-hidden="true"><EcombusIcon /></span>
         <div className="pb-ecombus-head-main">

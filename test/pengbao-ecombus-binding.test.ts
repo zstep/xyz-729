@@ -82,7 +82,10 @@ describe('Pengbao ecombus binding client', () => {
     expect(bound).toMatchObject({ bound: true, phase: 'bound', ecombusUserId: 'eu-2', ecombusUsername: 'bob', shops: [{ id: 'shop-9' }] })
     const bindCall = calls.find(call => call.url.endsWith('/api/v1/ecombus/bind'))
     expect(bindCall?.method).toBe('POST')
-    expect(JSON.parse(bindCall?.body ?? '{}')).toEqual({ [ECOMMBUS_BIND_TOKEN_FIELD]: 'ecombus-secret-token' })
+    expect(JSON.parse(bindCall?.body ?? '{}')).toEqual({
+      [ECOMMBUS_BIND_TOKEN_FIELD]: 'ecombus-secret-token',
+      business_line: 'ecombus'
+    })
 
     const refreshed = await client.refreshBinding()
     expect(refreshed).toMatchObject({ bound: true, phase: 'bound', ecombusUserId: 'eu-3', shops: [{ id: 'shop-3', name: '三店' }] })
@@ -90,6 +93,120 @@ describe('Pengbao ecombus binding client', () => {
 
     expect(await client.unbind()).toEqual({ bound: false, phase: 'unbound', status: 'unbound', shops: [] })
     expect(calls.some(call => call.url === 'https://example.test/api/v1/ecombus/binding' && call.method === 'DELETE')).toBe(true)
+  })
+
+  it('keeps ecombus on default query-free URLs while selecting business_line=utoper everywhere for utoper', async () => {
+    const calls: Array<{ url: string, method: string, auth?: string | null, body?: string }> = []
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const headers = new Headers(init?.headers)
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        ...(headers.get('authorization') === null ? {} : { auth: headers.get('authorization') }),
+        ...(typeof init?.body === 'string' ? { body: init.body } : {})
+      })
+      if (url.includes('business_line=utoper')) {
+        return jsonResponse({
+          status: 'active',
+          ecombus_user_id: 'eu-u',
+          ecombus_username: 'utoper-user',
+          org_id: 'org-u',
+          shop_scope: ['shop-u'],
+          provider: 'utoper',
+          business_line: 'utoper'
+        })
+      }
+      if (init?.method === 'POST' && url.endsWith('/bind')) {
+        return jsonResponse({ status: 'active', ecombus_user_id: 'eu-u', ecombus_username: 'utoper-user', provider: 'utoper', business_line: 'utoper' })
+      }
+      if (init?.method === 'POST') {
+        return jsonResponse({ status: 'active', ecombus_user_id: 'eu-u', ecombus_username: 'utoper-user' })
+      }
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+      return jsonResponse({ status: 'active', ecombus_user_id: 'eu-e', ecombus_username: 'ecombus-user' })
+    })
+
+    const utoper = createPengbaoEcombusBindingClient({
+      baseUrl: 'https://example.test',
+      token: 'account-token',
+      businessLine: 'utoper',
+      fetch
+    })
+    expect(utoper.businessLine).toBe('utoper')
+    const utoperBinding = await utoper.getBinding()
+    expect(utoperBinding).toMatchObject({
+      bound: true,
+      phase: 'bound',
+      ecombusUserId: 'eu-u',
+      ecombusUsername: 'utoper-user',
+      shops: [{ id: 'shop-u' }],
+      provider: 'utoper',
+      businessLine: 'utoper'
+    })
+    expect(calls[0]).toEqual({
+      url: 'https://example.test/api/v1/ecombus/binding?business_line=utoper',
+      method: 'GET',
+      auth: 'Bearer account-token'
+    })
+
+    await utoper.bind('  utoper-secret-token  ')
+    const utoperBind = calls.find(call => call.method === 'POST' && call.url.endsWith('/api/v1/ecombus/bind'))
+    expect(utoperBind?.url).toBe('https://example.test/api/v1/ecombus/bind')
+    expect(JSON.parse(utoperBind?.body ?? '{}')).toEqual({
+      access_token: 'utoper-secret-token',
+      business_line: 'utoper'
+    })
+
+    await utoper.refreshBinding()
+    const utoperRefresh = calls.find(call => call.method === 'POST' && call.url.includes('/binding/refresh'))
+    expect(utoperRefresh?.url).toBe('https://example.test/api/v1/ecombus/binding/refresh?business_line=utoper')
+    expect(JSON.parse(utoperRefresh?.body ?? '{}')).toEqual({ business_line: 'utoper' })
+
+    await utoper.unbind()
+    expect(calls.at(-1)).toMatchObject({
+      url: 'https://example.test/api/v1/ecombus/binding?business_line=utoper',
+      method: 'DELETE'
+    })
+
+    calls.length = 0
+    const ecombus = createPengbaoEcombusBindingClient({
+      baseUrl: 'https://example.test',
+      token: 'account-token',
+      businessLine: 'ecombus',
+      fetch
+    })
+    expect(ecombus.businessLine).toBe('ecombus')
+    await ecombus.getBinding()
+    await ecombus.bind('ecombus-secret-token')
+    await ecombus.refreshBinding()
+    await ecombus.unbind()
+    expect(calls.map(call => `${call.method} ${call.url}`)).toEqual([
+      'GET https://example.test/api/v1/ecombus/binding',
+      'POST https://example.test/api/v1/ecombus/bind',
+      'POST https://example.test/api/v1/ecombus/binding/refresh',
+      'DELETE https://example.test/api/v1/ecombus/binding'
+    ])
+    expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({
+      access_token: 'ecombus-secret-token',
+      business_line: 'ecombus'
+    })
+    expect(calls[2]?.body).toBe('{}')
+    expect(JSON.stringify(calls)).not.toContain('utoper-secret-token')
+  })
+
+  it('localizes utoper binding errors and rejects invalid utoper tokens', async () => {
+    expect(ecombusBindingErrorMessage(404, '', 'utoper')).toBe('未找到新业务数据绑定。')
+    expect(ecombusBindingErrorMessage(403, '', 'utoper')).toBe('没有权限操作新业务数据绑定，或当前账号未开通数据权限。')
+    expect(ecombusBindingErrorMessage(502, '', 'ecombus')).toBe('ecombus 绑定服务暂时不可用，请稍后重试。')
+    const client = createPengbaoEcombusBindingClient({
+      baseUrl: 'https://example.test',
+      token: 'account-token',
+      businessLine: 'utoper',
+      fetch: vi.fn()
+    })
+    await expect(client.bind('   ')).rejects.toMatchObject({ message: '请填写新业务数据访问令牌。' })
+    await expect(client.bind('line\nbreak')).rejects.toMatchObject({ message: '新业务数据访问令牌格式不正确。' })
   })
 
   it('re-reads the binding state when bind or refresh returns only an acknowledgement', async () => {
@@ -287,5 +404,41 @@ describe('ecombus binding IPC validation', () => {
 
     const noLogin = createEcombusBindingIpc(() => client as never)
     expect(await noLogin.handle('binding.login', {})).toMatchObject({ ok: false })
+  })
+
+  it('parameterizes utoper IPC validation and error messages while forwarding tokens only to the client', async () => {
+    const state = { bound: true, phase: 'bound', status: 'active', shops: [] }
+    const client = {
+      getBinding: vi.fn(async () => ({ bound: false, phase: 'unbound', status: 'unbound', shops: [] })),
+      bind: vi.fn(async (token: string) => ({ ...state, ecombusUsername: `utoper-${token.length}` })),
+      refreshBinding: vi.fn(async () => state),
+      unbind: vi.fn(async () => ({ bound: false, phase: 'unbound', status: 'unbound', shops: [] }))
+    }
+    const login = { login: vi.fn(async () => state), cancel: vi.fn(() => true) }
+    const ipc = createEcombusBindingIpc(() => client as never, { login: login as never, businessLine: 'utoper' })
+    expect(await ipc.handle('binding.bind', {})).toMatchObject({ ok: false, error: '请填写新业务数据访问令牌。' })
+    expect(await ipc.handle('binding.bind', { accessToken: 'line\nbreak' })).toMatchObject({ ok: false, error: '新业务数据访问令牌格式不正确。' })
+    expect(await ipc.handle('binding.unknown', {})).toMatchObject({ ok: false, error: '不支持的新业务数据绑定操作。' })
+    expect(await ipc.handle('binding.login', {})).toEqual({ ok: true, result: state })
+    expect(login.login).toHaveBeenCalledOnce()
+
+    const bound = await ipc.handle('binding.bind', { accessToken: '  secret-utoper-token  ' })
+    expect(bound).toEqual({ ok: true, result: { ...state, ecombusUsername: 'utoper-19' } })
+    expect(JSON.stringify(bound)).not.toContain('secret-utoper-token')
+    expect(client.bind).toHaveBeenCalledWith('secret-utoper-token')
+
+    const unexpected = createEcombusBindingIpc(() => ({
+      ...client,
+      getBinding: vi.fn(async () => { throw new Error('boom secret-utoper-token') })
+    }) as never, { businessLine: 'utoper' })
+    expect(await unexpected.handle('binding.get', {})).toEqual({
+      ok: false,
+      error: '新业务数据绑定操作失败，请稍后重试。'
+    })
+    const noLogin = createEcombusBindingIpc(() => client as never, { businessLine: 'utoper' })
+    expect(await noLogin.handle('binding.login', {})).toMatchObject({
+      ok: false,
+      error: '当前环境不支持新业务数据登录窗口。'
+    })
   })
 })

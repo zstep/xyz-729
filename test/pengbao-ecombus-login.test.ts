@@ -4,6 +4,7 @@ import {
   ECOMMBUS_LOGIN_URL,
   EcombusLoginController,
   EcombusLoginError,
+  UTOPER_LOGIN_URL,
   ecombusLoginComplete,
   ecombusTokenHasOrganization,
   isEcombusAuthenticatedRoute,
@@ -96,6 +97,15 @@ describe('ecombus access token completion helpers', () => {
     expect(ecombusLoginComplete(accessToken({ token: 'session' }), 'https://center.ecombus.net/account/login')).toBe(false)
     expect(ecombusLoginComplete(accessToken({ token: 'session' }), 'https://center.ecombus.net/my')).toBe(true)
     expect(ecombusLoginComplete(accessToken({ orgId: 10001 }), 'https://center.ecombus.net/account/login')).toBe(true)
+  })
+
+  it('checks authenticated routes against the utoper host when configured for utoper', () => {
+    expect(isEcombusAuthenticatedRoute('https://center.utoper.com/my', 'center.utoper.com')).toBe(true)
+    expect(isEcombusAuthenticatedRoute('https://center.utoper.com/account/login', 'center.utoper.com')).toBe(false)
+    expect(isEcombusAuthenticatedRoute('https://center.utoper.com/my')).toBe(false)
+    expect(isEcombusAuthenticatedRoute('https://center.ecombus.net/my')).toBe(true)
+    expect(ecombusLoginComplete(accessToken({ token: 'session' }), 'https://center.utoper.com/my', 'center.utoper.com')).toBe(true)
+    expect(ecombusLoginComplete(accessToken({ token: 'session' }), 'https://center.ecombus.net/my', 'center.utoper.com')).toBe(false)
   })
 })
 
@@ -192,6 +202,73 @@ describe('ecombus login window controller', () => {
     expect(bind).toHaveBeenCalledWith(token)
     const error = new EcombusLoginError('LOGIN_FAILED', '无法打开 ecombus 登录页面，请检查网络后重试。')
     expect(JSON.stringify(error)).not.toContain(token)
+  })
+
+  it('runs the utoper login flow against center.utoper.com and binds under its own controller', async () => {
+    const preOrgToken = accessToken({ token: 'session' })
+    const orgToken = accessToken({ orgId: 20002, token: 'utoper-session' })
+    const window = createFakeWindow({
+      tokens: [preOrgToken, undefined, orgToken],
+      url: () => 'https://center.utoper.com/account/login'
+    })
+    const { controller, bind } = controllerFor(window, undefined, { businessLine: 'utoper' })
+
+    await expect(controller.login()).resolves.toEqual(boundState)
+    expect(window.loadUrl).toHaveBeenCalledWith(UTOPER_LOGIN_URL)
+    expect(bind).toHaveBeenCalledWith(orgToken)
+    expect(bind).not.toHaveBeenCalledWith(preOrgToken)
+    expect(window.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('uses utoper login error copy and only trusts the utoper host for route-based completion', async () => {
+    const preOrgToken = accessToken({ token: 'session' })
+    const wrongHost = createFakeWindow({
+      tokens: Array.from({ length: 100 }, () => preOrgToken),
+      url: () => 'https://center.ecombus.net/my'
+    })
+    const { controller, bind } = controllerFor(wrongHost, undefined, {
+      businessLine: 'utoper',
+      timeoutMs: 20,
+      pollMs: 2
+    })
+    await expect(controller.login()).rejects.toMatchObject({
+      code: 'LOGIN_TIMEOUT',
+      message: '等待新业务数据登录超时，请重试。'
+    })
+    expect(bind).not.toHaveBeenCalled()
+
+    const failing = createFakeWindow({ loadError: new Error('ERR_CONNECTION_REFUSED') })
+    const failed = controllerFor(failing, undefined, { businessLine: 'utoper' })
+    await expect(failed.controller.login()).rejects.toMatchObject({
+      code: 'LOGIN_FAILED',
+      message: '无法打开新业务数据登录页面，请检查网络后重试。'
+    })
+
+    const closedWindow = createFakeWindow({ tokens: [] })
+    const closed = controllerFor(closedWindow, undefined, { businessLine: 'utoper', pollMs: 50 })
+    const pending = closed.controller.login()
+    await vi.waitFor(() => { expect(closedWindow.readAccessToken).toHaveBeenCalled() })
+    closedWindow.emitClosed()
+    await expect(pending).rejects.toMatchObject({
+      code: 'LOGIN_WINDOW_CLOSED',
+      message: '新业务数据登录窗口已关闭，未完成授权。'
+    })
+  })
+
+  it('accepts a utoper cookie token after reaching an authenticated utoper route', async () => {
+    const token = accessToken({ token: 'session' })
+    let url = 'https://center.utoper.com/account/login'
+    const window = createFakeWindow({
+      tokens: [token, token],
+      url: () => {
+        const current = url
+        url = 'https://center.utoper.com/dashboard'
+        return current
+      }
+    })
+    const { controller, bind } = controllerFor(window, undefined, { businessLine: 'utoper', pollMs: 1 })
+    await expect(controller.login()).resolves.toEqual(boundState)
+    expect(bind).toHaveBeenCalledWith(token)
   })
 
   it('focuses the existing window instead of opening a second login window', async () => {

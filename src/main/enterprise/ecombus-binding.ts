@@ -1,7 +1,9 @@
 import {
   ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH,
+  isEcombusBusinessLine,
   type EcombusBindingPhase,
   type EcombusBindingState,
+  type EcombusBusinessLine,
   type EcombusShopScope
 } from '../../shared/ecombus-binding'
 
@@ -17,6 +19,24 @@ export const ECOMMBUS_API_PREFIX = '/api/v1/ecombus'
  * difference is a one-file change; keep this constant as the single source.
  */
 export const ECOMMBUS_BIND_TOKEN_FIELD = 'access_token'
+/** Body/query field selecting the business line on the shared binding API. */
+export const ECOMMBUS_BUSINESS_LINE_FIELD = 'business_line'
+
+/** Human-readable connector label used in user-facing errors. */
+export function ecombusBusinessLabel(businessLine: EcombusBusinessLine = 'ecombus'): string {
+  return businessLine === 'utoper' ? '新业务数据' : 'ecombus'
+}
+
+/** Spacing between the label and adjacent text in the existing Chinese copy. */
+export function ecombusBusinessSpacing(businessLine: EcombusBusinessLine = 'ecombus'): string {
+  return businessLine === 'ecombus' ? ' ' : ''
+}
+
+function resolveBusinessLine(value: unknown): EcombusBusinessLine {
+  if (value === undefined) return 'ecombus'
+  if (isEcombusBusinessLine(value)) return value
+  throw new EcombusBindingApiError('不支持的绑定业务线。')
+}
 
 const DEFAULT_TIMEOUT_MS = 20_000
 const MAX_ERROR_TEXT = 240
@@ -39,11 +59,14 @@ export interface PengbaoEcombusBindingClientOptions {
   baseUrl?: string
   /** Pengbao AI account token used as the upstream Bearer credential. */
   token: string
+  /** Business line bound through this client; defaults to ecombus. */
+  businessLine?: EcombusBusinessLine
   fetch?: typeof fetch
   timeoutMs?: number
 }
 
 export interface PengbaoEcombusBindingClient {
+  readonly businessLine: EcombusBusinessLine
   updateToken(token: string): void
   getBinding(): Promise<EcombusBindingState>
   bind(accessToken: string): Promise<EcombusBindingState>
@@ -70,7 +93,13 @@ function safeDetail(value: unknown): string | undefined {
 }
 
 /** Map one upstream failure to a clear message without echoing credentials. */
-export function ecombusBindingErrorMessage(status: number, bodyText: string): string {
+export function ecombusBindingErrorMessage(
+  status: number,
+  bodyText: string,
+  businessLine: EcombusBusinessLine = 'ecombus'
+): string {
+  const name = ecombusBusinessLabel(businessLine)
+  const sp = ecombusBusinessSpacing(businessLine)
   let detail: string | undefined
   try {
     const parsed: unknown = JSON.parse(bodyText)
@@ -91,16 +120,16 @@ export function ecombusBindingErrorMessage(status: number, bodyText: string): st
   }
   const fallback = (() => {
     switch (status) {
-      case 400: return 'ecombus 绑定请求参数不正确，请检查后重试。'
+      case 400: return `${name}${sp}绑定请求参数不正确，请检查后重试。`
       case 401: return '鹏宝账号登录已失效，请重新登录后再试。'
-      case 403: return '没有权限操作 ecombus 绑定，或当前账号未开通数据权限。'
-      case 404: return '未找到 ecombus 绑定。'
-      case 409: return 'ecombus 绑定状态已变更，请刷新后重试。'
-      case 422: return 'ecombus 访问令牌无效，或绑定参数不正确。'
+      case 403: return `没有权限操作${sp}${name}${sp}绑定，或当前账号未开通数据权限。`
+      case 404: return `未找到${sp}${name}${sp}绑定。`
+      case 409: return `${name}${sp}绑定状态已变更，请刷新后重试。`
+      case 422: return `${name}${sp}访问令牌无效，或绑定参数不正确。`
       case 429: return '操作过于频繁，请稍后重试。'
       case 502:
-      case 503: return 'ecombus 绑定服务暂时不可用，请稍后重试。'
-      default: return `ecombus 绑定请求失败（HTTP ${status}）。`
+      case 503: return `${name}${sp}绑定服务暂时不可用，请稍后重试。`
+      default: return `${name}${sp}绑定请求失败（HTTP ${status}）。`
     }
   })()
   if (detail === undefined || detail === '') return fallback
@@ -282,6 +311,8 @@ export function normalizeEcombusBinding(payload: unknown): EcombusBindingState {
     'last_synced_at', 'lastSyncedAt', 'synced_at', 'syncedAt', 'verified_at', 'verifiedAt',
     'refreshed_at', 'refreshedAt'
   ]))
+  const provider = firstText(firstField(record, ['provider']))
+  const responseBusinessLine = firstText(firstField(record, ['business_line', 'businessLine']))
   return {
     bound,
     phase,
@@ -292,24 +323,36 @@ export function normalizeEcombusBinding(payload: unknown): EcombusBindingState {
     ...(orgName === undefined ? {} : { orgName }),
     shops,
     ...(updatedAt === undefined ? {} : { updatedAt }),
-    ...(lastSyncedAt === undefined ? {} : { lastSyncedAt })
+    ...(lastSyncedAt === undefined ? {} : { lastSyncedAt }),
+    ...(provider === undefined ? {} : { provider }),
+    ...(responseBusinessLine === undefined ? {} : { businessLine: responseBusinessLine })
   }
 }
 
-function validateAccessToken(value: unknown): string {
-  if (typeof value !== 'string') throw new EcombusBindingApiError('请填写 ecombus 访问令牌。')
+function validateAccessToken(value: unknown, businessLine: EcombusBusinessLine): string {
+  const name = ecombusBusinessLabel(businessLine)
+  const sp = ecombusBusinessSpacing(businessLine)
+  if (typeof value !== 'string') throw new EcombusBindingApiError(`请填写${sp}${name}${sp}访问令牌。`)
   const trimmed = value.trim()
-  if (trimmed === '') throw new EcombusBindingApiError('请填写 ecombus 访问令牌。')
-  if (trimmed.length > ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH) throw new EcombusBindingApiError('ecombus 访问令牌过长。')
-  if (/[\s\u0000-\u001f\u007f]/u.test(trimmed)) throw new EcombusBindingApiError('ecombus 访问令牌格式不正确。')
+  if (trimmed === '') throw new EcombusBindingApiError(`请填写${sp}${name}${sp}访问令牌。`)
+  if (trimmed.length > ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH) throw new EcombusBindingApiError(`${name}${sp}访问令牌过长。`)
+  if (/[\s\u0000-\u001f\u007f]/u.test(trimmed)) throw new EcombusBindingApiError(`${name}${sp}访问令牌格式不正确。`)
   return trimmed
 }
 
 export function createPengbaoEcombusBindingClient(options: PengbaoEcombusBindingClientOptions): PengbaoEcombusBindingClient {
+  const businessLine = resolveBusinessLine(options.businessLine)
   const origin = (options.baseUrl ?? ECOMMBUS_DATA_SERVER_URL).replace(/\/+$/u, '')
   const upstreamFetch = options.fetch ?? fetch
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   let token = options.token
+
+  /** Ecombus keeps the default (query-free) URLs; utoper always selects its line. */
+  function pathFor(path: string): string {
+    if (businessLine === 'ecombus') return path
+    const separator = path.includes('?') ? '&' : '?'
+    return `${path}${separator}${ECOMMBUS_BUSINESS_LINE_FIELD}=${encodeURIComponent(businessLine)}`
+  }
 
   function currentToken(): string {
     if (typeof token !== 'string' || token.trim() === '' || /[\r\n]/u.test(token)) {
@@ -353,7 +396,7 @@ export function createPengbaoEcombusBindingClient(options: PengbaoEcombusBinding
     if (!response.ok) {
       let text = ''
       try { text = await response.text() } catch { /* Keep the status-only message. */ }
-      throw new EcombusBindingApiError(ecombusBindingErrorMessage(response.status, text), response.status)
+      throw new EcombusBindingApiError(ecombusBindingErrorMessage(response.status, text, businessLine), response.status)
     }
     return response
   }
@@ -383,28 +426,35 @@ export function createPengbaoEcombusBindingClient(options: PengbaoEcombusBinding
   }
 
   async function getBinding(): Promise<EcombusBindingState> {
-    const response = await requestRaw('/binding', { method: 'GET', allowNotFound: true })
+    const response = await requestRaw(pathFor('/binding'), { method: 'GET', allowNotFound: true })
     if (response === undefined) return unboundEcombusBinding()
     return normalizeEcombusBinding(await readPayload(response))
   }
 
   return {
+    businessLine,
     updateToken(next: string) { token = next },
     getBinding,
     async bind(accessToken: string) {
-      const checked = validateAccessToken(accessToken)
+      const checked = validateAccessToken(accessToken, businessLine)
       const response = await requestRaw('/bind', {
         method: 'POST',
-        body: { [ECOMMBUS_BIND_TOKEN_FIELD]: checked }
+        body: {
+          [ECOMMBUS_BIND_TOKEN_FIELD]: checked,
+          [ECOMMBUS_BUSINESS_LINE_FIELD]: businessLine
+        }
       })
       return stateFrom(await readPayload(response), response)
     },
     async refreshBinding() {
-      const response = await requestRaw('/binding/refresh', { method: 'POST', body: {} })
+      const response = await requestRaw(pathFor('/binding/refresh'), {
+        method: 'POST',
+        body: businessLine === 'ecombus' ? {} : { [ECOMMBUS_BUSINESS_LINE_FIELD]: businessLine }
+      })
       return stateFrom(await readPayload(response), response)
     },
     async unbind() {
-      const response = await requestRaw('/binding', { method: 'DELETE' })
+      const response = await requestRaw(pathFor('/binding'), { method: 'DELETE' })
       const payload = await readPayload(response)
       if (payload === undefined || payload === null) return unboundEcombusBinding()
       return normalizeEcombusBinding(payload)

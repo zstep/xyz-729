@@ -211,8 +211,30 @@ describe('isolated ecombus Electron login window', () => {
     expect(window.destroy).toHaveBeenCalledOnce()
   })
 
+  it('opens an isolated utoper login window with its own title, partition and cookie URL', async () => {
+    const port = createElectronEcombusLoginWindow({ businessLine: 'utoper' })
+    expect(mocks.FakeBrowserWindow.instances).toHaveLength(1)
+    const window = firstWindow()
+    const options = window.options as { title?: string, webPreferences: Record<string, unknown> }
+    expect(options.title).toBe('登录新业务数据')
+    expect(typeof options.webPreferences.partition).toBe('string')
+    const partition = options.webPreferences.partition as string
+    expect(partition).toMatch(/^utoper-login-/)
+    expect(partition.startsWith('persist:')).toBe(false)
+    expect(mocks.fromPartition).toHaveBeenCalledWith(partition)
+    expect(options.webPreferences.preload).toBeUndefined()
+
+    mocks.cookiesGet.mockResolvedValueOnce([{ name: 'X-Access-Token', value: 'utoper-token', expirationDate: -1 }])
+    await expect(port.readAccessToken()).resolves.toBe('utoper-token')
+    expect(mocks.cookiesGet).toHaveBeenCalledWith({
+      url: 'https://center.utoper.com/',
+      name: 'X-Access-Token'
+    })
+  })
+
   it('allows only credentialed-free HTTPS URLs in the login window', () => {
     expect(isAllowedEcombusLoginUrl('https://center.ecombus.net/account/login')).toBe(true)
+    expect(isAllowedEcombusLoginUrl('https://center.utoper.com/account/login')).toBe(true)
     expect(isAllowedEcombusLoginUrl('https://login.dingtalk.com/oauth')).toBe(true)
     expect(isAllowedEcombusLoginUrl('http://center.ecombus.net/')).toBe(false)
     expect(isAllowedEcombusLoginUrl('javascript:alert(1)')).toBe(false)

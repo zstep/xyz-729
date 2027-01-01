@@ -1,10 +1,15 @@
 import type { PengbaoEcombusBindingClient } from '../enterprise/ecombus-binding'
-import { EcombusBindingApiError } from '../enterprise/ecombus-binding'
+import {
+  EcombusBindingApiError,
+  ecombusBusinessLabel,
+  ecombusBusinessSpacing
+} from '../enterprise/ecombus-binding'
 import { EcombusLoginError, type EcombusLoginController } from '../enterprise/ecombus-login'
 import {
   ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH,
   ECOMMBUS_BINDING_ACTIONS,
-  type EcombusBindingIpcResult
+  type EcombusBindingIpcResult,
+  type EcombusBusinessLine
 } from '../../shared/ecombus-binding'
 
 class PayloadError extends Error {}
@@ -22,19 +27,23 @@ function emptyPayload(value: unknown): void {
   if (Object.keys(record).length > 0) throw new PayloadError('请求参数格式不正确。')
 }
 
-function accessTokenOf(value: unknown): string {
+function accessTokenOf(value: unknown, businessLine: EcombusBusinessLine): string {
+  const name = ecombusBusinessLabel(businessLine)
+  const sp = ecombusBusinessSpacing(businessLine)
   const input = recordOf(value)
   const raw = input.accessToken ?? input.access_token
-  if (typeof raw !== 'string') throw new PayloadError('请填写 ecombus 访问令牌。')
+  if (typeof raw !== 'string') throw new PayloadError(`请填写${sp}${name}${sp}访问令牌。`)
   const token = raw.trim()
-  if (token === '') throw new PayloadError('请填写 ecombus 访问令牌。')
-  if (token.length > ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH) throw new PayloadError('ecombus 访问令牌过长。')
-  if (/[\s\u0000-\u001f\u007f]/u.test(token)) throw new PayloadError('ecombus 访问令牌格式不正确。')
+  if (token === '') throw new PayloadError(`请填写${sp}${name}${sp}访问令牌。`)
+  if (token.length > ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH) throw new PayloadError(`${name}${sp}访问令牌过长。`)
+  if (/[\s\u0000-\u001f\u007f]/u.test(token)) throw new PayloadError(`${name}${sp}访问令牌格式不正确。`)
   return token
 }
 
 export interface EcombusBindingIpcOptions {
   login?: EcombusLoginController
+  /** Business line handled by this handler; defaults to ecombus. */
+  businessLine?: EcombusBusinessLine
 }
 
 export interface EcombusBindingIpcHandler {
@@ -46,13 +55,17 @@ export function createEcombusBindingIpc(
   getClient: () => PengbaoEcombusBindingClient | undefined,
   options: EcombusBindingIpcOptions = {}
 ): EcombusBindingIpcHandler {
+  const businessLine: EcombusBusinessLine = options.businessLine === 'utoper' ? 'utoper' : 'ecombus'
+  const name = ecombusBusinessLabel(businessLine)
+  const sp = ecombusBusinessSpacing(businessLine)
+
   async function dispatch(client: PengbaoEcombusBindingClient, action: string, payload: unknown): Promise<unknown> {
     switch (action) {
       case ECOMMBUS_BINDING_ACTIONS.get:
         emptyPayload(payload)
         return await client.getBinding()
       case ECOMMBUS_BINDING_ACTIONS.bind:
-        return await client.bind(accessTokenOf(payload))
+        return await client.bind(accessTokenOf(payload, businessLine))
       case ECOMMBUS_BINDING_ACTIONS.refresh:
         emptyPayload(payload)
         return await client.refreshBinding()
@@ -60,7 +73,7 @@ export function createEcombusBindingIpc(
         emptyPayload(payload)
         return await client.unbind()
       default:
-        throw new PayloadError('不支持的 ecombus 绑定操作。')
+        throw new PayloadError(`不支持的${sp}${name}${sp}绑定操作。`)
     }
   }
 
@@ -68,7 +81,7 @@ export function createEcombusBindingIpc(
     async handle(action: unknown, payload: unknown) {
       try {
         if (typeof action !== 'string' || action === '' || action.length > 64) {
-          throw new PayloadError('不支持的 ecombus 绑定操作。')
+          throw new PayloadError(`不支持的${sp}${name}${sp}绑定操作。`)
         }
         if (action === ECOMMBUS_BINDING_ACTIONS.cancelLogin) {
           emptyPayload(payload)
@@ -77,7 +90,7 @@ export function createEcombusBindingIpc(
         if (action === ECOMMBUS_BINDING_ACTIONS.login) {
           emptyPayload(payload)
           const login = options.login
-          if (login === undefined) throw new PayloadError('当前环境不支持 ecombus 登录窗口。')
+          if (login === undefined) throw new PayloadError(`当前环境不支持${sp}${name}${sp}登录窗口。`)
           const client = getClient()
           if (client === undefined) throw new PayloadError('鹏宝账号尚未就绪，请登录后重试。')
           return { ok: true, result: await login.login() }
@@ -94,7 +107,7 @@ export function createEcombusBindingIpc(
           return { ok: false, error: error.message, ...(error.status === undefined ? {} : { status: error.status }) }
         }
         if (error instanceof PayloadError) return { ok: false, error: error.message }
-        return { ok: false, error: 'ecombus 绑定操作失败，请稍后重试。' }
+        return { ok: false, error: `${name}${sp}绑定操作失败，请稍后重试。` }
       }
     }
   }

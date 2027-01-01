@@ -114,6 +114,9 @@ const desktopBridge: {
   ecombusBinding?: {
     request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string, status?: number }>
   }
+  utoperBinding?: {
+    request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string, status?: number }>
+  }
   ecombusActions?: {
     request: (action: string, payload?: unknown) => Promise<{ ok: boolean, result?: unknown, error?: string, code?: string, status?: number }>
   }
@@ -224,6 +227,15 @@ if (appDocument) {
   }
   desktopBridge.ecombusBinding = {
     request: (action, payload) => ipcRenderer.invoke(DESKTOP_IPC.ecombusBindingRequest, action, payload) as Promise<{
+      ok: boolean
+      result?: unknown
+      error?: string
+      code?: string
+      status?: number
+    }>
+  }
+  desktopBridge.utoperBinding = {
+    request: (action, payload) => ipcRenderer.invoke(DESKTOP_IPC.utoperBindingRequest, action, payload) as Promise<{
       ok: boolean
       result?: unknown
       error?: string
