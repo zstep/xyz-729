@@ -946,9 +946,14 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       await click(document.querySelector('[data-pb-mode-entry="work"]'))
       const workPanel = await waitFor('work panel', () => document.querySelector('[data-pb-work-panel]'), 15000)
       withinViewport(workPanel.querySelector('[role="dialog"]'), 'work panel')
+      const statsTab = await waitFor('work panel stats tab', () => document.querySelector('[data-pb-work-tab="stats"]'), 10000)
+      check(/统计|Stats/i.test(statsTab.textContent ?? ''), 'work panel stats tab label', statsTab.textContent)
+      await click(statsTab)
+      const statsRuns = await waitFor('work panel local effectiveness metrics', () => document.querySelector('[data-pb-work-stats] [data-pb-work-metrics-runs]'), 15000)
+      check((statsRuns.textContent ?? '').length > 0, 'local effectiveness metrics rendered', statsRuns.textContent)
       await click(document.querySelector('[data-pb-work-close]'))
       await waitFor('work panel closed', () => !document.querySelector('[data-pb-work-panel]'), 10000)
-      mark('work-panel-open', { opened: true })
+      mark('work-panel-open', { opened: true, stats: true })
 
       // ---------- Normal session selection -> review/redact/cancel -> extract/save ----------
       const beforeSessionSwitch = document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? null
