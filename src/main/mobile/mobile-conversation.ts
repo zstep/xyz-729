@@ -1,7 +1,32 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import WebSocket from 'ws'
+import {
+  MAX_MOBILE_ATTACHMENT_BYTES,
+  MAX_MOBILE_FILE_BYTES,
+  MAX_MOBILE_WINDOW_BYTES,
+  decodeMobileBytes,
+  isAbsoluteMobilePath,
+  mobilePathDenied,
+  mobileTooLargeError,
+  parseAttachmentRequest,
+  parseWorkspaceFileRequest,
+  pathWithinRoot,
+  readHostRpcResponse,
+  reportedPathAllowed,
+  validateMobileFilePath
+} from './mobile-file-access'
 
 type Message = Record<string, unknown>
-export interface HostTarget { origin: string, cookie: string }
+export interface HostTarget {
+  origin: string
+  cookie: string
+  /**
+   * DSH_HOME advertised to the phone as `host.home`, so the phone derives
+   * `<DSH_HOME>/attachments/v1/files/...` paths for remote file cards.
+   */
+  home?: string
+}
 
 export function isObject(value: unknown): value is Message {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -58,6 +83,44 @@ const tooLarge = { code: 'FRAME_TOO_LARGE', message: 'Desktop response exceeds t
 const failed = { code: 'HOST_ERROR', message: 'Desktop request failed' }
 const botUnavailable = { code: 'gateway/invocation-unavailable', message: 'DS Bot is not reachable on this host' }
 const botFeed = 'dsBot/feed'
+
+function absolutePath(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 && value.length <= 4096 &&
+    !/[\u0000-\u001f\u007f-\u009f]/u.test(value) && path.isAbsolute(value) ? value : undefined
+}
+
+function projectionRoot(value: unknown): string | undefined {
+  if (!isObject(value) || !isObject(value.values)) return undefined
+  const direct = absolutePath(value.values.workingDirectory)
+  if (direct !== undefined) return direct
+  const host = value.values.workingDirectoryHost
+  return isObject(host) ? absolutePath(host.cwd) : undefined
+}
+
+function attachmentDigestAt(root: string, target: string): string | undefined {
+  const relative = path.relative(path.resolve(root), path.resolve(target))
+  if (relative === '' || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return undefined
+  const segments = relative.split(path.sep).filter(Boolean)
+  if (segments.length !== 3) return undefined
+  const [prefix, digest, name] = segments
+  if (prefix === undefined || digest === undefined || name === undefined || digest.length < 2) return undefined
+  return digest.startsWith(prefix) ? digest : undefined
+}
+
+function hostFailure(result: Message): Message {
+  const error = isObject(result.error) ? result.error : undefined
+  if (error === undefined || typeof error.code !== 'string' || error.code.length === 0 || error.code.length > 100) {
+    return { ok: false, error: failed }
+  }
+  return {
+    ok: false,
+    error: {
+      code: error.code,
+      ...(typeof error.message === 'string' ? { message: error.message.slice(0, 2000) } : {}),
+      ...(isObject(error.details) ? { details: error.details } : {})
+    }
+  }
+}
 
 // Desktop-side allowlist for same-account phones. Endpoints are drawn from the
 // DS Bot team/remote set; computer-only families and unclassified endpoints stay
@@ -219,6 +282,14 @@ export class MobileConversation {
   private readonly subagentSessions = new Set<string>()
   /** Whether the link has observed any session directory; before that Host remains the guard. */
   private sessionDirectoryKnown = false
+  /** Workspace root (Session cwd) learned from list items, follow snapshots and projections. */
+  private readonly sessionRoots = new Map<string, string>()
+  /** Session addressed by each open `session/follow` stream. */
+  private readonly followSessions = new Map<string, string>()
+  /** Attachment ids observed in each Session's delivered history. */
+  private readonly observedAttachments = new Map<string, Set<string>>()
+  /** Once history was delivered, attachments must belong to the addressed Session. */
+  private sessionHistoryObserved = false
 
   constructor(
     private readonly host: HostTarget,
@@ -259,6 +330,10 @@ export class MobileConversation {
     this.visibleSessions.clear()
     this.subagentSessions.clear()
     this.sessionDirectoryKnown = false
+    this.sessionRoots.clear()
+    this.followSessions.clear()
+    this.observedAttachments.clear()
+    this.sessionHistoryObserved = false
     const socket = this.socket
     this.socket = undefined
     socket?.terminate()
@@ -280,6 +355,7 @@ export class MobileConversation {
     if (!identifier(id)) return this.disconnect()
     if (frame.type === 'cancel') {
       if (this.streams.delete(id)) {
+        this.followSessions.delete(id)
         if (this.eventsId === id) {
           this.eventsId = undefined
           this.ready = false
@@ -332,6 +408,10 @@ export class MobileConversation {
     }
     if (method === '$events/result') return this.approvalResultAllowed(args)
     if (method === 'session/selectModel') return this.selectModelAllowed(args)
+    if (method === 'session/attachment') return parseAttachmentRequest(args) !== undefined
+    if (method === 'workspaceFiles/stat' || method === 'workspaceFiles/readBytes') {
+      return parseWorkspaceFileRequest(method, args) !== undefined
+    }
     if (method === 'session/list' || method === 'models/catalog') return true
     const request = args.request
     if (!isObject(request) || Object.keys(args).length !== 1) return false
@@ -378,16 +458,70 @@ export class MobileConversation {
     if (subagent) {
       this.subagentSessions.add(value.sessionId)
       this.visibleSessions.delete(value.sessionId)
-    } else {
-      this.subagentSessions.delete(value.sessionId)
-      this.visibleSessions.add(value.sessionId)
+      this.sessionRoots.delete(value.sessionId)
+      this.observedAttachments.delete(value.sessionId)
+      return
     }
+    this.subagentSessions.delete(value.sessionId)
+    this.visibleSessions.add(value.sessionId)
+    const root = absolutePath(value.cwd) ?? projectionRoot(value.projections)
+    if (root !== undefined) this.sessionRoots.set(value.sessionId, root)
   }
 
   private removeSession(value: unknown): void {
     if (!identifier(value)) return
     this.visibleSessions.delete(value)
     this.subagentSessions.delete(value)
+    this.sessionRoots.delete(value)
+    this.observedAttachments.delete(value)
+  }
+
+  private observeAttachments(sessionId: string, value: unknown): void {
+    const stack: Array<{ value: unknown, depth: number }> = [{ value, depth: 0 }]
+    const found: string[] = []
+    let visited = 0
+    while (stack.length > 0 && visited < 50_000) {
+      const entry = stack.pop()
+      if (entry === undefined) break
+      visited++
+      if (Array.isArray(entry.value)) {
+        if (entry.depth >= 12) continue
+        for (const item of entry.value) {
+          if (typeof item === 'object' && item !== null) stack.push({ value: item, depth: entry.depth + 1 })
+        }
+        continue
+      }
+      if (!isObject(entry.value)) continue
+      const attachmentId = entry.value.attachmentId
+      if (typeof attachmentId === 'string' && /^[A-Za-z0-9:_.-]{1,200}$/u.test(attachmentId)) found.push(attachmentId)
+      if (entry.depth >= 12) continue
+      for (const item of Object.values(entry.value)) {
+        if (typeof item === 'object' && item !== null) stack.push({ value: item, depth: entry.depth + 1 })
+      }
+    }
+    if (found.length === 0) return
+    let known = this.observedAttachments.get(sessionId)
+    if (known === undefined) {
+      known = new Set<string>()
+      this.observedAttachments.set(sessionId, known)
+    }
+    for (const id of found) {
+      if (known.size >= 10_000) break
+      known.add(id)
+    }
+  }
+
+  private sessionSawAttachment(sessionId: string, attachmentId: string): boolean {
+    const known = this.observedAttachments.get(sessionId)
+    if (known === undefined) return false
+    if (known.has(attachmentId)) return true
+    const digest = attachmentId.includes(':') ? attachmentId.slice(attachmentId.lastIndexOf(':') + 1) : attachmentId
+    if (digest.length === 0) return false
+    for (const id of known) {
+      const observed = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id
+      if (observed === digest) return true
+    }
+    return false
   }
 
   private async approvalResult(rpcId: unknown, args: Message): Promise<Message> {
@@ -424,6 +558,10 @@ export class MobileConversation {
     const args = isObject(payload) ? payload.args : undefined
     if (typeof method !== 'string' || !isObject(args) || !this.allowed(method, args)) return { ok: false, error: denied }
     if (method === '$events/result') return this.approvalResult(rpcId, args)
+    if (method === 'session/attachment') return this.attachment(rpcId, args)
+    if (method === 'workspaceFiles/stat' || method === 'workspaceFiles/readBytes') {
+      return this.workspaceFile(rpcId, method, args)
+    }
     const botCall = method === 'dsBot/call'
     if (botCall) {
       const endpoint = args.endpoint as string
@@ -433,12 +571,7 @@ export class MobileConversation {
       if (refusal !== undefined) return { ok: true, value: botRefusal(refusal) }
     }
     const input = method === 'session/list' ? { _request: {} } : method === 'models/catalog' ? {} : args
-    const response = await fetch(new URL('/api/' + method, this.host.origin), {
-      method: 'POST', redirect: 'error',
-      headers: { 'content-type': 'application/json', cookie: this.host.cookie },
-      body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: input } }),
-      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)])
-    })
+    const response = await this.hostRequest(method, rpcId, input)
     if (!response.ok) {
       await response.body?.cancel()
       // A Host without the ds-bot remote methods answers 404; report it in the
@@ -469,7 +602,7 @@ export class MobileConversation {
     if (method === 'session/create') {
       if (!isObject(value) || !identifier(value.sessionId)) return { ok: false, error: failed }
       this.sessionDirectoryKnown = true
-      this.trackSession({ sessionId: value.sessionId })
+      this.trackSession(value)
     }
     if (method === 'session/list') {
       if (!isObject(value) || !Array.isArray(value.items)) return { ok: false, error: failed }
@@ -480,7 +613,192 @@ export class MobileConversation {
       const items = value.items.filter(row => isObject(row) && identifier(row.sessionId) && row.origin !== 'subagent')
       return { ok: true, value: publicValue({ ...value, items }) }
     }
+    if (method === 'session/projections' && isObject(value)) {
+      const request = isObject(args.request) ? args.request : undefined
+      const addressed = request !== undefined && identifier(request.sessionId) ? request.sessionId : undefined
+      const root = projectionRoot(value)
+      if (addressed !== undefined && root !== undefined) this.sessionRoots.set(addressed, root)
+    }
+    if (method === 'session/page' && isObject(value)) {
+      const request = isObject(args.request) ? args.request : undefined
+      const address = request !== undefined && isObject(request.address) ? request.address : undefined
+      const sessionId = address !== undefined && address.kind === 'session' && identifier(address.sessionId)
+        ? address.sessionId
+        : undefined
+      if (sessionId !== undefined) {
+        this.sessionHistoryObserved = true
+        this.observeAttachments(sessionId, value)
+      }
+    }
     return { ok: true, value: publicValue(value) }
+  }
+
+  private hostRequest(method: string, rpcId: unknown, args: Message): Promise<Response> {
+    return fetch(new URL('/api/' + method, this.host.origin), {
+      method: 'POST', redirect: 'error',
+      headers: { 'content-type': 'application/json', cookie: this.host.cookie },
+      body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args } }),
+      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)])
+    })
+  }
+
+  private fileSessionAllowed(sessionId: string): boolean {
+    return this.visibleSessions.has(sessionId) && !this.subagentSessions.has(sessionId)
+  }
+
+  private attachmentsRoot(): string | undefined {
+    const home = absolutePath(this.host.home)
+    return home === undefined ? undefined : path.join(home, 'attachments', 'v1', 'files')
+  }
+
+  private async rootsFor(sessionId: string, rawPath: string): Promise<{ sessionRoot?: string, attachmentsRoot?: string }> {
+    let sessionRoot = this.sessionRoots.get(sessionId)
+    const attachmentsRoot = this.attachmentsRoot()
+    if (sessionRoot === undefined) {
+      const relative = !isAbsoluteMobilePath(rawPath)
+      const inAttachments = attachmentsRoot !== undefined && isAbsoluteMobilePath(rawPath) &&
+        pathWithinRoot(attachmentsRoot, rawPath)
+      if (relative || !inAttachments) sessionRoot = await this.lookupSessionRoot(sessionId)
+    }
+    return { ...(sessionRoot === undefined ? {} : { sessionRoot }), ...(attachmentsRoot === undefined ? {} : { attachmentsRoot }) }
+  }
+
+  private async lookupSessionRoot(sessionId: string): Promise<string | undefined> {
+    const rpcId = randomUUID()
+    try {
+      const response = await this.hostRequest('session/projections', rpcId, { request: { sessionId } })
+      const decoded = await readHostRpcResponse(response, rpcId, MAX_MOBILE_WINDOW_BYTES)
+      if (!decoded.ok) return undefined
+      const result = decoded.body.result
+      if (!isObject(result) || result.ok !== true) return undefined
+      const root = projectionRoot(result.value)
+      if (root !== undefined) this.sessionRoots.set(sessionId, root)
+      return root
+    } catch {
+      return undefined
+    }
+  }
+
+  private async verifiedReportedPath(roots: string[], raw: unknown, fallback: string): Promise<string | undefined> {
+    if (raw === undefined) return fallback
+    if (typeof raw !== 'string' || raw.length === 0 || raw.length > 8192) return undefined
+    return await reportedPathAllowed(roots, raw) ? raw : undefined
+  }
+
+  private async attachment(rpcId: unknown, args: Message): Promise<Message> {
+    const parsed = parseAttachmentRequest(args)
+    if (parsed === undefined) return { ok: false, error: denied }
+    if (!this.fileSessionAllowed(parsed.sessionId)) return { ok: false, error: denied }
+    if (this.sessionHistoryObserved && !this.sessionSawAttachment(parsed.sessionId, parsed.attachmentId)) {
+      return { ok: false, error: mobilePathDenied('Attachment is not part of this session') }
+    }
+    if (parsed.declaredBytes !== undefined && parsed.declaredBytes > MAX_MOBILE_ATTACHMENT_BYTES) {
+      return { ok: false, error: mobileTooLargeError(MAX_MOBILE_ATTACHMENT_BYTES) }
+    }
+    const response = await this.hostRequest('session/attachment', rpcId, { request: parsed.request })
+    const decoded = await readHostRpcResponse(response, rpcId, MAX_MOBILE_ATTACHMENT_BYTES)
+    if (!decoded.ok) return { ok: false, error: decoded.error }
+    const result = decoded.body.result
+    if (!isObject(result)) return { ok: false, error: failed }
+    if (result.ok !== true) return hostFailure(result)
+    const value = result.value
+    if (!isObject(value) || !isObject(value.attachment)) return { ok: false, error: failed }
+    const data = decodeMobileBytes(value.data, MAX_MOBILE_ATTACHMENT_BYTES)
+    if (!data.ok) return { ok: false, error: data.error }
+    return { ok: true, value: { attachment: value.attachment, data: data.data } }
+  }
+
+  private async workspaceFile(
+    rpcId: unknown,
+    method: 'workspaceFiles/stat' | 'workspaceFiles/readBytes',
+    args: Message
+  ): Promise<Message> {
+    const parsed = parseWorkspaceFileRequest(method, args)
+    if (parsed === undefined) return { ok: false, error: denied }
+    if (!this.fileSessionAllowed(parsed.sessionId)) return { ok: false, error: denied }
+    const roots = await this.rootsFor(parsed.sessionId, parsed.path)
+    const checked = validateMobileFilePath(parsed.path, roots)
+    if (!checked.ok) return { ok: false, error: checked.error }
+    if (roots.attachmentsRoot !== undefined && pathWithinRoot(roots.attachmentsRoot, checked.path)) {
+      const digest = attachmentDigestAt(roots.attachmentsRoot, checked.path)
+      if (this.sessionHistoryObserved && (digest === undefined || !this.sessionSawAttachment(parsed.sessionId, digest))) {
+        return { ok: false, error: mobilePathDenied('Attachment is not part of this session') }
+      }
+    }
+    if (method === 'workspaceFiles/stat') {
+      const response = await this.hostRequest(method, rpcId, {
+        workspaceFileScopeId: parsed.sessionId,
+        path: checked.path
+      })
+      const decoded = await readHostRpcResponse(response, rpcId, MAX_MOBILE_WINDOW_BYTES)
+      if (!decoded.ok) return { ok: false, error: decoded.error }
+      const result = decoded.body.result
+      if (!isObject(result)) return { ok: false, error: failed }
+      if (result.ok !== true) return hostFailure(result)
+      const value = result.value
+      if (!isObject(value)) return { ok: false, error: failed }
+      const absolutePath = await this.verifiedReportedPath(checked.roots, value.absolutePath, checked.path)
+      if (absolutePath === undefined) return { ok: false, error: mobilePathDenied() }
+      if (value.bytes !== undefined && (typeof value.bytes !== 'number' || !Number.isSafeInteger(value.bytes) || value.bytes < 0)) {
+        return { ok: false, error: failed }
+      }
+      if (typeof value.bytes === 'number' && value.bytes > MAX_MOBILE_FILE_BYTES) {
+        return { ok: false, error: mobileTooLargeError(MAX_MOBILE_FILE_BYTES) }
+      }
+      return {
+        ok: true,
+        value: {
+          absolutePath,
+          version: typeof value.version === 'string' ? value.version : '',
+          ...(typeof value.bytes === 'number' ? { bytes: value.bytes } : {})
+        }
+      }
+    }
+    const offset = parsed.offset
+    if (offset > MAX_MOBILE_FILE_BYTES) return { ok: false, error: mobileTooLargeError(MAX_MOBILE_FILE_BYTES) }
+    const length = Math.min(parsed.length, MAX_MOBILE_WINDOW_BYTES, MAX_MOBILE_FILE_BYTES - offset)
+    if (length <= 0) return { ok: false, error: mobileTooLargeError(MAX_MOBILE_FILE_BYTES) }
+    const response = await this.hostRequest(method, rpcId, {
+      workspaceFileScopeId: parsed.sessionId,
+      path: checked.path,
+      options: { range: { offset, length } }
+    })
+    const decoded = await readHostRpcResponse(response, rpcId, MAX_MOBILE_WINDOW_BYTES)
+    if (!decoded.ok) return { ok: false, error: decoded.error }
+    const result = decoded.body.result
+    if (!isObject(result)) return { ok: false, error: failed }
+    if (result.ok !== true) return hostFailure(result)
+    const value = result.value
+    if (!isObject(value)) return { ok: false, error: failed }
+    const absolutePath = await this.verifiedReportedPath(checked.roots, value.absolutePath, checked.path)
+    if (absolutePath === undefined) return { ok: false, error: mobilePathDenied() }
+    const data = decodeMobileBytes(value.data, MAX_MOBILE_WINDOW_BYTES)
+    if (!data.ok) return { ok: false, error: data.error }
+    if (value.bytes !== undefined && (typeof value.bytes !== 'number' || !Number.isSafeInteger(value.bytes) || value.bytes < 0)) {
+      return { ok: false, error: failed }
+    }
+    if (typeof value.bytes === 'number' && value.bytes > MAX_MOBILE_FILE_BYTES) {
+      return { ok: false, error: mobileTooLargeError(MAX_MOBILE_FILE_BYTES) }
+    }
+    if (offset + data.bytes > MAX_MOBILE_FILE_BYTES) {
+      return { ok: false, error: mobileTooLargeError(MAX_MOBILE_FILE_BYTES) }
+    }
+    if (value.offset !== undefined && (typeof value.offset !== 'number' || !Number.isSafeInteger(value.offset) || value.offset < 0)) {
+      return { ok: false, error: failed }
+    }
+    const responseOffset = typeof value.offset === 'number' ? value.offset : offset
+    if (responseOffset !== offset) return { ok: false, error: failed }
+    return {
+      ok: true,
+      value: {
+        offset: responseOffset,
+        data: data.data,
+        eof: value.eof === true,
+        absolutePath,
+        version: typeof value.version === 'string' ? value.version : '',
+        ...(typeof value.bytes === 'number' ? { bytes: value.bytes } : {})
+      }
+    }
   }
 
   private openOnMux(id: string, endpoint: string, args: Message): void {
@@ -569,7 +887,11 @@ export class MobileConversation {
           // cannot be settled against the new generation.
           this.pendingApprovals.clear()
           this.answeringApprovals.clear()
-          this.send({ type: 'item', streamId: frame.streamId, value: { type: 'ready', clientId: value.clientId, host: {} } })
+          const home = absolutePath(this.host.home)
+          this.send({
+            type: 'item', streamId: frame.streamId,
+            value: { type: 'ready', clientId: value.clientId, host: home === undefined ? {} : { home } }
+          })
           return
         }
         if (!this.ready) return
@@ -587,7 +909,19 @@ export class MobileConversation {
         return
       }
       const endpoint = this.streams.get(frame.streamId)
-      if (frame.type === 'error' || frame.type === 'end') this.streams.delete(frame.streamId)
+      if (frame.type === 'error' || frame.type === 'end') {
+        this.streams.delete(frame.streamId)
+        this.followSessions.delete(frame.streamId)
+      }
+      if (endpoint === 'session/follow' && frame.type === 'item') {
+        this.trackFollowFrame(frame.streamId, frame.value)
+        const followSession = this.followSessions.get(frame.streamId)
+        if (followSession !== undefined && isObject(frame.value) &&
+          (frame.value.type === 'snapshot' || frame.value.type === 'event')) {
+          this.sessionHistoryObserved = true
+          this.observeAttachments(followSession, frame.value)
+        }
+      }
       if (frame.type === 'error') this.send({ type: 'error', streamId: frame.streamId, error: failed })
       else {
         this.send({
@@ -600,14 +934,34 @@ export class MobileConversation {
     }
   }
 
+  private trackFollowFrame(streamId: string, value: unknown): void {
+    const sessionId = this.followSessions.get(streamId)
+    if (sessionId === undefined || !isObject(value) || value.type !== 'snapshot') return
+    const header = isObject(value.header) ? value.header : undefined
+    if (header !== undefined && header.origin === 'subagent') {
+      this.subagentSessions.add(sessionId)
+      this.visibleSessions.delete(sessionId)
+      this.sessionRoots.delete(sessionId)
+      return
+    }
+    this.subagentSessions.delete(sessionId)
+    this.visibleSessions.add(sessionId)
+    const root = absolutePath(header?.cwd) ?? projectionRoot(value.projections)
+    if (root !== undefined) this.sessionRoots.set(sessionId, root)
+  }
+
   private async follow(id: string, frame: Message): Promise<void> {
     const args = isObject(frame.payload) ? frame.payload.args : undefined
-    const allowed = isObject(args) && this.allowed('session/follow', args)
     if (!this.streams.has(id)) return
-    if (!allowed) {
+    if (!isObject(args) || !this.allowed('session/follow', args)) {
       this.streams.delete(id)
       this.send({ type: 'error', streamId: id, error: denied })
       return
+    }
+    const request = isObject(args.request) ? args.request : undefined
+    const address = request !== undefined && isObject(request.address) ? request.address : undefined
+    if (address !== undefined && address.kind === 'session' && identifier(address.sessionId)) {
+      this.followSessions.set(id, address.sessionId)
     }
     this.openOnMux(id, 'session/follow', args)
   }

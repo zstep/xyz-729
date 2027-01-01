@@ -124,6 +124,13 @@ it('routes mobile calls through the real Host and private gateway, keeping appro
       await vi.waitFor(() => expect(response()).toBeDefined(), { timeout: 10_000 })
       return object(response()?.result)
     }
+    const rawCall = async (method: string, args: object) => {
+      const rpcId = randomUUID()
+      data({ type: 'client-request', method, rpcId, payload: { args } })
+      const response = () => replies().find(row => row.rpcId === rpcId)
+      await vi.waitFor(() => expect(response()).toBeDefined(), { timeout: 10_000 })
+      return object(response()?.result)
+    }
     send({ type: 'ready', device_id: frames[0]?.device_id })
     send({ type: 'connect' })
     await vi.waitFor(() => expect(frames[1]?.type).toBe('accept'))
@@ -165,6 +172,29 @@ it('routes mobile calls through the real Host and private gateway, keeping appro
     for (const sensitive of [home, cookie, gateway.capabilityToken, 'fixture-access', 'fixture-only']) {
       expect(wire.includes(sensitive)).toBe(false)
     }
+
+    // Real Host file bytes come back as multipart; the relay returns base64 JSON
+    // confined to the addressed session's workspace.
+    const workspace = join(home, 'workspace')
+    await mkdir(workspace, { recursive: true })
+    const content = 'hello relay file'
+    await writeFile(join(workspace, 'report.txt'), content)
+    const fileSession = object(object(await hostCall('session/create', { request: { cwd: workspace } })).value).sessionId
+    expect(fileSession).toBeTypeOf('string')
+    expect(await rawCall('session/list', {})).toMatchObject({ ok: true })
+    const stat = await rawCall('workspaceFiles/stat', { workspaceFileScopeId: fileSession, path: 'report.txt' })
+    expect(stat).toMatchObject({ ok: true, value: { bytes: Buffer.byteLength(content) } })
+    expect(String(object(stat.value).absolutePath)).toMatch(/report\.txt$/u)
+    const read = await rawCall('workspaceFiles/readBytes', {
+      workspaceFileScopeId: fileSession, path: 'report.txt', options: { range: { offset: 0, length: 1024 } }
+    })
+    expect(read).toMatchObject({
+      ok: true, value: { offset: 0, eof: true, bytes: Buffer.byteLength(content) }
+    })
+    expect(Buffer.from(String(object(read.value).data), 'base64').toString('utf8')).toBe(content)
+    expect(await rawCall('workspaceFiles/stat', { workspaceFileScopeId: fileSession, path: '/etc/passwd' }))
+      .toMatchObject({ ok: false, error: { code: 'workspace-file/not-allowed' } })
+
     send({ type: 'data', seq, payload: {} })
     await vi.waitFor(() => expect(relay.connected).toBe(false))
     expect(frames.at(-1)).toMatchObject({ type: 'disconnect', session_id: session })
