@@ -26,6 +26,8 @@ const BRIDGE_BASE = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/bot-bridge$/u
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{32,512}$/u
 const MAX_BRIDGE_RESPONSE_BYTES = 2 * 1024 * 1024
 const BRIDGE_TIMEOUT_MS = 120_000
+// The desktop shell owns the one trusted interactive report-approval page.
+const TRUSTED_DATA_APPROVAL_URL = 'https://data.ecombus.net/report-approvals'
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -206,15 +208,16 @@ export async function apply(ctx, config = {}) {
       ctx.logger?.warn?.('pengbao-desktop-bot-host: identity bridge unavailable: %s', errorText(error))
     }
   }
-  const runtimeConfig = identity === null
-    ? config
-    : {
-        ...config,
-        pengbao: {
-          ...(isRecord(config?.pengbao) ? config.pengbao : {}),
-          account: identity
-        }
-      }
+  const basePengbao = isRecord(config?.pengbao) ? config.pengbao : {}
+  const runtimeConfig = {
+    ...config,
+    pengbao: {
+      ...basePengbao,
+      // Always override any profile/env value with the trusted HTTPS origin/path.
+      dataApprovalUrl: TRUSTED_DATA_APPROVAL_URL,
+      ...(identity === null ? {} : { account: identity })
+    }
+  }
   const host = await import(pathToFileURL(entryPath).href)
   if (typeof host.apply !== 'function') throw new Error('Bot host: vendored ds-bot host does not export apply')
   const rt = host.apply(ctx, runtimeConfig)

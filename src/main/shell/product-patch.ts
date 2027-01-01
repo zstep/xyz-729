@@ -125,7 +125,8 @@ function desktopNormalRows(): DesktopInsertRow[] {
           connectors: true,
           browser: false,
           browserPlugin: 'bot-browser',
-          ownOfficeSkills: false
+          ownOfficeSkills: false,
+          dataApprovalUrl: 'https://data.ecombus.net/report-approvals'
         }
       }
     },

@@ -41,6 +41,7 @@ describe('Pengbao bot runtime overlay', () => {
     expect(text).toContain('enabled: true')
     expect(text).toContain('connectors: true')
     expect(text).toContain("oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json'")
+    expect(text).toContain("dataApprovalUrl: 'https://data.ecombus.net/report-approvals'")
     expect(text).not.toMatch(/jwt|bearer|token/i)
 
     const patches = parse(text, { logLevel: 'silent' }) as any[]
@@ -54,7 +55,8 @@ describe('Pengbao bot runtime overlay', () => {
         pengbao: {
           enabled: true,
           connectors: true,
-          oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json'
+          oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+          dataApprovalUrl: 'https://data.ecombus.net/report-approvals'
         }
       }
     })

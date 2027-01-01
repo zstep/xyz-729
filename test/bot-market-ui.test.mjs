@@ -1212,6 +1212,26 @@ describe('bot market page', () => {
     expect(wizard.textContent).toContain('团队 Bot')
   })
 
+  it('toggles_favorite_through_cloud_api', async () => {
+    const entry = catalogEntry({
+      id: 'bot-rec', packageId: 'pengbao.bot-rec', sourceType: 'team', teamName: '测试团队',
+      recommended: true, recommendedRank: 1, favorited: false
+    })
+    const api = defaultApi({
+      favorites: vi.fn(async () => ({ bots: [] })),
+      favorite: vi.fn(async (id, next) => ({ favorited: next, botId: id })),
+      unfavorite: vi.fn(async id => ({ favorited: false, botId: id }))
+    })
+    await renderPage(pageProps({ store: createFakeStore(snapshotFixture({ entries: [entry] })), api }))
+    await flush()
+    const button = container.querySelector('[data-market-favorite="bot-rec"]')
+    expect(button.getAttribute('data-market-favorite-state')).toBe('off')
+    await click(button)
+    await flush()
+    expect(api.favorite).toHaveBeenCalledWith('bot-rec', true)
+    expect(container.querySelector('[data-market-favorite="bot-rec"]').getAttribute('data-market-favorite-state')).toBe('on')
+  })
+
   it('manage_failure_and_action_errors_are_inline', async () => {
     const entry = manageEntry({ id: 'm1', title: '销售 Bot', status: 'active' })
     const api = defaultApi({

@@ -7,6 +7,8 @@
 // unrelated records to a paired phone, and cannot advertise a decision/retry
 // action that only exists on a computer-only endpoint.
 
+import { buildTrustedDataApprovalUrl } from '../enterprise/data-approval-url'
+
 type Dict = Record<string, unknown>
 export type EndpointAllowed = (endpoint: string) => boolean
 
@@ -178,29 +180,6 @@ function isExternalApproval(raw: unknown): boolean {
   if (typeof raw.draft_id === 'string' && raw.draft_id !== '') return true
   if (typeof raw.action === 'string' && raw.action.toLowerCase().includes('report')) return true
   return false
-}
-
-function sanitizeApprovalUrl(value: unknown, external: boolean): string | undefined {
-  const href = safeUrl(value)
-  if (href === undefined) return undefined
-  if (!external) return href
-  try {
-    const parsed = new URL(href)
-    const segments = parsed.pathname.replace(/\/+$/u, '').split('/')
-    if (!segments.includes('report-approvals')) return undefined
-    // The trusted data-service page only consumes approval_id/draft_id; drop
-    // any other query/fragment so the approval link cannot carry extra input.
-    const kept = new URLSearchParams()
-    for (const key of ['approval_id', 'draft_id']) {
-      const item = parsed.searchParams.get(key)
-      if (item !== null && item !== '') kept.set(key, item)
-    }
-    parsed.search = kept.toString()
-    parsed.hash = ''
-    return parsed.href
-  } catch {
-    return undefined
-  }
 }
 
 function sanitizeRatePair(value: unknown): Dict | undefined {
@@ -618,10 +597,6 @@ function sanitizeApproval(value: unknown): Dict | undefined {
     if (typeof value[key] === 'number') setNumber(out, key, value[key])
     else setText(out, key, value[key], 80)
   }
-  if (external) {
-    const url = sanitizeApprovalUrl(value.url, true)
-    if (url !== undefined) out.url = url
-  }
   const proposed = sanitizeProposed(value.proposed ?? value.payload)
   if (proposed !== undefined) out.proposed = proposed
   if (isRecord(value.target)) {
@@ -695,7 +670,9 @@ function sanitizeAllowedActionSpec(
   let reason = safeToken(spec.reason, 40)
   let where = safeToken(spec.where, 40)
   const availableOnComputer = typeof spec.availableOnComputer === 'boolean' ? spec.availableOnComputer : undefined
-  let url = typeof spec.url === 'string' ? sanitizeApprovalUrl(spec.url, true) : undefined
+  // Never accept the raw URL from runtime data: external actions use only the
+  // canonical link rebuilt from the verified approval/draft ids.
+  let url: string | undefined = options.external ? options.trustedUrl : undefined
   if (action === 'approve' || action === 'reject') {
     if (allowed) {
       if (!options.canDecide) {
@@ -745,15 +722,12 @@ function sanitizeAllowedActionSpec(
       return undefined
     }
   }
-  if (options.external && url === undefined && (action === 'approve' || action === 'reject' || action === 'openExternalApproval')) {
-    url = options.trustedUrl
-  }
   const out: Dict = { allowed }
   if (allowed && endpoint !== undefined) out.endpoint = endpoint
   if (reason !== undefined) out.reason = reason
   if (where !== undefined) out.where = where
   if (availableOnComputer !== undefined) out.availableOnComputer = availableOnComputer
-  if (url !== undefined) out.url = url
+  if (url !== undefined && (action === 'approve' || action === 'reject' || action === 'openExternalApproval')) out.url = url
   return out
 }
 
@@ -823,20 +797,20 @@ export function sanitizeBusinessTask(
   if (followUp !== undefined) out.followUp = followUp
   if (approval !== undefined) out.approval = approval
   const pending = approval === undefined || approval.status === undefined || approval.status === 'pending'
-  if (external && approval !== undefined && typeof approval.url === 'string') {
-    try {
-      const target = new URL(approval.url)
-      const queryApproval = target.searchParams.get('approval_id')
-      const queryDraft = target.searchParams.get('draft_id')
-      const expectedApproval = typeof approval.approvalId === 'string'
+  if (approval !== undefined) {
+    if (external) {
+      const approvalId = typeof approval.approvalId === 'string'
         ? approval.approvalId
-        : typeof approval.id === 'string' ? approval.id : undefined
-      const expectedDraft = typeof approval.draftId === 'string' ? approval.draftId : undefined
-      if ((queryApproval !== null && expectedApproval !== undefined && queryApproval !== expectedApproval) ||
-        (queryDraft !== null && expectedDraft !== undefined && queryDraft !== expectedDraft)) {
-        delete approval.url
-      }
-    } catch {
+        : typeof approval.approval_id === 'string'
+          ? approval.approval_id
+          : typeof approval.id === 'string' ? approval.id : undefined
+      const draftId = typeof approval.draftId === 'string'
+        ? approval.draftId
+        : typeof approval.draft_id === 'string' ? approval.draft_id : undefined
+      const trustedUrl = buildTrustedDataApprovalUrl(approvalId, draftId)
+      if (trustedUrl !== undefined) approval.url = trustedUrl
+      else delete approval.url
+    } else {
       delete approval.url
     }
   }

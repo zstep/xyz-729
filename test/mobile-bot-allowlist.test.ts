@@ -19,12 +19,13 @@ const WORKTEAM_COMPUTER_ONLY = [
   'pengbao-biztask-approve',
   'pengbao-biztask-retry',
   'pengbao-biztask-cancel',
-  'pengbao-biztask-tick'
+  'pengbao-biztask-tick',
+  'pengbao-biztask-sync'
 ]
 
 describe('same-account mobile bot RPC allowlist', () => {
-  it('keeps all 18 work-team runtime endpoints computer-only', () => {
-    expect(WORKTEAM_COMPUTER_ONLY).toHaveLength(18)
+  it('keeps all 19 work-team runtime endpoints computer-only', () => {
+    expect(WORKTEAM_COMPUTER_ONLY).toHaveLength(19)
     for (const endpoint of WORKTEAM_COMPUTER_ONLY) {
       expect(isMobileBotEndpointAllowed(endpoint), endpoint).toBe(false)
     }

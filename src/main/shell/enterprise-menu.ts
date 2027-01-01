@@ -1,4 +1,5 @@
 import { desktopMenuMessages } from './menu-messages'
+import { isReportApprovalLikeUrl, parseTrustedDataApprovalUrl } from '../enterprise/data-approval-url'
 
 export const ENTERPRISE_URL = 'https://dshdesktop.com/zh/enterprise/'
 
@@ -100,11 +101,12 @@ export function aboutUsesPage(url: string, scheme: string): boolean {
   }
 }
 
-/** Open http(s) outside the app window. Any other URL stays closed. */
+/** Open http(s) outside the app window. Report-approval links must be the exact trusted data-service page. */
 export function externalUrlToOpen(url: string): string | undefined {
   try {
     const destination = new URL(url)
     if (destination.protocol !== 'https:' && destination.protocol !== 'http:') return undefined
+    if (isReportApprovalLikeUrl(url)) return parseTrustedDataApprovalUrl(url)?.href
     return destination.href
   } catch {
     return undefined

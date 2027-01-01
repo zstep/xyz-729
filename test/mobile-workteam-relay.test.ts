@@ -319,17 +319,17 @@ describe('mobile work-team relay projection', () => {
             approval: {
               id: 'apr_ext', approvalId: 'apr_ext', draftId: 'draft_ext', service: 'pengbao-data',
               action: 'report.approve', status: 'pending', external: true, interactiveOnly: true,
-              url: 'https://data.example/report-approvals?approval_id=apr_ext&draft_id=draft_ext&redirect=https://evil.example/x&token=secretToken'
+              url: 'https://user:pass@evil.example/report-approvals?approval_id=other&approval_id=apr_ext&draft_id=draft_ext#frag'
             },
             allowedActions: {
               view: { allowed: true },
               openExternalApproval: {
                 allowed: true, where: 'pengbao-data',
-                url: 'https://data.example/report-approvals?approval_id=apr_ext&draft_id=draft_ext&token=secretToken'
+                url: 'http://data.ecombus.net/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
               },
               approve: {
                 allowed: false, reason: 'interactive_only', where: 'pengbao-data',
-                url: 'https://data.example/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
+                url: 'https://data.ecombus.net/report-approvals?approval_id=apr_ext&draft_id=draft_ext&extra=1'
               },
               reject: { allowed: true, endpoint: 'approval-answer' },
               open: true,
@@ -346,7 +346,7 @@ describe('mobile work-team relay projection', () => {
             approval: {
               id: 'apr_bad', approvalId: 'apr_bad', draftId: 'draft_bad', service: 'pengbao-data',
               action: 'report.approve', status: 'pending', external: true,
-              url: 'https://evil.example/login?approval_id=apr_bad'
+              url: 'https://evil.example/login?approval_id=apr_bad&draft_id=wrong'
             },
             allowedActions: { approve: true, reject: true, open: true }
           }
@@ -368,21 +368,21 @@ describe('mobile work-team relay projection', () => {
       const works = (envelope.value as Dict).works as Dict[]
       const externalTask = works[0]!.businessTask as Dict
       expect((externalTask.approval as Dict).url).toBe(
-        'https://data.example/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
+        'https://data.ecombus.net/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
       )
       expect(externalTask.allowedActions).toEqual({
         view: { allowed: true },
         openExternalApproval: {
           allowed: true, where: 'pengbao-data',
-          url: 'https://data.example/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
+          url: 'https://data.ecombus.net/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
         },
         approve: {
           allowed: false, reason: 'interactive_only', where: 'pengbao-data',
-          url: 'https://data.example/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
+          url: 'https://data.ecombus.net/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
         },
         reject: {
           allowed: false, reason: 'interactive_only', where: 'pengbao-data',
-          url: 'https://data.example/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
+          url: 'https://data.ecombus.net/report-approvals?approval_id=apr_ext&draft_id=draft_ext'
         },
         open: { allowed: true },
         refresh: { allowed: true },
@@ -392,10 +392,11 @@ describe('mobile work-team relay projection', () => {
       })
       expect(JSON.stringify(envelope)).not.toContain('redirect')
       const badUrlTask = works[1]!.businessTask as Dict
-      expect(badUrlTask.approval).not.toHaveProperty('url')
+      const badExpected = 'https://data.ecombus.net/report-approvals?approval_id=apr_bad&draft_id=draft_bad'
+      expect((badUrlTask.approval as Dict).url).toBe(badExpected)
       expect(badUrlTask.allowedActions).toEqual({
-        approve: { allowed: false, reason: 'interactive_only', where: 'pengbao-data' },
-        reject: { allowed: false, reason: 'interactive_only', where: 'pengbao-data' },
+        approve: { allowed: false, reason: 'interactive_only', where: 'pengbao-data', url: badExpected },
+        reject: { allowed: false, reason: 'interactive_only', where: 'pengbao-data', url: badExpected },
         open: { allowed: true }
       })
       const expiredTask = works[2]!.businessTask as Dict
@@ -407,6 +408,80 @@ describe('mobile work-team relay projection', () => {
       expect(works[3]).not.toHaveProperty('businessTask')
       expect(JSON.stringify(envelope)).not.toContain('evil.example')
       expect(JSON.stringify(envelope)).not.toContain('secretToken')
+      expect(JSON.stringify(envelope)).not.toContain('user:pass')
+      expect(JSON.stringify(envelope)).not.toContain('approval_id=other')
+      expect(JSON.stringify(envelope)).not.toContain('extra=1')
+    } finally {
+      await relay.close()
+    }
+  })
+
+  it('rebuilds external approval links from verified ids and rejects forged or incomplete links', async () => {
+    const relay = await startRelay(() => ({
+      ok: true,
+      value: {
+        works: [{
+          id: 'biztask:run_canonical', status: 'awaiting_approval',
+          businessTask: {
+            taskId: 'refund-inspection', runId: 'run_canonical', status: 'awaiting_approval',
+            approval: {
+              id: 'apr_canon', approvalId: 'apr_canon', draftId: 'draft_canon', service: 'pengbao-data',
+              external: true, interactiveOnly: true, status: 'pending',
+              url: 'https://evil.example/report-approvals?approval_id=other&approval_id=apr_canon&draft_id=draft_canon#fragment'
+            },
+            allowedActions: {
+              openExternalApproval: {
+                allowed: true, where: 'pengbao-data',
+                url: 'http://data.ecombus.net/report-approvals?approval_id=apr_canon&draft_id=draft_canon'
+              },
+              approve: {
+                allowed: true, endpoint: 'approval-answer', where: 'pengbao-data',
+                url: 'https://user:pass@data.ecombus.net/report-approvals?approval_id=apr_canon&draft_id=draft_canon'
+              },
+              reject: { allowed: false, reason: 'interactive_only', where: 'pengbao-data' }
+            }
+          }
+        }, {
+          id: 'biztask:run_no_draft', status: 'awaiting_approval',
+          businessTask: {
+            taskId: 'refund-inspection', runId: 'run_no_draft', status: 'awaiting_approval',
+            approval: {
+              id: 'apr_no_draft', approvalId: 'apr_no_draft', service: 'pengbao-data',
+              external: true, interactiveOnly: true, status: 'pending',
+              url: 'https://data.ecombus.net/report-approvals?approval_id=apr_no_draft'
+            },
+            allowedActions: {
+              openExternalApproval: {
+                allowed: true, where: 'pengbao-data',
+                url: 'https://data.ecombus.net/report-approvals?approval_id=apr_no_draft'
+              },
+              approve: { allowed: true, endpoint: 'approval-answer' }
+            }
+          }
+        }]
+      }
+    }))
+    try {
+      const envelope = await relay.botEnvelope('pengbao-works', { limit: 10 })
+      const works = (envelope.value as Dict).works as Dict[]
+      const canonical = 'https://data.ecombus.net/report-approvals?approval_id=apr_canon&draft_id=draft_canon'
+      const task = works[0]!.businessTask as Dict
+      expect((task.approval as Dict).url).toBe(canonical)
+      expect(task.allowedActions).toEqual({
+        openExternalApproval: { allowed: true, where: 'pengbao-data', url: canonical },
+        approve: { allowed: false, reason: 'interactive_only', where: 'pengbao-data', url: canonical },
+        reject: { allowed: false, reason: 'interactive_only', where: 'pengbao-data', url: canonical }
+      })
+      const noDraftTask = works[1]!.businessTask as Dict
+      expect(noDraftTask.approval).not.toHaveProperty('url')
+      expect(noDraftTask.allowedActions).toEqual({
+        openExternalApproval: { allowed: false, reason: 'interactive_only', where: 'pengbao-data' },
+        approve: { allowed: false, reason: 'interactive_only', where: 'pengbao-data' }
+      })
+      const wire = JSON.stringify(envelope)
+      for (const forbidden of ['evil.example', 'http://data.ecombus.net', 'user:pass', 'approval_id=other', 'fragment']) {
+        expect(wire, forbidden).not.toContain(forbidden)
+      }
     } finally {
       await relay.close()
     }

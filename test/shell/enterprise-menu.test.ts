@@ -21,6 +21,31 @@ describe('enterprise entry', () => {
     expect(externalUrlToOpen('not a url')).toBeUndefined()
   })
 
+  it('opens only the exact trusted external report-approval link', () => {
+    const canonical = 'https://data.ecombus.net/report-approvals?approval_id=appr_1&draft_id=draft_1'
+    expect(externalUrlToOpen(canonical)).toBe(canonical)
+    expect(externalUrlToOpen('https://data.ecombus.net/report-approvals?draft_id=draft_1&approval_id=appr_1')).toBe(canonical)
+    expect(externalUrlToOpen('https://data.ecombus.net/library/item')).toBe('https://data.ecombus.net/library/item')
+    for (const rejected of [
+      'https://evil.example/report-approvals?approval_id=appr_1&draft_id=draft_1',
+      'http://data.ecombus.net/report-approvals?approval_id=appr_1&draft_id=draft_1',
+      'https://user:pass@data.ecombus.net/report-approvals?approval_id=appr_1&draft_id=draft_1',
+      'https://data.ecombus.net:8443/report-approvals?approval_id=appr_1&draft_id=draft_1',
+      'https://data.ecombus.net/report-approvals?approval_id=appr_1&approval_id=other&draft_id=draft_1',
+      'https://data.ecombus.net/report-approvals?approval_id=appr_1&draft_id=draft_1&extra=1',
+      'https://data.ecombus.net/report-approvals?approval_id=appr_1',
+      'https://data.ecombus.net/report-approvals?approval_id=appr_1&draft_id=draft_1#frag',
+      'https://data.ecombus.net/prefix/report-approvals?approval_id=appr_1&draft_id=draft_1',
+      'https://data.ecombus.net/report-approvals/extra?approval_id=appr_1&draft_id=draft_1',
+      'https://data.ecombus.net/report-approvals?approval_id=appr_1/../x&draft_id=draft_1',
+      'https://data.ecombus.net/report-approvals?approval_id=appr%201&draft_id=draft_1',
+      'https://evil.example/login?approval_id=appr_1',
+      'https://data.ecombus.net/report-approvals?approval_id=appr_1&draft_id=draft_1&approval_id=dup'
+    ]) {
+      expect(externalUrlToOpen(rejected), rejected).toBeUndefined()
+    }
+  })
+
   it.each(['zh-CN', 'en-US'])('orders about, updates, then enterprise in the %s app menu', locale => {
     const openEnterprise = vi.fn()
     const showAbout = vi.fn()

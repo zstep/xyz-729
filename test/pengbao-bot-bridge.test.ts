@@ -236,9 +236,10 @@ describe('desktop bot bridge gateway', () => {
         rows: [{
           dimension: '全店',
           paidOrders: 1000,
+          deliveredOrders: 900,
           beforeShipmentRefunds: 50,
           afterShipmentRefunds: 30,
-          lastWeekSameDay: { paidOrders: 1000, beforeShipmentRefunds: 30, afterShipmentRefunds: 30 }
+          lastWeekSameDay: { paidOrders: 1000, deliveredOrders: 900, beforeShipmentRefunds: 30, afterShipmentRefunds: 30 }
         }]
       }
     })
@@ -332,11 +333,86 @@ describe('desktop bot bridge gateway', () => {
       rows: [{
         dimension: '全店',
         paidOrders: 1000,
+        deliveredOrders: 900,
         beforeShipmentRefunds: 50,
         afterShipmentRefunds: 30,
-        lastWeekSameDay: { paidOrders: 1000, beforeShipmentRefunds: 30, afterShipmentRefunds: 30 }
+        lastWeekSameDay: { paidOrders: 1000, deliveredOrders: 900, beforeShipmentRefunds: 30, afterShipmentRefunds: 30 }
       }]
     })
+  })
+
+  it('keeps separate paid and delivered denominators in the legacy snapshot conversion', async () => {
+    let includeDeliveredDenominator = true
+    const { call, upstream } = await startBridge((request, res) => {
+      if (request.method === 'GET' && request.url === '/api/v1/bot/tools') {
+        return json(res, 200, {
+          contract_version: '2027-01-01',
+          context: { projects: [{ id: 'p-1', slug: 'ecombus', ecombus_scoped: true }], ecombus: { bound: true, valid: true } },
+          tools: [{ id: 'refund.inspect', available: true }]
+        })
+      }
+      if (request.method === 'POST' && request.url === '/api/v1/bot/refund-inspections/run') {
+        return json(res, 200, {
+          contract_version: '2027-01-01',
+          run_id: 'run_denominators',
+          status: 'anomaly',
+          has_anomalies: true,
+          business_date: '2027-01-01',
+          compare_date: '2026-12-25',
+          timezone: 'Asia/Shanghai',
+          comparison: { available: true, status: 'normal' },
+          calibres: {
+            pre_shipment: {
+              numerator: { orders: 2, amount: 200 },
+              denominator: { orders: 10, amount: 1000 },
+              previous: { available: true, numerator: { orders: 1, amount: 100 }, denominator: { orders: 8, amount: 800 } }
+            },
+            post_shipment: {
+              numerator: { orders: 1, amount: 100 },
+              ...(includeDeliveredDenominator ? { denominator: { orders: 4, amount: 400 } } : {}),
+              previous: { available: true, numerator: { orders: 1, amount: 50 }, denominator: { orders: 3, amount: 300 } }
+            }
+          },
+          source: { availability: 'available', updated_at: '2027-01-01T08:00:00Z' }
+        })
+      }
+      json(res, 404, { detail: 'not found' })
+    })
+    const result = await call('data-snapshot', {
+      definition: { id: 'refund-inspection', thresholds: { default: 2 } },
+      binding: { taskId: 'refund-inspection', thresholdPp: 2 }
+    })
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual({
+      ok: true,
+      value: {
+        ready: true,
+        asOf: '2027-01-01T08:00:00Z',
+        scope: { date: '2027-01-01', timeZone: 'Asia/Shanghai' },
+        rows: [{
+          dimension: '全店',
+          paidOrders: 10,
+          deliveredOrders: 4,
+          beforeShipmentRefunds: 2,
+          afterShipmentRefunds: 1,
+          lastWeekSameDay: {
+            paidOrders: 8,
+            deliveredOrders: 3,
+            beforeShipmentRefunds: 1,
+            afterShipmentRefunds: 1
+          }
+        }]
+      }
+    })
+    expect(upstream.requests).toHaveLength(2)
+    // The conversion fails closed when the delivered denominator is absent instead of reusing paidOrders.
+    includeDeliveredDenominator = false
+    const missing = await call('data-snapshot', {
+      definition: { id: 'refund-inspection', thresholds: { default: 2 } },
+      binding: { taskId: 'refund-inspection', thresholdPp: 2 }
+    })
+    expect(missing.status).toBe(502)
+    expect(missing.body.error.code).toBe('invalid-snapshot')
   })
 
   it('maps upstream authorization, quota and availability failures without echoing credentials', async () => {

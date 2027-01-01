@@ -78,6 +78,7 @@
           browser: false
           browserPlugin: bot-browser
           ownOfficeSkills: false
+          dataApprovalUrl: https://data.ecombus.net/report-approvals
 
     # Knox Mail host tools (toggled through desktop-host-plugins.json) and its
     # always-mounted settings section client so the page can re-enable them.

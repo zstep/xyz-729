@@ -604,22 +604,28 @@ export function createBotBridgeService(options: BotBridgeOptions): BotBridgeServ
     if (before === undefined || after === undefined) {
       throw new BotBridgeFailure(502, 'invalid-snapshot', '数智退款巡检结果缺少发货前/发货后分阶段数据')
     }
+    // Pre-shipment uses paid orders; post-shipment uses the data-returned
+    // delivered-order denominator. Keep both denominators in the legacy snapshot
+    // instead of silently reusing paidOrders for the post-shipment rate.
     const paidOrders = ordersOf(before.denominator)
+    const deliveredOrders = ordersOf(after.denominator)
     const beforeRefunds = ordersOf(before.numerator)
     const afterRefunds = ordersOf(after.numerator)
     const previousBefore = isRecord(before.previous) ? before.previous : undefined
     const previousAfter = isRecord(after.previous) ? after.previous : undefined
-    if (paidOrders === undefined || beforeRefunds === undefined || afterRefunds === undefined || previousBefore === undefined || previousAfter === undefined) {
-      throw new BotBridgeFailure(502, 'invalid-snapshot', '数智退款巡检结果缺少单量数据')
+    if (paidOrders === undefined || deliveredOrders === undefined || beforeRefunds === undefined || afterRefunds === undefined ||
+      previousBefore === undefined || previousAfter === undefined) {
+      throw new BotBridgeFailure(502, 'invalid-snapshot', '数智退款巡检结果缺少分阶段分母或单量数据')
     }
     if (previousBefore.available === false || previousAfter.available === false) {
       return { ready: false, reason: 'comparison-data-unavailable', asOf, scope }
     }
     const lastPaid = ordersOf(previousBefore.denominator)
+    const lastDelivered = ordersOf(previousAfter.denominator)
     const lastBefore = ordersOf(previousBefore.numerator)
     const lastAfter = ordersOf(previousAfter.numerator)
-    if (lastPaid === undefined || lastBefore === undefined || lastAfter === undefined) {
-      throw new BotBridgeFailure(502, 'invalid-snapshot', '数智退款巡检结果缺少上周同日数据')
+    if (lastPaid === undefined || lastDelivered === undefined || lastBefore === undefined || lastAfter === undefined) {
+      throw new BotBridgeFailure(502, 'invalid-snapshot', '数智退款巡检结果缺少上周同日分阶段数据')
     }
     const causes = Array.isArray(result.causes)
       ? result.causes.filter(item => isRecord(item) && typeof item.text === 'string' && item.text.trim() !== '')
@@ -636,10 +642,12 @@ export function createBotBridgeService(options: BotBridgeOptions): BotBridgeServ
       rows: [{
         dimension: '全店',
         paidOrders,
+        deliveredOrders,
         beforeShipmentRefunds: beforeRefunds,
         afterShipmentRefunds: afterRefunds,
         lastWeekSameDay: {
           paidOrders: lastPaid,
+          deliveredOrders: lastDelivered,
           beforeShipmentRefunds: lastBefore,
           afterShipmentRefunds: lastAfter
         }

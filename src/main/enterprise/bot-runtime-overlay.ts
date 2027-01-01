@@ -3,6 +3,7 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { Scalar, stringify } from 'yaml'
 import { PENGBAO_PRODUCT } from './config'
+import { TRUSTED_DATA_APPROVAL_URL } from './data-approval-url'
 
 export const BOT_RUNTIME_OVERLAY_NAME = 'pengbao-bot-runtime.patch.yml'
 const ROW_ID = 'pengbao-desktop-bot-host'
@@ -151,7 +152,8 @@ export function pengbaoBotRuntimeOverlayText(settings: PengbaoBotRuntimeSettings
   config.pengbao = {
     enabled: true,
     connectors: settings.connectors,
-    oauthClientId: singleQuoted(oauthClientId)
+    oauthClientId: singleQuoted(oauthClientId),
+    dataApprovalUrl: singleQuoted(TRUSTED_DATA_APPROVAL_URL)
   }
   const bridge = validBridge(settings.bridge)
   if (bridge !== undefined) {
