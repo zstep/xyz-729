@@ -1,0 +1,13 @@
+{
+  "name": "pengbao-desktop-bot-host",
+  "version": "0.1.0",
+  "description": "Desktop-owned host wrapper that mounts the vendored DS-Bot runtime with the PengBao work-team bridges.",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "license": "MIT"
+}

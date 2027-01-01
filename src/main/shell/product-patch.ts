@@ -26,7 +26,7 @@ function declaredHostPluginRows(metadata: unknown): DesktopInsertRow[] {
   // Pengbao's built-ins and the desktop bots host have their own composition
   // and disable rules. The Studio wrapper is installation-resolved but is
   // mounted by the Profile.
-  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots', 'pengbao-desktop-knowledge', 'pengbao-desktop-ecombus', 'pengbao-desktop-knox-mail', 'pengbao-desktop-knox-mail-ui'])
+  const managed = new Set(['pengbao-desktop-model-service', 'dsh-image-generation', 'pengbao-desktop-imagegen', 'pengbao-desktop-bots', 'pengbao-desktop-bot-host', 'pengbao-desktop-knowledge', 'pengbao-desktop-ecombus', 'pengbao-desktop-knox-mail', 'pengbao-desktop-knox-mail-ui'])
   return (parseDeclaredHostPlugins(metadata) ?? [])
     .filter(name => !managed.has(name))
     .map(name => ({ id: name, name }))
@@ -58,7 +58,10 @@ const DESKTOP_PRODUCT_PATCH_BASE_ENTRIES: readonly DesktopPatchEntry[] = [
   { id: 'speech-to-text', config: { defaultProvider: 'pengbao', autoOrder: ['pengbao'] } },
   { id: 'text-to-speech-deepseek', disabled: true },
   { id: 'text-to-speech', config: { defaultProvider: 'pengbao' } },
-  { id: 'ui-plugin-market', disabled: true }
+  { id: 'ui-plugin-market', disabled: true },
+  // The bundled DS-Bot runtime is mounted by the desktop-owned host wrapper,
+  // which injects the work-team bridges and the managed runtime config.
+  { id: 'bot', disabled: true }
 ]
 
 const DESKTOP_CLIENT_UI_ROW: DesktopInsertRow = {
@@ -110,6 +113,20 @@ function desktopNormalRows(): DesktopInsertRow[] {
         // loopback capability after account activation.
         root: jsExpr("dshHomePath('desktop-bots')"),
         botRoot: jsExpr("dshHomePath('bot')")
+      }
+    },
+    {
+      id: 'pengbao-desktop-bot-host',
+      name: 'pengbao-desktop-bot-host',
+      config: {
+        codeMode: { enabled: false },
+        pengbao: {
+          enabled: true,
+          connectors: true,
+          browser: false,
+          browserPlugin: 'bot-browser',
+          ownOfficeSkills: false
+        }
       }
     },
     // Vendored DS-Bot UI client plugin. Normal profile only: Safe Mode never

@@ -11,6 +11,7 @@ import { createPluginConfigurationGateway, type PluginConfigurationLease } from 
 import { createMcpProxy, type PengbaoMcpLease } from './mcp-proxy'
 import { createWorkbenchMarketProxy, type PengbaoWorkbenchMarketLease } from './workbench-market-proxy'
 import { createWebSearchProxy, type PengbaoWebSearchLease } from './web-search-proxy'
+import { createBotBridgeService, type BotBridgeIdentity, type BotBridgeLease } from './bot-bridge'
 import { clientAccessConfigured, entryClientAccess, type ClientAccess, type ClientSurface } from './client-access'
 export type { PluginConfigurationLease, PluginConfigurationPolicy } from './plugin-configuration-gateway'
 export type { PengbaoMcpLease } from './mcp-proxy'
@@ -21,6 +22,7 @@ const DEFAULT_MCP_UPSTREAM_URL = 'https://data.ecombus.net/mcp'
 const WORKBENCH_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/workbenches`
 const TEAM_PLUGIN_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/plugins`
 const BOT_MARKET_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/bots`
+const BOT_WORKSPACE_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/v1/bots`
 const WEB_SEARCH_UPSTREAM_URL = `${PENGBAO_PRODUCT.serverUrl}/api/desktop/web-search`
 const WORKBENCH_MARKET_MAX_BODY_BYTES = 16 * 1024 * 1024
 
@@ -94,6 +96,8 @@ export interface PengbaoGatewayOptions {
   teamPluginMarketUpstreamUrl?: string
   /** Fixed Pengbao bot market upstream; only tests override the default. */
   botMarketUpstreamUrl?: string
+  /** Fixed Pengbao cloud Bot workspace upstream; only tests override the default. */
+  botWorkspaceUpstreamUrl?: string
   /** Fixed Pengbao web search upstream; only tests override the default. */
   webSearchUpstreamUrl?: string
   /** Preferred loopback port; falls back to an ephemeral port when unavailable. */
@@ -103,6 +107,17 @@ export interface PengbaoGatewayOptions {
   onFailure?: (failure: PengbaoGatewayFailure) => void
   onImageFailure?: (failure: PengbaoImageFailure) => void
   onModelDenial?: (denial: PengbaoModelDenial) => void
+  /** Desktop work-team bridge: identity, data snapshot, approval-gated page update and notices. */
+  botBridge?: {
+    getIdentity: () => BotBridgeIdentity | undefined
+    fetch?: typeof fetch
+    dataBaseUrl?: string
+    openWebuiBaseUrl?: string
+    onNotify?: (payload: Record<string, unknown>) => void | Promise<void>
+    onApprovalRequest?: (approval: Record<string, unknown>) => void | Promise<void>
+    now?: () => number
+    approvalTtlMs?: number
+  }
 }
 
 export interface PengbaoGateway {
@@ -130,6 +145,10 @@ export interface PengbaoGateway {
   createTeamPluginMarketLease: () => PengbaoWorkbenchMarketLease
   /** Issue a loopback-only bot market lease; the gateway injects the account JWT upstream. */
   createBotMarketLease: () => PengbaoWorkbenchMarketLease
+  /** Issue a loopback-only work-team bridge lease bound to the active account. */
+  createBotBridgeLease: (accountId?: string) => BotBridgeLease
+  /** Issue a loopback-only cloud Bot workspace lease; the gateway injects the account JWT upstream. */
+  createBotWorkspaceLease: () => PengbaoWorkbenchMarketLease
   /** Publish one already-authorized local HTML artifact through the account API. */
   publishHtml: (html: string, password?: string) => Promise<PublishedPageResult>
   publishHtmlBundle: (value: unknown) => Promise<PublishedPageResult>
@@ -490,7 +509,29 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     timeoutMs: Math.max(timeout, 120_000),
     allowedAuthority: () => authority,
     routePrefix: '/desktop-bots',
-    allowedMethods: ['GET', 'POST', 'DELETE']
+    allowedMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE']
+  })
+  const botWorkspace = createWorkbenchMarketProxy({
+    upstreamUrl: options.botWorkspaceUpstreamUrl ?? BOT_WORKSPACE_UPSTREAM_URL,
+    getJwt: () => jwt,
+    fetch: upstreamFetch,
+    maxBodyBytes: Math.max(maxBody, WORKBENCH_MARKET_MAX_BODY_BYTES),
+    timeoutMs: Math.max(timeout, 120_000),
+    allowedAuthority: () => authority,
+    routePrefix: '/bot-workspace',
+    allowedMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE']
+  })
+  const botBridge = createBotBridgeService({
+    getJwt: () => jwt,
+    getIdentity: options.botBridge?.getIdentity ?? (() => undefined),
+    fetch: options.botBridge?.fetch ?? upstreamFetch,
+    ...(options.botBridge?.dataBaseUrl === undefined ? {} : { dataBaseUrl: options.botBridge.dataBaseUrl }),
+    ...(options.botBridge?.openWebuiBaseUrl === undefined ? {} : { openWebuiBaseUrl: options.botBridge.openWebuiBaseUrl }),
+    ...(options.botBridge?.onNotify === undefined ? {} : { onNotify: options.botBridge.onNotify }),
+    ...(options.botBridge?.onApprovalRequest === undefined ? {} : { onApprovalRequest: options.botBridge.onApprovalRequest }),
+    ...(options.botBridge?.now === undefined ? {} : { now: options.botBridge.now }),
+    ...(options.botBridge?.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.botBridge.approvalTtlMs }),
+    allowedAuthority: () => authority
   })
   const webSearch = createWebSearchProxy({
     upstreamUrl: options.webSearchUpstreamUrl ?? WEB_SEARCH_UPSTREAM_URL,
@@ -548,7 +589,9 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     if (req.url === '/desktop-workbenches' || req.url?.startsWith('/desktop-workbenches/') || req.url?.startsWith('/desktop-workbenches?')) return workbenchMarket.handle(req, res)
     if (req.url === '/desktop-plugins' || req.url?.startsWith('/desktop-plugins/') || req.url?.startsWith('/desktop-plugins?')) return teamPluginMarket.handle(req, res)
     if (req.url === '/desktop-bots' || req.url?.startsWith('/desktop-bots/') || req.url?.startsWith('/desktop-bots?')) return botMarket.handle(req, res)
+    if (req.url === '/bot-workspace' || req.url?.startsWith('/bot-workspace/') || req.url?.startsWith('/bot-workspace?')) return botWorkspace.handle(req, res)
     if (req.url === '/desktop-web-search' || req.url?.startsWith('/desktop-web-search/') || req.url?.startsWith('/desktop-web-search?')) return webSearch.handle(req, res)
+    if (req.url === '/bot-bridge' || req.url?.startsWith('/bot-bridge/')) return botBridge.handle(req, res)
     // Image routes authenticate against runtime-scoped image leases, never chat-only credentials.
     if (req.url?.startsWith('/v1/image-generation/') || req.url?.startsWith('/v1/images/')) {
       const supplied = Buffer.from(req.headers.authorization ?? '')
@@ -1140,6 +1183,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
     createWebSearchLease: webSearch.createLease,
     createTeamPluginMarketLease: teamPluginMarket.createLease,
     createBotMarketLease: botMarket.createLease,
+    createBotWorkspaceLease: botWorkspace.createLease,
+    createBotBridgeLease: accountId => botBridge.createLease(accountId),
     updateJwt,
     publishHtml,
     publishHtmlBundle,
@@ -1156,6 +1201,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
       const workbenchMarketStopped = workbenchMarket.stop()
       const teamPluginMarketStopped = teamPluginMarket.stop()
       const botMarketStopped = botMarket.stop()
+      const botWorkspaceStopped = botWorkspace.stop()
+      const botBridgeStopped = botBridge.stop()
       const webSearchStopped = webSearch.stop()
       for (const grant of modelGrants) revokeModelGrant(grant)
       credential = Buffer.alloc(0)
@@ -1166,6 +1213,8 @@ export async function startPengbaoGateway(options: PengbaoGatewayOptions): Promi
         workbenchMarketStopped,
         teamPluginMarketStopped,
         botMarketStopped,
+        botWorkspaceStopped,
+        botBridgeStopped,
         webSearchStopped,
         new Promise<void>(resolve => {
           server.close(() => resolve())

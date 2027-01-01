@@ -35,6 +35,11 @@
 - id: ui-sidebar-browser
   disabled: false
 
+# The bundled DS-Bot runtime is mounted by the desktop-owned host wrapper,
+# which injects the work-team bridges and the managed runtime config.
+- id: bot
+  disabled: true
+
 - insert:
     - id: pengbao-desktop-client-ui
       name: pengbao-desktop-client-ui
@@ -61,6 +66,18 @@
       config:
         root: !!js dshHomePath('desktop-bots')
         botRoot: !!js dshHomePath('bot')
+
+    - id: pengbao-desktop-bot-host
+      name: pengbao-desktop-bot-host
+      config:
+        codeMode:
+          enabled: false
+        pengbao:
+          enabled: true
+          connectors: true
+          browser: false
+          browserPlugin: bot-browser
+          ownOfficeSkills: false
 
     # Knox Mail host tools (toggled through desktop-host-plugins.json) and its
     # always-mounted settings section client so the page can re-enable them.

@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, safeStorage, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import { desktopVersion } from '../../shared/desktop-version'
 import { PengbaoClient, type PengbaoModel, type PengbaoSession } from '../enterprise/client'
 import { PengbaoAccountController } from '../enterprise/account-controller'
@@ -46,6 +46,8 @@ import { createElectronEcombusLoginWindow } from '../enterprise/ecombus-login-wi
 import { createEcombusBindingIpc } from './ecombus-binding-ipc'
 import { createEcombusActionsIpc } from './ecombus-actions-ipc'
 import { startPengbaoGateway, type PengbaoGateway } from '../enterprise/gateway'
+import { resolveBotIdentity } from '../enterprise/bot-identity'
+import type { BotBridgeIdentity, BotBridgeLease } from '../enterprise/bot-bridge'
 import { createManualEndpointStore } from '../enterprise/manual-endpoint-store'
 import { pengbaoSecretStore } from '../enterprise/secret-store'
 import { createFileSessionStore } from '../enterprise/session-store'
@@ -285,7 +287,10 @@ let privateMcpLease: { revoke(): void } | undefined
 let privateWorkbenchMarketLease: { revoke(): void } | undefined
 let privateTeamPluginMarketLease: { revoke(): void } | undefined
 let privateBotMarketLease: { revoke(): void } | undefined
+let privateBotWorkspaceLease: { revoke(): void } | undefined
+let privateBotBridgeLease: BotBridgeLease | undefined
 let privateWebSearchLease: { revoke(): void } | undefined
+let activeBotIdentity: BotBridgeIdentity | undefined
 
 function accountRequired(): void {
   if (activeAccount === undefined || accountCleanupBlocked) throw new Error('No verified Pengbao account is active')
@@ -328,6 +333,24 @@ function showAccountWindow(): void {
   })
 }
 
+function revokeBotBridgeLease(): void {
+  const lease = privateBotBridgeLease
+  privateBotBridgeLease = undefined
+  lease?.revoke()
+}
+
+function notifyBotBridge(payload: Record<string, unknown>): void {
+  const title = typeof payload.title === 'string' && payload.title.trim() !== '' ? payload.title.trim() : '鹏宝工作团队'
+  const body = typeof payload.message === 'string' ? payload.message : ''
+  try {
+    if (Notification.isSupported()) {
+      new Notification({ title, body }).show()
+    }
+  } catch {
+    // Desktop notification is best-effort; the approval/status stays in the Bot panel.
+  }
+}
+
 /**
  * Start the account's only outbound model link and resolve the boot gate.
  * The gateway holds the JWT, binds loopback only, and mints one per-launch
@@ -338,6 +361,12 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
   if (accountClient === undefined) throw new Error('Account client is unavailable')
   const initialActivation = accountGateResolve !== undefined
   activeAccount = pengbaoAccountPaths(app.getPath('userData'), signedIn.user.id)
+  activeBotIdentity = {
+    id: signedIn.user.id,
+    name: signedIn.user.name || signedIn.user.email || signedIn.user.id,
+    teams: [],
+    isAdmin: signedIn.user.role === 'admin'
+  }
   const endpointStore = createManualEndpointStore(
     join(dirname(activeAccount.home), 'gateway-endpoint.json'),
     pengbaoSecretStore(safeStorage)
@@ -358,8 +387,21 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
       injectEcombusConfirmationArguments(ecombusActionConfirmations, toolName, args),
     onFailure: failure => console.error('[pengbao-gateway]', JSON.stringify(failure)),
     onImageFailure: failure => console.error('[pengbao-image-gateway]', JSON.stringify(failure)),
-    onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial))
+    onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial)),
+    botBridge: {
+      getIdentity: () => activeBotIdentity,
+      onNotify: payload => notifyBotBridge(payload),
+      onApprovalRequest: approval => notifyBotBridge({
+        title: '待你确认：网页更新',
+        message: typeof approval.proposed === 'object' && approval.proposed !== null && typeof (approval.proposed as Record<string, unknown>).summary === 'string'
+          ? (approval.proposed as Record<string, unknown>).summary
+          : '退款巡检需要你的审批。'
+      })
+    }
   })
+  void resolveBotIdentity(signedIn.user, signedIn.token).then(identity => {
+    if (activeAccount !== undefined && activeBotIdentity?.id === identity.id) activeBotIdentity = identity
+  }).catch(() => undefined)
   knowledgeClient = createPengbaoKnowledgeClient({ token: signedIn.token })
   ecombusBindingClient = createPengbaoEcombusBindingClient({ token: signedIn.token })
   ecombusActionsClient = createPengbaoEcombusActionsClient({ token: signedIn.token })
@@ -404,6 +446,12 @@ function revokeBotMarketLease(): void {
   lease?.revoke()
 }
 
+function revokeBotWorkspaceLease(): void {
+  const lease = privateBotWorkspaceLease
+  privateBotWorkspaceLease = undefined
+  lease?.revoke()
+}
+
 function revokeWebSearchLease(): void {
   const lease = privateWebSearchLease
   privateWebSearchLease = undefined
@@ -414,6 +462,8 @@ function revokePrivateLeases(): void {
   revokeWorkbenchMarketLease()
   revokeTeamPluginMarketLease()
   revokeBotMarketLease()
+  revokeBotWorkspaceLease()
+  revokeBotBridgeLease()
   revokeWebSearchLease()
   const configuration = privatePluginConfigurationLease
   privatePluginConfigurationLease = undefined
@@ -488,6 +538,7 @@ async function deactivateAccount(): Promise<void> {
   }
   accountGateway = undefined
   knowledgeClient = undefined
+  activeBotIdentity = undefined
   try { ecombusLoginController?.cancel() } catch { /* Login cleanup must not block teardown. */ }
   ecombusBindingClient = undefined
   ecombusActionsClient = undefined
@@ -1653,6 +1704,7 @@ async function main(): Promise<void> {
       await removePengbaoTeamPluginMarketOverlay(accountHome())
       botMarketPatchPath = undefined
       revokeBotMarketLease()
+      revokeBotWorkspaceLease()
       await removePengbaoBotMarketOverlay(accountHome())
       botRuntimePatchPath = undefined
       await removePengbaoBotRuntimeOverlay(accountHome())
@@ -1699,22 +1751,44 @@ async function main(): Promise<void> {
       revokeBotMarketLease()
       const botMarketLease = gateway.createBotMarketLease()
       privateBotMarketLease = botMarketLease
+      revokeBotWorkspaceLease()
+      const botWorkspaceLease = gateway.createBotWorkspaceLease()
+      privateBotWorkspaceLease = botWorkspaceLease
       try {
-        botMarketPatchPath = await preparePengbaoBotMarketOverlay(accountHome(), {
-          baseUrl: botMarketLease.baseUrl,
-          capabilityToken: botMarketLease.capabilityToken
-        })
+        botMarketPatchPath = await preparePengbaoBotMarketOverlay(
+          accountHome(),
+          {
+            baseUrl: botMarketLease.baseUrl,
+            capabilityToken: botMarketLease.capabilityToken
+          },
+          {
+            baseUrl: botWorkspaceLease.baseUrl,
+            capabilityToken: botWorkspaceLease.capabilityToken
+          }
+        )
       } catch (error) {
         revokeBotMarketLease()
+        revokeBotWorkspaceLease()
         throw error
       }
-      // The runtime overlay's `id: bot` patch replaces the whole config of the
-      // bundle-inserted bot row, so it carries every managed key (codeMode and
-      // pengbao) together.
-      botRuntimePatchPath = await preparePengbaoBotRuntimeOverlay(
-        accountHome(),
-        await readBotRuntimeSettings(accountHome())
-      )
+      // The runtime overlay's `pengbao-desktop-bot-host` patch replaces the
+      // whole config of the desktop-owned host wrapper row, so it carries every
+      // managed key (codeMode, pengbao and the loopback bridge lease) together.
+      revokeBotBridgeLease()
+      const botBridgeLease = gateway.createBotBridgeLease(activeBotIdentity?.id)
+      privateBotBridgeLease = botBridgeLease
+      try {
+        botRuntimePatchPath = await preparePengbaoBotRuntimeOverlay(
+          accountHome(),
+          {
+            ...(await readBotRuntimeSettings(accountHome())),
+            bridge: { baseUrl: botBridgeLease.baseUrl, token: botBridgeLease.capabilityToken }
+          }
+        )
+      } catch (error) {
+        revokeBotBridgeLease()
+        throw error
+      }
       revokeWebSearchLease()
       const webSearchLease = gateway.createWebSearchLease()
       privateWebSearchLease = webSearchLease

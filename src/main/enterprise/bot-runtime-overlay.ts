@@ -5,21 +5,29 @@ import { Scalar, stringify } from 'yaml'
 import { PENGBAO_PRODUCT } from './config'
 
 export const BOT_RUNTIME_OVERLAY_NAME = 'pengbao-bot-runtime.patch.yml'
-const ROW_ID = 'bot'
+const ROW_ID = 'pengbao-desktop-bot-host'
 const SETTINGS_RELATIVE_PATH = ['desktop-bots', 'settings.json'] as const
 const UNSAFE_TEXT = /[\s\u0000-\u001f\u007f]/u
 const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u
 const MAX_BROWSER_EXECUTABLE_PATH = 1024
+const BRIDGE_BASE = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/bot-bridge$/u
+const SAFE_BRIDGE_TOKEN = /^[A-Za-z0-9_-]{32,512}$/u
 
 export interface PengbaoBotBrowserSettings {
   executablePath: string
   headless: boolean | null
 }
 
+export interface PengbaoBotBridgeSettings {
+  baseUrl: string
+  token: string
+}
+
 export interface PengbaoBotRuntimeSettings {
   connectors: boolean
   oauthClientId: string
   browser?: PengbaoBotBrowserSettings
+  bridge?: PengbaoBotBridgeSettings
 }
 
 /** Default browser settings: auto-detect a system browser and follow the platform headless default. */
@@ -86,6 +94,21 @@ export async function readBotRuntimeSettings(
   return { ...defaults, browser }
 }
 
+function validBridge(value: unknown): PengbaoBotBridgeSettings | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Pengbao bot runtime bridge settings')
+  const raw = value as Record<string, unknown>
+  const baseUrl = typeof raw.baseUrl === 'string' ? raw.baseUrl.trim() : ''
+  const token = typeof raw.token === 'string' ? raw.token : ''
+  const match = BRIDGE_BASE.exec(baseUrl)
+  const port = match ? Number(match[1]) : 0
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
+    throw new Error('Pengbao bot runtime bridge must use the loopback gateway')
+  }
+  if (!SAFE_BRIDGE_TOKEN.test(token)) throw new Error('Invalid Pengbao bot runtime bridge token')
+  return { baseUrl, token }
+}
+
 function validOAuthClientId(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 2_048 || UNSAFE_TEXT.test(value)) {
     throw new Error('Invalid Pengbao bot runtime OAuth client id')
@@ -129,6 +152,13 @@ export function pengbaoBotRuntimeOverlayText(settings: PengbaoBotRuntimeSettings
     enabled: true,
     connectors: settings.connectors,
     oauthClientId: singleQuoted(oauthClientId)
+  }
+  const bridge = validBridge(settings.bridge)
+  if (bridge !== undefined) {
+    config.bridge = {
+      baseUrl: singleQuoted(bridge.baseUrl),
+      token: singleQuoted(bridge.token)
+    }
   }
   const patches = [{ id: ROW_ID, config }]
   const body = stringify(patches, { lineWidth: 0 })

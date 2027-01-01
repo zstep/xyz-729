@@ -32,7 +32,7 @@ describe('Pengbao bot runtime overlay', () => {
     })
     const text = pengbaoBotRuntimeOverlayText(settings)
     expect(text.startsWith('# Managed by Pengbao Desktop. Do not edit.\n')).toBe(true)
-    expect(text).toContain('id: bot')
+    expect(text).toContain('id: pengbao-desktop-bot-host')
     expect(text).toContain('codeMode:\n      enabled: false')
     expect(text).toContain('browser: false')
     expect(text).toContain('browserPlugin: \'bot-browser\'')
@@ -46,7 +46,7 @@ describe('Pengbao bot runtime overlay', () => {
     const patches = parse(text, { logLevel: 'silent' }) as any[]
     expect(patches).toHaveLength(1)
     expect(patches[0]).toEqual({
-      id: 'bot',
+      id: 'pengbao-desktop-bot-host',
       config: {
         codeMode: { enabled: false },
         browser: false,
@@ -59,17 +59,46 @@ describe('Pengbao bot runtime overlay', () => {
       }
     })
 
-    // The overlay replaces the whole config of the bundle-inserted bot row.
-    const bundleRow = {
-      id: 'bot',
-      name: 'ds-bot',
+    // The overlay replaces the whole config of the desktop host wrapper row.
+    const wrapperRow = {
+      id: 'pengbao-desktop-bot-host',
+      name: 'pengbao-desktop-bot-host',
       config: { codeMode: { enabled: false }, pengbao: { enabled: true, connectors: true } }
     }
-    const tree = applyEntryPatches([], [{ insert: [bundleRow] }] as any, () => {}).data as any[]
+    const tree = applyEntryPatches([], [{ insert: [wrapperRow] }] as any, () => {}).data as any[]
     const merged = applyEntryPatches(tree, patches as any, () => {}).data as any[]
     expect(merged).toHaveLength(1)
-    expect(merged[0].name).toBe('ds-bot')
+    expect(merged[0].name).toBe('pengbao-desktop-bot-host')
     expect(merged[0].config).toEqual(patches[0].config)
+  })
+
+  it('carries the loopback work-team bridge lease without exposing the account JWT', () => {
+    const token = 'b'.repeat(43)
+    const text = pengbaoBotRuntimeOverlayText({
+      connectors: true,
+      oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+      bridge: { baseUrl: 'http://127.0.0.1:43129/bot-bridge', token }
+    })
+    expect(text).toContain("baseUrl: 'http://127.0.0.1:43129/bot-bridge'")
+    expect(text).toContain(`token: '${token}'`)
+    expect(text).not.toMatch(/jwt|bearer/i)
+    const patches = parse(text, { logLevel: 'silent' }) as any[]
+    expect(patches[0].config.bridge).toEqual({ baseUrl: 'http://127.0.0.1:43129/bot-bridge', token })
+  })
+
+  it('rejects non-loopback bridge URLs and short bridge tokens', () => {
+    for (const bridge of [
+      { baseUrl: 'https://evil.example/bot-bridge', token: 'b'.repeat(43) },
+      { baseUrl: 'http://127.0.0.1:4000/other', token: 'b'.repeat(43) },
+      { baseUrl: 'http://127.0.0.1:43129/bot-bridge', token: 'short' },
+      { baseUrl: 'http://127.0.0.1:43129/bot-bridge\n- id: evil', token: 'b'.repeat(43) }
+    ]) {
+      expect(() => pengbaoBotRuntimeOverlayText({
+        connectors: true,
+        oauthClientId: 'https://pengbao.ecombus.net/oauth/client.json',
+        bridge
+      })).toThrow()
+    }
   })
 
   it('accepts an env OAuth client id and loopback http client ids', () => {
