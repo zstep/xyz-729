@@ -34,12 +34,13 @@ async function startRelay(handler: (args: Dict) => unknown | Promise<unknown>) {
   const conversation = new MobileConversation({ origin, cookie: 'session=fixture' }, frame => {
     const record = frame as Dict
     const rpcId = typeof record.rpcId === 'string' ? record.rpcId : undefined
-    if (!rpcId) return
+    if (!rpcId) return 0
     const resolve = waiters.get(rpcId)
     if (resolve) {
       waiters.delete(rpcId)
       resolve(record)
     }
+    return 0
   }, () => {})
   let sequence = 0
   const call = (args: Dict): Promise<Dict> => new Promise((resolve, reject) => {
