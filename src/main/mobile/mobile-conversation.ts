@@ -11,6 +11,48 @@ function identifier(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9._:-]{1,160}$/u.test(value)
 }
 
+function eventIdentifier(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 200 &&
+    !/[\u0000-\u001f\u007f-\u009f]/u.test(value)
+}
+
+function modelField(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 200 &&
+    value.trim() === value && !/[\u0000-\u001f\u007f-\u009f]/u.test(value)
+}
+
+const MODEL_REQUEST_KEYS = new Set(['sessionId', 'provider', 'model', 'reasoningEffort'])
+const APPROVAL_OUTCOME_VALUES = new Set(['allowed-once', 'rejected'])
+const DISPLAY_LOCALE_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/u
+
+function approvalOutcome(value: unknown): value is { kind: 'result', value: string } {
+  if (!isObject(value) || Object.keys(value).length !== 2 ||
+    !Object.hasOwn(value, 'kind') || !Object.hasOwn(value, 'value')) return false
+  return value.kind === 'result' && typeof value.value === 'string' && APPROVAL_OUTCOME_VALUES.has(value.value)
+}
+
+function approvalDisplayReason(value: unknown): Record<string, string> | undefined {
+  if (!isObject(value)) return undefined
+  const entries: [string, string][] = []
+  for (const [key, item] of Object.entries(value)) {
+    if (!DISPLAY_LOCALE_KEY.test(key) || typeof item !== 'string') continue
+    entries.push([key, item])
+  }
+  return entries.length === 0 ? undefined : Object.fromEntries(entries)
+}
+
+// Keep only the presentation fields of an approval request. Tool arguments,
+// local paths, live Agent handles and credentials never cross this relay.
+function approvalRequest(value: unknown): Message | undefined {
+  if (!isObject(value) || typeof value.toolName !== 'string' || value.toolName.length === 0) return undefined
+  const request: Message = { toolName: value.toolName }
+  if (typeof value.callId === 'string' && value.callId.length > 0) request.callId = value.callId
+  if (typeof value.reason === 'string' && value.reason.length > 0) request.reason = value.reason
+  const displayReason = approvalDisplayReason(value.displayReason)
+  if (displayReason !== undefined) request.displayReason = displayReason
+  return request
+}
+
 const denied = { code: 'METHOD_NOT_ALLOWED', message: 'Operation unavailable on this link' }
 const tooLarge = { code: 'FRAME_TOO_LARGE', message: 'Desktop response exceeds the mobile frame limit' }
 const failed = { code: 'HOST_ERROR', message: 'Desktop request failed' }
@@ -164,6 +206,19 @@ export class MobileConversation {
   private socket?: WebSocket
   private eventsId?: string
   private ready = false
+  private eventClientId?: string
+  /** Approval ids ever forwarded on this link, so late Host cancels still clear the phone card. */
+  private readonly forwardedApprovals = new Set<string>()
+  /** Forwarded approvals awaiting a decision from this link. */
+  private readonly pendingApprovals = new Set<string>()
+  /** Approvals whose decision is currently on the wire; duplicate taps are refused. */
+  private readonly answeringApprovals = new Set<string>()
+  /** Top-level sessions the phone can see (session list / create / lifecycle emits). */
+  private readonly visibleSessions = new Set<string>()
+  /** Subagent sessions: never forwarded approvals and never valid model-switch targets. */
+  private readonly subagentSessions = new Set<string>()
+  /** Whether the link has observed any session directory; before that Host remains the guard. */
+  private sessionDirectoryKnown = false
 
   constructor(
     private readonly host: HostTarget,
@@ -197,6 +252,13 @@ export class MobileConversation {
     this.pendingOpens.clear()
     this.eventsId = undefined
     this.ready = false
+    this.eventClientId = undefined
+    this.forwardedApprovals.clear()
+    this.pendingApprovals.clear()
+    this.answeringApprovals.clear()
+    this.visibleSessions.clear()
+    this.subagentSessions.clear()
+    this.sessionDirectoryKnown = false
     const socket = this.socket
     this.socket = undefined
     socket?.terminate()
@@ -218,7 +280,13 @@ export class MobileConversation {
     if (!identifier(id)) return this.disconnect()
     if (frame.type === 'cancel') {
       if (this.streams.delete(id)) {
-        if (this.eventsId === id) { this.eventsId = undefined; this.ready = false }
+        if (this.eventsId === id) {
+          this.eventsId = undefined
+          this.ready = false
+          this.eventClientId = undefined
+          this.pendingApprovals.clear()
+          this.answeringApprovals.clear()
+        }
         if (this.pendingOpens.delete(id)) return
         if (this.socket?.readyState === WebSocket.OPEN) {
           this.socket.send(JSON.stringify({ type: 'cancel', streamId: id }))
@@ -262,6 +330,8 @@ export class MobileConversation {
       if (!identifier(args.endpoint)) return false
       return !Object.hasOwn(args, 'payload') || args.payload === undefined || isObject(args.payload)
     }
+    if (method === '$events/result') return this.approvalResultAllowed(args)
+    if (method === 'session/selectModel') return this.selectModelAllowed(args)
     if (method === 'session/list' || method === 'models/catalog') return true
     const request = args.request
     if (!isObject(request) || Object.keys(args).length !== 1) return false
@@ -282,10 +352,78 @@ export class MobileConversation {
         part.type === 'text' && typeof part.text === 'string')
   }
 
+  private approvalResultAllowed(args: Message): boolean {
+    if (Object.keys(args).length !== 3 || !Object.hasOwn(args, 'clientId') ||
+      !Object.hasOwn(args, 'eventId') || !Object.hasOwn(args, 'outcome')) return false
+    if (typeof args.clientId !== 'string' || this.eventClientId === undefined || args.clientId !== this.eventClientId) return false
+    if (!eventIdentifier(args.eventId) || !this.pendingApprovals.has(args.eventId) ||
+      this.answeringApprovals.has(args.eventId)) return false
+    return approvalOutcome(args.outcome)
+  }
+
+  private selectModelAllowed(args: Message): boolean {
+    if (Object.keys(args).length !== 1 || !Object.hasOwn(args, 'request') || !isObject(args.request)) return false
+    const request = args.request
+    if (!Object.keys(request).every(key => MODEL_REQUEST_KEYS.has(key))) return false
+    if (!identifier(request.sessionId) || this.subagentSessions.has(request.sessionId)) return false
+    if (this.sessionDirectoryKnown && !this.visibleSessions.has(request.sessionId)) return false
+    if (!modelField(request.provider) || !modelField(request.model)) return false
+    return !Object.hasOwn(request, 'reasoningEffort') || modelField(request.reasoningEffort)
+  }
+
+  private trackSession(value: unknown): void {
+    if (!isObject(value) || !identifier(value.sessionId)) return
+    const subagent = value.origin === 'subagent' ||
+      (typeof value.delegationDepth === 'number' && value.delegationDepth > 0)
+    if (subagent) {
+      this.subagentSessions.add(value.sessionId)
+      this.visibleSessions.delete(value.sessionId)
+    } else {
+      this.subagentSessions.delete(value.sessionId)
+      this.visibleSessions.add(value.sessionId)
+    }
+  }
+
+  private removeSession(value: unknown): void {
+    if (!identifier(value)) return
+    this.visibleSessions.delete(value)
+    this.subagentSessions.delete(value)
+  }
+
+  private async approvalResult(rpcId: unknown, args: Message): Promise<Message> {
+    const eventId = args.eventId
+    if (!eventIdentifier(eventId) || !this.pendingApprovals.has(eventId) || this.answeringApprovals.has(eventId)) {
+      return { ok: false, error: denied }
+    }
+    this.answeringApprovals.add(eventId)
+    try {
+      const outcome = args.outcome as { kind: 'result', value: string }
+      const forwardArgs = { clientId: args.clientId, eventId, outcome: { kind: 'result', value: outcome.value } }
+      const response = await fetch(new URL('/api/$events/result', this.host.origin), {
+        method: 'POST', redirect: 'error',
+        headers: { 'content-type': 'application/json', cookie: this.host.cookie },
+        body: JSON.stringify({ type: 'client-request', rpcId, method: '$events/result', payload: { args: forwardArgs } }),
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)])
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        return { ok: false, error: failed }
+      }
+      const body: unknown = await response.json()
+      if (!isObject(body) || body.type !== 'server-response' || body.rpcId !== rpcId || !isObject(body.result) ||
+        typeof body.result.ok !== 'boolean') return { ok: false, error: failed }
+      if (body.result.ok) this.pendingApprovals.delete(eventId)
+      return body.result
+    } finally {
+      this.answeringApprovals.delete(eventId)
+    }
+  }
+
   private async call(frame: Message): Promise<Message> {
     const { method, rpcId, payload } = frame
     const args = isObject(payload) ? payload.args : undefined
     if (typeof method !== 'string' || !isObject(args) || !this.allowed(method, args)) return { ok: false, error: denied }
+    if (method === '$events/result') return this.approvalResult(rpcId, args)
     const botCall = method === 'dsBot/call'
     if (botCall) {
       const endpoint = args.endpoint as string
@@ -316,6 +454,11 @@ export class MobileConversation {
       if (botCall && isObject(body.result.error) && body.result.error.code === botUnavailable.code) {
         return { ok: false, error: botUnavailable }
       }
+      // Model switching relies on Host error codes (for example METHOD_NOT_ALLOWED
+      // or session/not-found) so the phone can explain why the switch failed.
+      if (method === 'session/selectModel' && isObject(body.result.error)) {
+        return body.result
+      }
       return { ok: false, error: failed }
     }
     const value = body.result.value
@@ -325,9 +468,13 @@ export class MobileConversation {
     }
     if (method === 'session/create') {
       if (!isObject(value) || !identifier(value.sessionId)) return { ok: false, error: failed }
+      this.sessionDirectoryKnown = true
+      this.trackSession({ sessionId: value.sessionId })
     }
     if (method === 'session/list') {
       if (!isObject(value) || !Array.isArray(value.items)) return { ok: false, error: failed }
+      this.sessionDirectoryKnown = true
+      for (const row of value.items) this.trackSession(row)
       // The desktop's own conversations are visible to phones on the same
       // account, except subagent internals. Host enforces account ownership.
       const items = value.items.filter(row => isObject(row) && identifier(row.sessionId) && row.origin !== 'subagent')
@@ -360,6 +507,53 @@ export class MobileConversation {
     else this.pendingOpens.set(id, text)
   }
 
+  private forwardApproval(streamId: string, value: Message): void {
+    const eventId = value.eventId
+    const agentId = value.agentId
+    if (!eventIdentifier(eventId) || !identifier(agentId) || this.subagentSessions.has(agentId)) return
+    const request = approvalRequest(value.request)
+    if (request === undefined) return
+    this.forwardedApprovals.add(eventId)
+    this.pendingApprovals.add(eventId)
+    this.send({
+      type: 'item', streamId,
+      value: { type: 'waterfall', event: 'approval/request', eventId, agentId, request }
+    })
+  }
+
+  private forwardCancel(streamId: string, value: Message): void {
+    const eventId = value.eventId
+    if (!eventIdentifier(eventId) || !this.forwardedApprovals.has(eventId)) return
+    this.pendingApprovals.delete(eventId)
+    this.send({ type: 'item', streamId, value: { type: 'cancel', eventId } })
+  }
+
+  private forwardSessionEmit(streamId: string, value: Message): void {
+    const event = value.event
+    const args = value.args
+    if (typeof event !== 'string' || !Array.isArray(args)) return
+    if (event === 'api-session/added') {
+      const summary = args[0]
+      if (!isObject(summary) || !identifier(summary.sessionId)) return
+      this.trackSession(summary)
+      this.send({ type: 'item', streamId, value: { type: 'emit', event, args: [publicValue(summary)] } })
+      return
+    }
+    if (event === 'api-session/removed') {
+      const sessionId = args[0]
+      if (!identifier(sessionId)) return
+      this.removeSession(sessionId)
+      this.send({ type: 'item', streamId, value: { type: 'emit', event, args: [sessionId] } })
+      return
+    }
+    if (event === 'api-session/status') {
+      const sessionId = args[0]
+      const running = args[1]
+      if (!identifier(sessionId) || typeof running !== 'boolean') return
+      this.send({ type: 'item', streamId, value: { type: 'emit', event, args: [sessionId, running] } })
+    }
+  }
+
   private receiveMux(data: WebSocket.RawData): void {
     try {
       const frame: unknown = JSON.parse(data.toString())
@@ -367,9 +561,28 @@ export class MobileConversation {
       if (frame.streamId === this.eventsId) {
         if (frame.type !== 'item') return this.disconnect()
         const value = frame.value
-        if (isObject(value) && value.type === 'ready') {
+        if (!isObject(value)) return
+        if (value.type === 'ready') {
           this.ready = true
+          this.eventClientId = typeof value.clientId === 'string' && value.clientId.length > 0 ? value.clientId : undefined
+          // A replayed generation re-delivers pending approvals; old answers
+          // cannot be settled against the new generation.
+          this.pendingApprovals.clear()
+          this.answeringApprovals.clear()
           this.send({ type: 'item', streamId: frame.streamId, value: { type: 'ready', clientId: value.clientId, host: {} } })
+          return
+        }
+        if (!this.ready) return
+        if (value.type === 'waterfall' && value.event === 'approval/request') {
+          this.forwardApproval(frame.streamId, value)
+          return
+        }
+        if (value.type === 'cancel') {
+          this.forwardCancel(frame.streamId, value)
+          return
+        }
+        if (value.type === 'emit') {
+          this.forwardSessionEmit(frame.streamId, value)
         }
         return
       }
