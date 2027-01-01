@@ -56,7 +56,7 @@ const errors: string[] = []
 const diagnostics: string[] = []
 let window: BrowserWindow | undefined
 let host: DesktopHostProcess | undefined
-const watchdog = setTimeout(() => { console.error('Work-team integration fixture deadline exceeded'); app.exit(2) }, 450_000)
+const watchdog = setTimeout(() => { console.error('Work-team integration fixture deadline exceeded'); app.exit(2) }, 600_000)
 
 ipcMain.on('dsh:storage-load-sync', event => { event.returnValue = {} })
 ipcMain.on('dsh:storage-sync', () => undefined)

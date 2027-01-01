@@ -37,6 +37,8 @@ type FixtureState = {
   approvalRequests: Array<Record<string, unknown>>
   pageUpdates: Array<Record<string, unknown>>
   updateAvailable: boolean
+  metricInspectCalls: number
+  metricSnapshotCalls: number
 }
 
 function freshnessSnapshot(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -68,7 +70,9 @@ async function startFixtureBridge(token: string): Promise<{ url: string, state: 
     notifications: [],
     approvalRequests: [],
     pageUpdates: [],
-    updateAvailable: true
+    updateAvailable: true,
+    metricInspectCalls: 0,
+    metricSnapshotCalls: 0
   }
   function send(res: ServerResponse, body: unknown, status = 200) {
     res.writeHead(status, { 'content-type': 'application/json' })
@@ -90,7 +94,28 @@ async function startFixtureBridge(token: string): Promise<{ url: string, state: 
         send(res, { ok: true, value: { identity: state.identity } })
         return
       }
-      if (url === '/bot-bridge/data-snapshot' || url === '/bot-bridge/data-inspect') {
+      if (url === '/bot-bridge/data-snapshot') {
+        if (body.definition?.evaluator === 'metric-threshold') {
+          state.metricSnapshotCalls += 1
+          send(res, {
+            ok: true,
+            value: {
+              ready: true,
+              asOf: new Date().toISOString(),
+              rows: [{ current: { m1: 10 }, previous: { m1: 5 } }]
+            }
+          })
+          return
+        }
+        send(res, { ok: true, value: state.snapshot })
+        return
+      }
+      if (url === '/bot-bridge/data-inspect') {
+        if (body.definition?.evaluator === 'metric-threshold') {
+          state.metricInspectCalls += 1
+          send(res, { ok: false, error: { code: 'unsupported_evaluator', message: '数智桥接当前仅支持退款巡检业务任务' } }, 422)
+          return
+        }
         send(res, { ok: true, value: state.snapshot })
         return
       }
@@ -366,6 +391,22 @@ describe.skipIf(!existsSync(generationManifest))('work-team runtime through the 
       const offlineRun = await okValue(offline.origin, offline.cookie, 'pengbao-biztask-run', { taskId: 'refund-inspection', trigger: 'manual' })
       expect(record(offlineRun.run)).toMatchObject({ status: 'failed' })
       expect(String(record(offlineRun.run).error)).toContain('unreachable')
+
+      // Custom metric-threshold definitions route to data.snapshot and never fabricate inspect data.
+      const customDefinition = await okValue(origin, cookie, 'pengbao-biztask-definition-save', {
+        id: 'custom-watch',
+        title: '自定义监控',
+        description: 'custom metric watch',
+        evaluator: 'metric-threshold',
+        trigger: { event: 'data.ready' },
+        metrics: [{ key: 'm1', label: 'M1', unit: 'pp', direction: 'up', threshold: 1 }]
+      })
+      expect(record(customDefinition.definition)).toMatchObject({ id: 'custom-watch', evaluator: 'metric-threshold' })
+      await okValue(origin, cookie, 'pengbao-biztask-binding', { taskId: 'custom-watch' })
+      const customRun = await okValue(origin, cookie, 'pengbao-biztask-run', { taskId: 'custom-watch', trigger: 'manual' })
+      expect(record(customRun.run)).toMatchObject({ status: 'anomaly', taskId: 'custom-watch' })
+      expect(fixture.state.metricInspectCalls).toBe(0)
+      expect(fixture.state.metricSnapshotCalls).toBe(1)
     } finally {
       await Promise.allSettled(hosts.map(host => host.stop()))
       await fixture.close()

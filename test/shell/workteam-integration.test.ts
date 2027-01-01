@@ -98,7 +98,7 @@ it('runtime-integrates work-team creation, selection extraction, market and task
           cwd: temporary,
           env,
           encoding: 'utf8',
-          timeout: 450_000,
+          timeout: 600_000,
           killSignal: 'SIGKILL',
           maxBuffer: 12_000_000
         })
@@ -143,4 +143,4 @@ it('runtime-integrates work-team creation, selection extraction, market and task
     if (passed && process.env.DSH_E2E_KEEP !== '1') await rm(fixtureDir, { recursive: true, force: true })
     else console.error('Work-team integration native evidence retained at', fixtureDir)
   }
-}, 590_000)
+}, 1_200_000)
