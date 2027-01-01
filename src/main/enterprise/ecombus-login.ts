@@ -20,18 +20,61 @@
  */
 import {
   ECOMMBUS_ACCESS_TOKEN_MAX_LENGTH,
-  type EcombusBindingState
+  type EcombusBindingState,
+  type EcombusBusinessLine
 } from '../../shared/ecombus-binding'
 
 /** Production ecombus entry URL. */
 export const ECOMMBUS_LOGIN_URL = 'https://center.ecombus.net/'
-/** Cookie carrying the active ecombus access token after login / org selection. */
+/** Host that serves the ecombus login application. */
+export const ECOMMBUS_LOGIN_HOSTNAME = 'center.ecombus.net'
+/** Production utoper (新业务数据) entry URL; same login system, separate deployment. */
+export const UTOPER_LOGIN_URL = 'https://center.utoper.com/'
+/** Host that serves the utoper login application. */
+export const UTOPER_LOGIN_HOSTNAME = 'center.utoper.com'
+/** Cookie carrying the active access token after login / org selection. */
 export const ECOMMBUS_ACCESS_TOKEN_COOKIE = 'X-Access-Token'
 /** Default wait for a user to finish login, MFA and organization selection. */
 export const ECOMMBUS_LOGIN_TIMEOUT_MS = 5 * 60_000
 /** How often the isolated login session is checked while the window is open. */
 export const ECOMMBUS_LOGIN_POLL_MS = 500
 export const ECOMMBUS_LOGIN_WINDOW_TITLE = '登录 ecombus'
+export const UTOPER_LOGIN_WINDOW_TITLE = '登录新业务数据'
+
+export interface EcombusLoginProfile {
+  businessLine: EcombusBusinessLine
+  loginUrl: string
+  loginWindowTitle: string
+  loginHostname: string
+  failedMessage: string
+  closedMessage: string
+  timeoutMessage: string
+  cancelledMessage: string
+}
+
+/** Per-business-line login destinations and user-facing messages. */
+export const ECOMMBUS_LOGIN_PROFILES: Record<EcombusBusinessLine, EcombusLoginProfile> = {
+  ecombus: {
+    businessLine: 'ecombus',
+    loginUrl: ECOMMBUS_LOGIN_URL,
+    loginWindowTitle: ECOMMBUS_LOGIN_WINDOW_TITLE,
+    loginHostname: ECOMMBUS_LOGIN_HOSTNAME,
+    failedMessage: '无法打开 ecombus 登录页面，请检查网络后重试。',
+    closedMessage: 'ecombus 登录窗口已关闭，未完成授权。',
+    timeoutMessage: '等待 ecombus 登录超时，请重试。',
+    cancelledMessage: '已取消 ecombus 登录。'
+  },
+  utoper: {
+    businessLine: 'utoper',
+    loginUrl: UTOPER_LOGIN_URL,
+    loginWindowTitle: UTOPER_LOGIN_WINDOW_TITLE,
+    loginHostname: UTOPER_LOGIN_HOSTNAME,
+    failedMessage: '无法打开新业务数据登录页面，请检查网络后重试。',
+    closedMessage: '新业务数据登录窗口已关闭，未完成授权。',
+    timeoutMessage: '等待新业务数据登录超时，请重试。',
+    cancelledMessage: '已取消新业务数据登录。'
+  }
+}
 
 export type EcombusLoginErrorCode =
   | 'LOGIN_CANCELLED'
@@ -63,6 +106,8 @@ export interface EcombusLoginWindowPort {
 export interface EcombusLoginControllerOptions {
   createWindow: () => EcombusLoginWindowPort
   bind: (accessToken: string) => Promise<EcombusBindingState>
+  /** Business line owning this login flow; defaults to ecombus. */
+  businessLine?: EcombusBusinessLine
   loginUrl?: string
   timeoutMs?: number
   pollMs?: number
@@ -81,25 +126,13 @@ interface LoginRunState {
   window?: EcombusLoginWindowPort
 }
 
-const LOGIN_FAILED_MESSAGE = '无法打开 ecombus 登录页面，请检查网络后重试。'
-const LOGIN_CLOSED_MESSAGE = 'ecombus 登录窗口已关闭，未完成授权。'
-const LOGIN_TIMEOUT_MESSAGE = '等待 ecombus 登录超时，请重试。'
-const LOGIN_CANCELLED_MESSAGE = '已取消 ecombus 登录。'
-
-function cancelledError(): EcombusLoginError {
-  return new EcombusLoginError('LOGIN_CANCELLED', LOGIN_CANCELLED_MESSAGE)
-}
-
-function closedError(): EcombusLoginError {
-  return new EcombusLoginError('LOGIN_WINDOW_CLOSED', LOGIN_CLOSED_MESSAGE)
-}
-
-function timeoutError(): EcombusLoginError {
-  return new EcombusLoginError('LOGIN_TIMEOUT', LOGIN_TIMEOUT_MESSAGE)
-}
-
-function failedError(): EcombusLoginError {
-  return new EcombusLoginError('LOGIN_FAILED', LOGIN_FAILED_MESSAGE)
+function hostnameOf(rawUrl: string): string | undefined {
+  try {
+    const url = new URL(rawUrl)
+    return url.hostname === '' ? undefined : url.hostname
+  } catch {
+    return undefined
+  }
 }
 
 function defaultWait(ms: number): Promise<void> {
@@ -140,11 +173,11 @@ export function ecombusTokenHasOrganization(token: string): boolean {
   return false
 }
 
-/** Whether the login window has reached an authenticated ecombus application route. */
-export function isEcombusAuthenticatedRoute(rawUrl: string): boolean {
+/** Whether the login window has reached an authenticated application route for the business line. */
+export function isEcombusAuthenticatedRoute(rawUrl: string, hostname = ECOMMBUS_LOGIN_HOSTNAME): boolean {
   try {
     const url = new URL(rawUrl)
-    if (url.protocol !== 'https:' || url.hostname !== 'center.ecombus.net') return false
+    if (url.protocol !== 'https:' || url.hostname !== hostname) return false
     return url.pathname !== '/' && !url.pathname.startsWith('/account/')
   } catch {
     return false
@@ -152,8 +185,12 @@ export function isEcombusAuthenticatedRoute(rawUrl: string): boolean {
 }
 
 /** A token is usable once it is scoped to an organization or the page left the login routes. */
-export function ecombusLoginComplete(token: string, currentUrl: string): boolean {
-  return ecombusTokenHasOrganization(token) || isEcombusAuthenticatedRoute(currentUrl)
+export function ecombusLoginComplete(
+  token: string,
+  currentUrl: string,
+  hostname = ECOMMBUS_LOGIN_HOSTNAME
+): boolean {
+  return ecombusTokenHasOrganization(token) || isEcombusAuthenticatedRoute(currentUrl, hostname)
 }
 
 /**
@@ -163,18 +200,40 @@ export function ecombusLoginComplete(token: string, currentUrl: string): boolean
  */
 export class EcombusLoginController {
   private active: ActiveLogin | undefined
+  private readonly profile: EcombusLoginProfile
   private readonly loginUrl: string
+  private readonly authenticatedHostname: string
   private readonly timeoutMs: number
   private readonly pollMs: number
   private readonly now: () => number
   private readonly wait: (ms: number) => Promise<void>
 
   constructor(private readonly options: EcombusLoginControllerOptions) {
-    this.loginUrl = options.loginUrl ?? ECOMMBUS_LOGIN_URL
+    const businessLine: EcombusBusinessLine = options.businessLine === 'utoper' ? 'utoper' : 'ecombus'
+    const profile = ECOMMBUS_LOGIN_PROFILES[businessLine]
+    this.profile = profile
+    this.loginUrl = options.loginUrl ?? profile.loginUrl
+    this.authenticatedHostname = hostnameOf(this.loginUrl) ?? profile.loginHostname
     this.timeoutMs = options.timeoutMs ?? ECOMMBUS_LOGIN_TIMEOUT_MS
     this.pollMs = Math.max(1, options.pollMs ?? ECOMMBUS_LOGIN_POLL_MS)
     this.now = options.now ?? Date.now
     this.wait = options.wait ?? defaultWait
+  }
+
+  private cancelledError(): EcombusLoginError {
+    return new EcombusLoginError('LOGIN_CANCELLED', this.profile.cancelledMessage)
+  }
+
+  private closedError(): EcombusLoginError {
+    return new EcombusLoginError('LOGIN_WINDOW_CLOSED', this.profile.closedMessage)
+  }
+
+  private timeoutError(): EcombusLoginError {
+    return new EcombusLoginError('LOGIN_TIMEOUT', this.profile.timeoutMessage)
+  }
+
+  private failedError(): EcombusLoginError {
+    return new EcombusLoginError('LOGIN_FAILED', this.profile.failedMessage)
   }
 
   login(): Promise<EcombusBindingState> {
@@ -232,24 +291,24 @@ export class EcombusLoginController {
       try {
         window = this.options.createWindow()
       } catch {
-        throw failedError()
+        throw this.failedError()
       }
       state.window = window
       window.onClosed(() => { state.closed = true })
-      if (state.cancelled) throw cancelledError()
-      if (state.closed || window.isDestroyed()) throw closedError()
+      if (state.cancelled) throw this.cancelledError()
+      if (state.closed || window.isDestroyed()) throw this.closedError()
       try {
         await window.loadUrl(this.loginUrl)
       } catch {
-        if (state.cancelled) throw cancelledError()
-        if (state.closed || window.isDestroyed()) throw closedError()
-        throw failedError()
+        if (state.cancelled) throw this.cancelledError()
+        if (state.closed || window.isDestroyed()) throw this.closedError()
+        throw this.failedError()
       }
 
       const deadline = this.now() + Math.max(0, this.timeoutMs)
       while (true) {
-        if (state.cancelled) throw cancelledError()
-        if (state.closed || window.isDestroyed()) throw closedError()
+        if (state.cancelled) throw this.cancelledError()
+        if (state.closed || window.isDestroyed()) throw this.closedError()
         let token: string | undefined
         try {
           token = usableAccessToken(await window.readAccessToken())
@@ -257,15 +316,15 @@ export class EcombusLoginController {
           // A transient cookie-store read should not abort an interactive login.
           token = undefined
         }
-        if (token !== undefined && ecombusLoginComplete(token, window.currentUrl())) {
+        if (token !== undefined && ecombusLoginComplete(token, window.currentUrl(), this.authenticatedHostname)) {
           const accessToken = token
           await this.disposeWindow(window)
           window = undefined
-          if (state.cancelled) throw cancelledError()
+          if (state.cancelled) throw this.cancelledError()
           return await this.options.bind(accessToken)
         }
         const remaining = deadline - this.now()
-        if (remaining <= 0) throw timeoutError()
+        if (remaining <= 0) throw this.timeoutError()
         await this.wait(Math.min(this.pollMs, remaining))
       }
     } finally {

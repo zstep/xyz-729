@@ -1,5 +1,5 @@
 import { createEcombusActionsApi } from './actions-api.js'
-import { createEcombusBindingApi } from './api.js'
+import { createEcombusBindingApi, createUtoperBindingApi } from './api.js'
 import { createEcombusConfirmCardDefinition, EcombusConfirmCard } from './confirm-card.jsx'
 import { dictionaries, ECOMMBUS_LOCALE_NS, ecombusMessage } from './locales.js'
 import { EcombusConnectorPanel } from './panel.jsx'
@@ -38,10 +38,11 @@ function localeTag(locale) {
 export function apply(ctx) {
   ctx.effect(() => mountStyle(), 'ecombus: styles')
   ctx.effect(() => ctx.locale.register(ECOMMBUS_LOCALE_NS, dictionaries), 'ecombus: locale')
-  const api = createEcombusBindingApi()
+  const ecombusApi = createEcombusBindingApi()
+  const utoperApi = createUtoperBindingApi()
   const locale = ctx.locale
   const bound = typeof locale?.bind === 'function' ? locale.bind(ECOMMBUS_LOCALE_NS) : undefined
-  const t = (key, params) => {
+  const baseT = (key, params) => {
     if (typeof bound === 'function') {
       try {
         const value = bound(key, params)
@@ -52,12 +53,26 @@ export function apply(ctx) {
     }
     return ecombusMessage(localeTag(locale), key, params)
   }
-  ctx.slots.inject('connectors.connector', () => ctx.slots.register({
-    name: 'connectors.connector',
-    key: 'ecombus',
-    locale: ECOMMBUS_LOCALE_NS,
-    inject: () => ({ api, t })
-  }, EcombusConnectorPanel))
+  const t = (key, params) => baseT(key, params)
+  const utoperT = (key, params) => baseT(`utoper.${key}`, params)
+  ctx.slots.inject('connectors.connector', () => {
+    const offEcombus = ctx.slots.register({
+      name: 'connectors.connector',
+      key: 'ecombus',
+      locale: ECOMMBUS_LOCALE_NS,
+      inject: () => ({ api: ecombusApi, t, provider: 'ecombus' })
+    }, EcombusConnectorPanel)
+    const offUtoper = ctx.slots.register({
+      name: 'connectors.connector',
+      key: 'utoper',
+      locale: ECOMMBUS_LOCALE_NS,
+      inject: () => ({ api: utoperApi, t: utoperT, provider: 'utoper' })
+    }, EcombusConnectorPanel)
+    return () => {
+      if (typeof offEcombus === 'function') offEcombus()
+      if (typeof offUtoper === 'function') offUtoper()
+    }
+  })
 
   const actionsApi = createEcombusActionsApi()
   const sendPrompt = sessionId => async text => {

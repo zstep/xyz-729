@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { BrowserWindow, session, type BrowserWindow as ElectronBrowserWindow } from 'electron'
+import type { EcombusBusinessLine } from '../../shared/ecombus-binding'
 import {
   ECOMMBUS_ACCESS_TOKEN_COOKIE,
-  ECOMMBUS_LOGIN_URL,
-  ECOMMBUS_LOGIN_WINDOW_TITLE,
+  ECOMMBUS_LOGIN_PROFILES,
   type EcombusLoginWindowPort
 } from './ecombus-login'
 
@@ -19,25 +19,30 @@ export function isAllowedEcombusLoginUrl(rawUrl: string): boolean {
 
 export interface ElectronEcombusLoginWindowOptions {
   parent?: ElectronBrowserWindow
+  /** Business line whose login window is opened; defaults to ecombus. */
+  businessLine?: EcombusBusinessLine
   loginUrl?: string
   title?: string
 }
 
 /**
- * Create a dedicated, non-persistent Electron session for one ecombus login.
- * The partition has no `persist:` prefix, so the token cookie only lives in
- * memory until the window is disposed. No preload is installed; the page gets
- * no Node or desktop bridge access.
+ * Create a dedicated, non-persistent Electron session for one ecombus or
+ * utoper login. The partition has no `persist:` prefix, so the token cookie
+ * only lives in memory until the window is disposed. No preload is installed;
+ * the page gets no Node or desktop bridge access.
  */
 export function createElectronEcombusLoginWindow(options: ElectronEcombusLoginWindowOptions = {}): EcombusLoginWindowPort {
-  const partition = `ecombus-login-${randomUUID()}`
+  const businessLine: EcombusBusinessLine = options.businessLine === 'utoper' ? 'utoper' : 'ecombus'
+  const profile = ECOMMBUS_LOGIN_PROFILES[businessLine]
+  const loginUrl = options.loginUrl ?? profile.loginUrl
+  const partition = `${businessLine}-login-${randomUUID()}`
   const window = new BrowserWindow({
     width: 720,
     height: 820,
     minWidth: 560,
     minHeight: 640,
     show: false,
-    title: options.title ?? ECOMMBUS_LOGIN_WINDOW_TITLE,
+    title: options.title ?? profile.loginWindowTitle,
     autoHideMenuBar: true,
     ...(options.parent === undefined ? {} : { parent: options.parent }),
     backgroundColor: '#ffffff',
@@ -101,7 +106,7 @@ export function createElectronEcombusLoginWindow(options: ElectronEcombusLoginWi
     },
     async readAccessToken() {
       const cookies = await loginSession.cookies.get({
-        url: ECOMMBUS_LOGIN_URL,
+        url: loginUrl,
         name: ECOMMBUS_ACCESS_TOKEN_COOKIE
       })
       for (const cookie of cookies) {

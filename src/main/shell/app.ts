@@ -41,7 +41,12 @@ import { createKnowledgeIpc } from './knowledge-ipc'
 import { createTaskArtifactService } from '../enterprise/task-artifacts'
 import { createLibraryPinStore, pinStoragePath } from '../enterprise/library-pins'
 import { createKnoxMailIpc, createNodeCliRunner, resolveKnoxMailCli } from './knox-mail-ipc'
-import { ECOMMBUS_LOGIN_URL, EcombusLoginController, EcombusLoginError } from '../enterprise/ecombus-login'
+import {
+  ECOMMBUS_LOGIN_URL,
+  EcombusLoginController,
+  EcombusLoginError,
+  UTOPER_LOGIN_URL
+} from '../enterprise/ecombus-login'
 import { createElectronEcombusLoginWindow } from '../enterprise/ecombus-login-window'
 import { createEcombusBindingIpc } from './ecombus-binding-ipc'
 import { createEcombusActionsIpc } from './ecombus-actions-ipc'
@@ -265,6 +270,8 @@ let stopTaskArtifactService: (() => Promise<void>) | undefined
 let stopLibraryPinStore: (() => Promise<void>) | undefined
 let ecombusBindingClient: PengbaoEcombusBindingClient | undefined
 let ecombusLoginController: EcombusLoginController | undefined
+let utoperBindingClient: PengbaoEcombusBindingClient | undefined
+let utoperLoginController: EcombusLoginController | undefined
 let ecombusActionsClient: PengbaoEcombusActionsClient | undefined
 /** User-confirmed action credentials stay in Main until the MCP execute_action call. */
 const ecombusActionConfirmations = new EcombusActionConfirmationStore()
@@ -361,7 +368,8 @@ async function activateAccount(signedIn: PengbaoSession): Promise<void> {
     onModelDenial: denial => console.error('[pengbao-gateway]', JSON.stringify(denial))
   })
   knowledgeClient = createPengbaoKnowledgeClient({ token: signedIn.token })
-  ecombusBindingClient = createPengbaoEcombusBindingClient({ token: signedIn.token })
+  ecombusBindingClient = createPengbaoEcombusBindingClient({ token: signedIn.token, businessLine: 'ecombus' })
+  utoperBindingClient = createPengbaoEcombusBindingClient({ token: signedIn.token, businessLine: 'utoper' })
   ecombusActionsClient = createPengbaoEcombusActionsClient({ token: signedIn.token })
   if (storedEndpoint === undefined || storedEndpoint.port !== accountGateway.port || storedEndpoint.token !== manualToken) {
     try {
@@ -489,7 +497,9 @@ async function deactivateAccount(): Promise<void> {
   accountGateway = undefined
   knowledgeClient = undefined
   try { ecombusLoginController?.cancel() } catch { /* Login cleanup must not block teardown. */ }
+  try { utoperLoginController?.cancel() } catch { /* Login cleanup must not block teardown. */ }
   ecombusBindingClient = undefined
+  utoperBindingClient = undefined
   ecombusActionsClient = undefined
   ecombusActionConfirmations.clear()
   knowledgePluginKey = undefined
@@ -534,6 +544,10 @@ function acquirePengbaoAccount(): Promise<void> {
       try { ecombusBindingClient?.updateToken(session.token) }
       catch (error) {
         console.warn('[pengbao-ecombus-binding] credential refresh failed', error instanceof Error ? error.message : 'unknown')
+      }
+      try { utoperBindingClient?.updateToken(session.token) }
+      catch (error) {
+        console.warn('[pengbao-utoper-binding] credential refresh failed', error instanceof Error ? error.message : 'unknown')
       }
       try { ecombusActionsClient?.updateToken(session.token) }
       catch (error) {
@@ -1815,7 +1829,9 @@ async function main(): Promise<void> {
   })
   ecombusLoginController?.cancel()
   const ecombusLogin = new EcombusLoginController({
+    businessLine: 'ecombus',
     createWindow: () => createElectronEcombusLoginWindow({
+      businessLine: 'ecombus',
       loginUrl: ECOMMBUS_LOGIN_URL,
       ...(mainWindow !== undefined && !mainWindow.isDestroyed() ? { parent: mainWindow } : {})
     }),
@@ -1833,6 +1849,32 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.ecombusBindingRequest, async (event, action: unknown, payload: unknown) => {
     assertMain(event)
     return ecombusBindingIpc.handle(action, payload)
+  })
+  utoperLoginController?.cancel()
+  const utoperLogin = new EcombusLoginController({
+    businessLine: 'utoper',
+    createWindow: () => createElectronEcombusLoginWindow({
+      businessLine: 'utoper',
+      loginUrl: UTOPER_LOGIN_URL,
+      ...(mainWindow !== undefined && !mainWindow.isDestroyed() ? { parent: mainWindow } : {})
+    }),
+    bind: async accessToken => {
+      const client = utoperBindingClient
+      if (client === undefined) {
+        throw new EcombusLoginError('LOGIN_ACCOUNT_UNAVAILABLE', '鹏宝账号尚未就绪，请登录后重试。')
+      }
+      return await client.bind(accessToken)
+    }
+  })
+  utoperLoginController = utoperLogin
+  const utoperBindingIpc = createEcombusBindingIpc(() => utoperBindingClient, {
+    login: utoperLogin,
+    businessLine: 'utoper'
+  })
+  ipcMain.removeHandler(DESKTOP_IPC.utoperBindingRequest)
+  ipcMain.handle(DESKTOP_IPC.utoperBindingRequest, async (event, action: unknown, payload: unknown) => {
+    assertMain(event)
+    return utoperBindingIpc.handle(action, payload)
   })
   const ecombusActionsIpc = createEcombusActionsIpc({
     getClient: () => ecombusActionsClient,

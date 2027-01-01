@@ -1,16 +1,33 @@
 /** Browser-side wrapper around the desktop ecombus binding IPC bridge. */
 
+const BINDING_PROVIDERS = {
+  ecombus: {
+    bridge: 'ecombusBinding',
+    label: 'ecombus',
+    spacing: ' '
+  },
+  utoper: {
+    bridge: 'utoperBinding',
+    label: '新业务数据',
+    spacing: ''
+  }
+}
+
+function providerOf(businessLine) {
+  return businessLine === 'utoper' ? BINDING_PROVIDERS.utoper : BINDING_PROVIDERS.ecombus
+}
+
 export class EcombusBindingClientError extends Error {
-  constructor(message, status, code) {
-    super(typeof message === 'string' && message !== '' ? message : 'ecombus 绑定请求失败，请稍后重试。')
+  constructor(message, status, code, fallback = 'ecombus 绑定请求失败，请稍后重试。') {
+    super(typeof message === 'string' && message !== '' ? message : fallback)
     this.name = 'EcombusBindingClientError'
     this.status = typeof status === 'number' ? status : undefined
     this.code = typeof code === 'string' && code !== '' ? code : undefined
   }
 }
 
-function bridgeRequest() {
-  const bridge = typeof window !== 'undefined' && window.dshDesktop && window.dshDesktop.ecombusBinding
+function bridgeRequest(bridgeName) {
+  const bridge = typeof window !== 'undefined' && window.dshDesktop && window.dshDesktop[bridgeName]
   if (!bridge || typeof bridge.request !== 'function') return null
   return bridge.request
 }
@@ -54,6 +71,8 @@ export function normalizeBindingResult(value) {
   const orgName = text(record.orgName)
   const updatedAt = text(record.updatedAt)
   const lastSyncedAt = text(record.lastSyncedAt)
+  const provider = text(record.provider)
+  const responseBusinessLine = text(record.business_line) ?? text(record.businessLine)
   return {
     bound,
     phase: bound ? 'bound' : phase,
@@ -64,22 +83,28 @@ export function normalizeBindingResult(value) {
     ...(orgName === undefined ? {} : { orgName }),
     shops,
     ...(updatedAt === undefined ? {} : { updatedAt }),
-    ...(lastSyncedAt === undefined ? {} : { lastSyncedAt })
+    ...(lastSyncedAt === undefined ? {} : { lastSyncedAt }),
+    ...(provider === undefined ? {} : { provider }),
+    ...(responseBusinessLine === undefined ? {} : { businessLine: responseBusinessLine })
   }
 }
 
-export function createEcombusBindingApi() {
+export function createBindingApi(businessLine = 'ecombus') {
+  const provider = providerOf(businessLine)
+  const label = `${provider.spacing}${provider.label}${provider.spacing}`
+  const failure = `${provider.label}${provider.spacing}绑定请求失败，请稍后重试。`
+
   async function request(action, payload) {
-    const invoke = bridgeRequest()
-    if (invoke === null) throw new EcombusBindingClientError('当前环境不支持 ecombus 绑定服务。')
+    const invoke = bridgeRequest(provider.bridge)
+    if (invoke === null) throw new EcombusBindingClientError(`当前环境不支持${label}绑定服务。`, undefined, undefined, failure)
     let response
     try {
       response = await invoke(action, payload ?? {})
     } catch (error) {
-      throw new EcombusBindingClientError(error instanceof Error ? error.message : 'ecombus 绑定请求失败，请稍后重试。')
+      throw new EcombusBindingClientError(error instanceof Error ? error.message : failure, undefined, undefined, failure)
     }
     if (!response || response.ok !== true) {
-      throw new EcombusBindingClientError(response?.error, response?.status, response?.code)
+      throw new EcombusBindingClientError(response?.error, response?.status, response?.code, failure)
     }
     return response.result
   }
@@ -90,7 +115,7 @@ export function createEcombusBindingApi() {
     },
     async bind(accessToken) {
       if (typeof accessToken !== 'string' || accessToken.trim() === '') {
-        throw new EcombusBindingClientError('请填写 ecombus 访问令牌。')
+        throw new EcombusBindingClientError(`请填写${label}访问令牌。`, undefined, undefined, failure)
       }
       return normalizeBindingResult(await request('binding.bind', { accessToken: accessToken.trim() }))
     },
@@ -107,4 +132,12 @@ export function createEcombusBindingApi() {
       return normalizeBindingResult(await request('binding.unbind', {}))
     }
   }
+}
+
+export function createEcombusBindingApi(businessLine = 'ecombus') {
+  return createBindingApi(businessLine)
+}
+
+export function createUtoperBindingApi() {
+  return createBindingApi('utoper')
 }

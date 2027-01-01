@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createEcombusBindingApi, normalizeBindingResult } from '../packages/pengbao-desktop-ecombus/src/api.js'
+import { createEcombusBindingApi, createUtoperBindingApi, normalizeBindingResult } from '../packages/pengbao-desktop-ecombus/src/api.js'
 import { dictionaries, ecombusMessage } from '../packages/pengbao-desktop-ecombus/src/locales.js'
 import { EcombusConnectorPanel } from '../packages/pengbao-desktop-ecombus/src/panel.jsx'
 
@@ -106,10 +106,10 @@ describe('ecombus connector client bundle contract', () => {
       }
     }
     plugin.apply(ctx)
-    expect(registrations).toHaveLength(2)
+    expect(registrations).toHaveLength(3)
     expect(definitions).toHaveLength(1)
     expect(definitions[0]).toMatchObject({ kind: 'ecombus-confirm-card', target: 'chat' })
-    const registration = registrations.find(entry => entry.config.name === 'connectors.connector')
+    const registration = registrations.find(entry => entry.config.name === 'connectors.connector' && entry.config.key === 'ecombus')
     expect(registration.config).toMatchObject({
       name: 'connectors.connector',
       key: 'ecombus',
@@ -117,9 +117,21 @@ describe('ecombus connector client bundle contract', () => {
     })
     const injected = registration.config.inject()
     expect(typeof injected.api.getBinding).toBe('function')
+    expect(injected.provider).toBe('ecombus')
     expect(injected.t('title')).toBe('ecombus')
+    const utoperRegistration = registrations.find(entry => entry.config.name === 'connectors.connector' && entry.config.key === 'utoper')
+    expect(utoperRegistration.config).toMatchObject({
+      name: 'connectors.connector',
+      key: 'utoper',
+      locale: 'pengbao-desktop-ecombus'
+    })
+    const utoperInjected = utoperRegistration.config.inject()
+    expect(typeof utoperInjected.api.getBinding).toBe('function')
+    expect(utoperInjected.provider).toBe('utoper')
+    expect(utoperInjected.t('title')).toBe('新业务数据')
     locale.setActive('en-US')
     expect(injected.t('statusConnected')).toBe('Authorized')
+    expect(utoperInjected.t('title')).toBe('New Business Data')
 
     const cardRegistration = registrations.find(entry => entry.config.name === 'conversation.chat.node')
     expect(cardRegistration.config).toMatchObject({
@@ -137,6 +149,8 @@ describe('ecombus connector client bundle contract', () => {
   })
 
   it('keeps zh and en connector dictionaries aligned', () => {
+    expect(dictionaries.zh['utoper.title']).toBe('新业务数据')
+    expect(dictionaries.en['utoper.title']).toBe('New Business Data')
     expect(Object.keys(dictionaries.zh).sort()).toEqual(Object.keys(dictionaries.en).sort())
     for (const key of Object.keys(dictionaries.zh)) {
       expect(dictionaries.zh[key], key).not.toBe('')
@@ -193,6 +207,69 @@ describe('ecombus browser API wrapper', () => {
     await expect(api.login()).rejects.toMatchObject({ message: '已取消 ecombus 登录。', code: 'LOGIN_CANCELLED' })
     globalThis.window = {}
     await expect(api.getBinding()).rejects.toMatchObject({ name: 'EcombusBindingClientError' })
+  })
+
+  it('routes utoper requests through the utoper bridge and keeps the ecombus bridge untouched', async () => {
+    const ecombusRequest = vi.fn()
+    const request = vi.fn(async (action, payload) => {
+      if (action === 'binding.bind' || action === 'binding.login') {
+        return {
+          ok: true,
+          result: {
+            bound: true,
+            phase: 'bound',
+            status: 'active',
+            ecombusUsername: 'utoper-user',
+            shops: [{ id: 'su', name: '新店' }],
+            provider: 'utoper',
+            business_line: 'utoper'
+          }
+        }
+      }
+      if (action === 'binding.cancelLogin') return { ok: true, result: { cancelled: true } }
+      return { ok: true, result: { bound: false, phase: 'unbound', status: 'unbound', shops: [] } }
+    })
+    globalThis.window = {
+      dshDesktop: {
+        ecombusBinding: { request: ecombusRequest },
+        utoperBinding: { request }
+      }
+    }
+    const api = createUtoperBindingApi()
+    expect(await api.getBinding()).toMatchObject({ bound: false, phase: 'unbound' })
+    expect(await api.bind('  utoper-token-1  ')).toMatchObject({
+      bound: true,
+      ecombusUsername: 'utoper-user',
+      shops: [{ id: 'su', name: '新店' }],
+      provider: 'utoper',
+      businessLine: 'utoper'
+    })
+    expect(request).toHaveBeenLastCalledWith('binding.bind', { accessToken: 'utoper-token-1' })
+    expect(await api.login()).toMatchObject({ bound: true, ecombusUsername: 'utoper-user' })
+    expect(request).toHaveBeenLastCalledWith('binding.login', {})
+    await api.cancelLogin()
+    expect(request).toHaveBeenLastCalledWith('binding.cancelLogin', {})
+    await api.refreshBinding()
+    expect(request).toHaveBeenLastCalledWith('binding.refresh', {})
+    await api.unbind()
+    expect(request).toHaveBeenLastCalledWith('binding.unbind', {})
+    expect(ecombusRequest).not.toHaveBeenCalled()
+
+    await expect(api.bind('   ')).rejects.toMatchObject({
+      name: 'EcombusBindingClientError',
+      message: '请填写新业务数据访问令牌。'
+    })
+    request.mockResolvedValueOnce({ ok: false, error: '新业务数据令牌无效', status: 422 })
+    await expect(api.getBinding()).rejects.toMatchObject({ message: '新业务数据令牌无效', status: 422 })
+    request.mockResolvedValueOnce({ ok: false, error: '已取消新业务数据登录。', code: 'LOGIN_CANCELLED' })
+    await expect(api.login()).rejects.toMatchObject({ message: '已取消新业务数据登录。', code: 'LOGIN_CANCELLED' })
+
+    globalThis.window = { dshDesktop: { ecombusBinding: { request: ecombusRequest } } }
+    await expect(api.getBinding()).rejects.toMatchObject({
+      name: 'EcombusBindingClientError',
+      message: '当前环境不支持新业务数据绑定服务。'
+    })
+    expect(ecombusRequest).not.toHaveBeenCalled()
   })
 
   it('sanitizes fields and keeps only recognized scopes', () => {
@@ -272,6 +349,54 @@ describe('ecombus connector panel interaction', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
     })
   }
+
+  it('renders and operates the utoper connector panel with its own copy and provider', async () => {
+    const utoperT = (key, params) => ecombusMessage('zh-CN', `utoper.${key}`, params)
+    const unbound = { bound: false, phase: 'unbound', status: 'unbound', shops: [] }
+    const bound = {
+      bound: true,
+      phase: 'bound',
+      status: 'active',
+      ecombusUserId: 'eu-u',
+      ecombusUsername: 'utoper-alice',
+      orgId: 'org-u',
+      orgName: '新业务组织',
+      shops: [{ id: 'su-1', name: '新店' }]
+    }
+    const api = {
+      getBinding: vi.fn(async () => unbound),
+      login: vi.fn(async () => bound),
+      cancelLogin: vi.fn(async () => {}),
+      bind: vi.fn(async () => bound),
+      refreshBinding: vi.fn(async () => bound),
+      unbind: vi.fn(async () => unbound)
+    }
+    await act(async () => {
+      root.render(React.createElement(EcombusConnectorPanel, { api, t: utoperT, provider: 'utoper' }))
+    })
+    await waitFor(() => container.textContent.includes('未连接'))
+    expect(container.querySelector('[data-connector-page="utoper"]')).toBeTruthy()
+    expect(container.textContent).toContain('新业务数据')
+    expect(container.textContent).toContain('尚未绑定新业务数据账号')
+    expect(container.textContent).toContain('会打开新业务数据登录窗口')
+    expect(container.textContent).not.toContain('ecombus')
+
+    const connect = [...container.querySelectorAll('button')].find(button => button.textContent === '连接新业务数据')
+    await click(connect)
+    await waitFor(() => container.textContent.includes('已授权'))
+    expect(api.login).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain('utoper-alice')
+    expect(container.textContent).toContain('新业务数据账号已绑定')
+
+    const unbind = [...container.querySelectorAll('button')].find(button => button.textContent === '解绑')
+    await click(unbind)
+    const dialog = container.querySelector('[role="dialog"]')
+    expect(dialog.textContent).toContain('解绑新业务数据？')
+    const confirm = [...dialog.querySelectorAll('button')].find(button => button.textContent === '确认解绑')
+    await click(confirm)
+    await waitFor(() => container.textContent.includes('未连接'))
+    expect(api.unbind).toHaveBeenCalledOnce()
+  })
 
   it('opens the ecombus web login flow, binds automatically and shows the authorized account', async () => {
     const unbound = { bound: false, phase: 'unbound', status: 'unbound', shops: [] }
