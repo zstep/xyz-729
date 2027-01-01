@@ -2023,7 +2023,7 @@ async function main(): Promise<void> {
   function updateRelayHost(): void {
     const origin = loopbackHarnessOrigin(hostUrl())
     const cookie = hostSessionCookie(hostCookie())
-    accountRelay?.setHost(origin && cookie ? { origin, cookie } : undefined)
+    accountRelay?.setHost(origin && cookie ? { origin, cookie, home: dshHome } : undefined)
   }
   function publishMobileStatus(): void {
     if (window.isDestroyed() || window.webContents.isDestroyed()) return

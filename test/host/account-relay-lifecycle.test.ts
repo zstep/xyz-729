@@ -67,6 +67,7 @@ class FakeRelay {
 
 /** Minimal Host: records dsBot/call RPCs and speaks the Remote stream mux. */
 class FakeBotHost {
+  page?: object
   readonly calls: Array<{ method: string; args: Record<string, unknown>; cookie?: string }> = []
   readonly opens: Array<{ streamId: string; endpoint: string; args: unknown }> = []
   readonly cancels: string[] = []
@@ -75,7 +76,7 @@ class FakeBotHost {
     const chunks: Buffer[] = []
     request.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
     request.on('end', () => {
-      if (request.url !== '/api/dsBot/call' || request.method !== 'POST') {
+      if ((request.url !== '/api/dsBot/call' && request.url !== '/api/session/page') || request.method !== 'POST') {
         response.writeHead(404)
         response.end()
         return
@@ -89,7 +90,7 @@ class FakeBotHost {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({
         type: 'server-response', rpcId: body.rpcId,
-        result: { ok: true, value: { ok: true, value: { received: args } } }
+        result: { ok: true, value: request.url === '/api/session/page' ? this.page : { ok: true, value: { received: args } } }
       }))
     })
   })
@@ -594,5 +595,96 @@ describe('dsBot tunnel on the account relay', () => {
     account.stop()
     await vi.waitFor(() => expect(botHost.sockets.size).toBe(0))
     await vi.waitFor(() => expect(account.connected).toBe(false))
+  })
+})
+
+describe('account relay frame budget', () => {
+  const address = { kind: 'session', sessionId: 'test' }
+  const limit = 1024 * 1024
+  const message = (seq: number, text: string, sourceEventSeqs?: number[]) => ({
+    type: 'event', event: { type: 'assistant/message', seq, surfaceOp: 'append', data: { text }, ...(sourceEventSeqs ? { sourceEventSeqs } : {}) }
+  })
+
+  async function open() {
+    const host = new FakeBotHost()
+    const target = await host.start()
+    cleanups.push(() => host.stop())
+    const { relay, account, hello } = await setup({ host: target })
+    const { peer, deviceId } = await hello()
+    const session = randomUUID()
+    relay.send({ type: 'ready', device_id: deviceId })
+    relay.send({ type: 'connect', session_id: session })
+    await relay.frame(peer, frame => frame.type === 'accept')
+    relay.send({ type: 'connected', session_id: session })
+    let seq = 0
+    const data = (payload: object) => relay.send({ type: 'data', session_id: session, seq: ++seq, payload })
+    const reply = async (n: number) => {
+      const frames = () => peer.frames.filter(f => f.type === 'data')
+      await vi.waitFor(() => expect(frames().length).toBeGreaterThanOrEqual(n), { timeout: 3000 })
+      const frame = frames()[n - 1]
+      expect(frame?.seq).toBe(n)
+      expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThanOrEqual(limit)
+      return frame?.payload
+    }
+    data({ type: 'open', streamId: 'events', endpoint: '$events', payload: { args: {} } })
+    await vi.waitFor(() => expect(host.opens.length).toBe(1))
+    host.send({ type: 'item', streamId: 'events', value: { type: 'ready', clientId: 'test' } })
+    await reply(1)
+    data({ type: 'open', streamId: 'chat', endpoint: 'session/follow', payload: { args: { request: { address } } } })
+    data({ type: 'open', streamId: 'feed', endpoint: 'dsBot/feed', payload: { args: {} } })
+    await vi.waitFor(() => expect(host.opens.length).toBe(3))
+    return { host, relay, account, session, data, reply }
+  }
+
+  it('keeps the newest complete message groups and exposes older history with the original cursor', async () => {
+    const { host, data, reply } = await open()
+    const records = [message(0, '字'.repeat(200_000)), message(1, '字'.repeat(200_000)),
+      { type: 'event', event: { type: 'turn/start', data: {}, seq: 2 } }, message(3, 'latest', [2])]
+    const snapshot = { type: 'snapshot', cursor: 3, hasMore: false, records, assistantStream: { revision: 1 } }
+    host.send({ type: 'item', streamId: 'chat', value: snapshot })
+    const expected = { ...snapshot, records: records.slice(1), hasMore: true }
+    expect(await reply(2)).toEqual({ type: 'item', streamId: 'chat', value: expected })
+    const page = async (rpcId: string, beforeSeq: number, n: number) => {
+      host.page = { records: records.slice(0, beforeSeq), cursor: 3, hasMore: false }
+      data({ type: 'client-request', method: 'session/page', rpcId,
+        payload: { args: { request: { address, throughSeq: 3, beforeSeq } } } })
+      return reply(n)
+    }
+    expect(await page('older', 1, 3)).toMatchObject({ rpcId: 'older', result: { ok: true, value: host.page } })
+    expect(await page('large', 2, 4)).toMatchObject({
+      rpcId: 'large', result: { ok: true, value: { cursor: 3, hasMore: true, records: records.slice(1, 2) } }
+    })
+    host.send({ type: 'item', streamId: 'chat', value: { type: 'event', event: message(4, 'live').event } })
+    expect(await reply(5)).toMatchObject({ streamId: 'chat', value: { event: { seq: 4 } } })
+    expect(host.cancels).toEqual([])
+  })
+
+  it('accepts exactly 1 MiB and isolates oversized live items and RPCs without consuming extra sequence numbers', async () => {
+    const { host, account, session, relay, data, reply } = await open()
+    const item = (text: string) => ({ type: 'item', streamId: 'chat', value: { text } })
+    const bytes = Buffer.byteLength(JSON.stringify({ type: 'data', session_id: session, seq: 2, payload: item('') }))
+    const text = '界'.repeat(Math.floor((limit - bytes) / 3)) + 'x'.repeat((limit - bytes) % 3)
+    host.send(item(text))
+    expect(await reply(2)).toEqual(item(text))
+    host.send(item(text + '!'))
+    const error = { code: 'FRAME_TOO_LARGE' }
+    expect(await reply(3)).toMatchObject({ type: 'error', streamId: 'chat', error })
+    await vi.waitFor(() => expect(host.cancels).toEqual(['chat']))
+    host.send(item('late'))
+    host.page = { records: [message(0, text)], cursor: 0, hasMore: false }
+    data({ type: 'client-request', method: 'session/page', rpcId: 'huge', payload: { args: { request: { address } } } })
+    expect(await reply(4)).toMatchObject({ type: 'server-response', rpcId: 'huge', result: { ok: false, error } })
+    host.send({ type: 'item', streamId: 'feed', value: { revision: 2 } })
+    expect(await reply(5)).toMatchObject({ streamId: 'feed', value: { revision: 2 } })
+    expect(account.connected).toBe(true)
+    expect(relay.peers).toHaveLength(1)
+  })
+
+  it('refuses an indivisible snapshot instead of separating a message from its source events', async () => {
+    const { host, reply } = await open()
+    const records = [message(0, 'x'.repeat(limit)), message(1, 'middle'), message(2, 'latest', [0])]
+    host.send({ type: 'item', streamId: 'chat', value: { type: 'snapshot', records, hasMore: false, cursor: 2 } })
+    expect(await reply(2)).toMatchObject({ type: 'error', streamId: 'chat', error: { code: 'FRAME_TOO_LARGE' } })
+    await vi.waitFor(() => expect(host.cancels).toEqual(['chat']))
   })
 })

@@ -203,10 +203,15 @@ export class AccountRelay {
   }
 
   private send(frame: object): void {
+    const text = JSON.stringify(frame)
+    if (Buffer.byteLength(text) > MAX_FRAME) return this.reconnect()
+    this.write(text)
+  }
+
+  private write(text: string): void {
     const socket = this.connection
     if (!socket || socket.readyState !== WebSocket.OPEN) return
-    const text = JSON.stringify(frame)
-    if (socket.bufferedAmount > MAX_FRAME * 2 || Buffer.byteLength(text) > MAX_FRAME) return this.reconnect()
+    if (socket.bufferedAmount > MAX_FRAME * 2) return this.reconnect()
     socket.send(text, error => { if (error && this.connection === socket) this.reconnect() })
   }
 
@@ -250,8 +255,16 @@ export class AccountRelay {
     if (frame.type === 'connected' && !link.chat) {
       clearTimeout(link.timer)
       link.chat = new MobileConversation(this.target, payload => {
-        if (this.links.get(id) !== link) return
-        this.send({ type: 'data', session_id: id, seq: ++link.outgoing, payload })
+        if (this.links.get(id) !== link) return 0
+        // Measure exactly what the relay reads. Retrying a shorter page or a
+        // scoped error must use the same sequence number as the rejected frame.
+        const seq = link.outgoing + 1
+        const text = JSON.stringify({ type: 'data', session_id: id, seq, payload })
+        const excess = Buffer.byteLength(text) - MAX_FRAME
+        if (excess > 0) return excess
+        link.outgoing = seq
+        this.write(text)
+        return 0
       }, () => { if (this.links.get(id) === link) this.remove(id, true) })
       this.options.onChange(true)
       return
