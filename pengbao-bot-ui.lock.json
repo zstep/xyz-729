@@ -1,11 +1,11 @@
 {
   "pluginName": "pengbao-bot-ui",
   "version": "0.4.15",
-  "ref": "11d10c905dce715d5e1f9cf93c18e64da73b7a18",
-  "hostRef": "11d10c905dce715d5e1f9cf93c18e64da73b7a18",
+  "ref": "188f45040443bcf86eaf21c417c427dead08fe8d",
+  "hostRef": "188f45040443bcf86eaf21c417c427dead08fe8d",
   "tarball": "vendor/pengbao-bot/pengbao-bot-ui-0.4.15.tgz",
-  "sha256": "29baa7e885dbc3ead6f0f5a815ddc3e7b8524f77506809e3842f7373a99ce7aa",
+  "sha256": "95919b4ff0552c9959ceab947b8f6cdf2b3ee8b18964b63eebcfef391a25d252",
   "artifact": "pengbao-bot-ui-client.js",
-  "artifactSha256": "073134200374ed7dc0c49552dfa0960e9f2922f698f7cb37599a735510be26a2",
+  "artifactSha256": "0282ecad95c9a90789d584a9237f562d4374f92cdabe4e4dfad07ab29e33f4aa",
   "manifest": "manifest.json"
 }
