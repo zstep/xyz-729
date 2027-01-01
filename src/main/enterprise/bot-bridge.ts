@@ -545,6 +545,18 @@ export function createBotBridgeService(options: BotBridgeOptions): BotBridgeServ
     const definition = isRecord(input.definition) ? input.definition : undefined
     const binding = isRecord(input.binding) ? input.binding : undefined
     if (definition === undefined) throw new BotBridgeFailure(400, 'invalid-arguments', '缺少业务任务定义')
+    // Only the official refund-inspection evaluator is backed by pengbao-data's
+    // refund-inspections endpoint. Other evaluators (e.g. custom metric-threshold)
+    // have no generic {current,previous} data contract here; reject explicitly
+    // instead of returning a refund-shaped snapshot that the runtime would parse
+    // as generic metric rows.
+    const evaluator = typeof definition.evaluator === 'string' ? definition.evaluator.trim() : ''
+    const refundDefinition = evaluator === ''
+      ? definition.id === 'refund-inspection'
+      : evaluator === 'refund-inspection'
+    if (!refundDefinition) {
+      throw new BotBridgeFailure(422, 'unsupported_evaluator', '桌面数智快照桥接仅支持退款巡检业务任务')
+    }
     const thresholdPp = normalizeThreshold(
       binding?.thresholdPp,
       normalizeThreshold(isRecord(definition.thresholds) ? definition.thresholds.default : undefined)

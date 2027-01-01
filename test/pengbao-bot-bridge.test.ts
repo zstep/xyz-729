@@ -415,6 +415,39 @@ describe('desktop bot bridge gateway', () => {
     expect(missing.body.error.code).toBe('invalid-snapshot')
   })
 
+  it('rejects non-refund evaluators on data.snapshot without calling upstream refund routes', async () => {
+    const { call, upstream } = await startBridge((request, res) => {
+      if (request.method === 'GET' && request.url === '/api/v1/bot/tools') {
+        return json(res, 200, {
+          context: { projects: [{ id: 'p-1', slug: 'ecombus', ecombus_scoped: true }], ecombus: { bound: true, valid: true } },
+          tools: [{ id: 'refund.inspect', available: true }]
+        })
+      }
+      json(res, 200, refundRun())
+    })
+    for (const definition of [
+      { id: 'ticket-watch', evaluator: 'metric-threshold', metrics: [{ key: 'm1', label: 'M1', unit: 'pp', threshold: 1 }] },
+      { evaluator: 'metric-threshold', metrics: [] },
+      { id: 'ticket-watch', evaluator: '' }
+    ]) {
+      const result = await call('data-snapshot', { definition, binding: {} })
+      expect(result.status, JSON.stringify(definition)).toBe(422)
+      expect(result.body.error).toMatchObject({ code: 'unsupported_evaluator' })
+    }
+    expect(upstream.requests).toHaveLength(0)
+
+    // Explicit refund-inspection evaluator still uses the authorized refund route.
+    const refund = await call('data-snapshot', {
+      definition: { id: 'refund-inspection', evaluator: 'refund-inspection', thresholds: { default: 2 } },
+      binding: { taskId: 'refund-inspection', thresholdPp: 2 }
+    })
+    expect(refund.status).toBe(200)
+    expect(upstream.requests.map(request => `${request.method} ${request.url}`)).toEqual([
+      'GET /api/v1/bot/tools',
+      'POST /api/v1/bot/refund-inspections/run'
+    ])
+  })
+
   it('maps upstream authorization, quota and availability failures without echoing credentials', async () => {
     let responseStatus = 403
     let responseBody: unknown = { detail: { code: 'forbidden', message: 'caller lacks write access to the target resource' } }
