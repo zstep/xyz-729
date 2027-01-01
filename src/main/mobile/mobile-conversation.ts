@@ -12,6 +12,7 @@ function identifier(value: unknown): value is string {
 }
 
 const denied = { code: 'METHOD_NOT_ALLOWED', message: 'Operation unavailable on this link' }
+const tooLarge = { code: 'FRAME_TOO_LARGE', message: 'Desktop response exceeds the mobile frame limit' }
 const failed = { code: 'HOST_ERROR', message: 'Desktop request failed' }
 const botUnavailable = { code: 'gateway/invocation-unavailable', message: 'DS Bot is not reachable on this host' }
 const botFeed = 'dsBot/feed'
@@ -114,6 +115,46 @@ function botValue(value: unknown): unknown {
     .map(([key, item]) => [key, botValue(item)]))
 }
 
+// Host history pages are contiguous and end at the requested cut. Keep the
+// newest complete message groups, including source events, so the phone can
+// request the omitted prefix with beforeSeq and the same cursor.
+function smallerPage(page: unknown, excess: number): Message | undefined {
+  if (!isObject(page) || !Array.isArray(page.records) || typeof page.hasMore !== 'boolean' ||
+    !Number.isSafeInteger(page.cursor)) return
+  const records: unknown[] = page.records
+  const first = records[0]
+  if (!isObject(first) || !isObject(first.event) || typeof first.event.seq !== 'number') return
+  const base = first.event.seq
+  if (!Number.isSafeInteger(base) || base < 0) return
+  // Changing hasMore from false to true also saves one byte.
+  let saved = page.hasMore ? 0 : 1
+  let minStart = 0
+  while (minStart < records.length && (saved < excess || minStart === 0)) {
+    saved += Buffer.byteLength(JSON.stringify(records[minStart])) + 1 // record and separating comma
+    minStart++
+  }
+  // Walk backwards like Host pagination. A later message may reference a
+  // source before another otherwise valid boundary.
+  let cut: number | undefined
+  for (let index = records.length - 1; index >= minStart; index--) {
+    const record = records[index]
+    if (!isObject(record) || record.type !== 'event' || !isObject(record.event)) return
+    const event = record.event
+    if (event.seq !== base + index) return
+    if (event.surfaceOp !== 'append' || (event.type !== 'user/message' && event.type !== 'assistant/message')) continue
+    let start = index
+    if (Array.isArray(event.sourceEventSeqs)) {
+      for (const seq of event.sourceEventSeqs) {
+        if (!Number.isSafeInteger(seq)) return
+        start = Math.min(start, seq - base)
+      }
+    }
+    if (start < minStart) break
+    cut = Math.min(cut ?? index, start)
+  }
+  if (cut !== undefined) return { ...page, records: records.slice(cut), hasMore: true }
+}
+
 /** Each same-account mobile socket owns one authenticated Host mux and bounded RPCs. */
 export class MobileConversation {
   private readonly abort = new AbortController()
@@ -126,9 +167,29 @@ export class MobileConversation {
 
   constructor(
     private readonly host: HostTarget,
-    private readonly send: (frame: object) => void,
+    // Returns the excess UTF-8 bytes if the envelope did not fit, zero otherwise.
+    private readonly trySend: (frame: object) => number,
     private readonly disconnect: () => void
   ) {}
+
+  private send(frame: Message, history = false): void {
+    const excess = this.trySend(frame)
+    if (!excess) return
+    const result = isObject(frame.result) ? frame.result : undefined
+    if (history) {
+      const page = smallerPage(result ? result.value : frame.value, excess)
+      if (page && !this.trySend(result
+        ? { ...frame, result: { ...result, value: page } }
+        : { ...frame, value: page })) return
+    }
+    if (frame.type === 'server-response') {
+      this.trySend({ type: 'server-response', rpcId: frame.rpcId, result: { ok: false, error: tooLarge } })
+    } else {
+      // Release only this Host subscription. Late items are ignored after cancel.
+      this.receive({ type: 'cancel', streamId: frame.streamId })
+      this.trySend({ type: 'error', streamId: frame.streamId, error: tooLarge })
+    }
+  }
 
   close(): void {
     this.abort.abort()
@@ -149,7 +210,7 @@ export class MobileConversation {
       this.active.add(rpcId)
       void this.call(frame).catch(() => ({ ok: false, error: failed })).then(result => {
         this.active.delete(rpcId)
-        if (!this.abort.signal.aborted) this.send({ type: 'server-response', rpcId, result })
+        if (!this.abort.signal.aborted) this.send({ type: 'server-response', rpcId, result }, frame.method === 'session/page')
       })
       return
     }
@@ -319,7 +380,7 @@ export class MobileConversation {
         this.send({
           type: frame.type, streamId: frame.streamId,
           value: endpoint === botFeed ? botValue(frame.value) : publicValue(frame.value)
-        })
+        }, endpoint === 'session/follow' && frame.type === 'item' && isObject(frame.value) && frame.value.type === 'snapshot')
       }
     } catch {
       this.disconnect()
