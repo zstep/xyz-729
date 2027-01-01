@@ -621,6 +621,22 @@ it.skipIf(process.platform === 'win32' || !existsSync(botGenerationManifest))('t
     expect(approvalsAfterFailure).toHaveLength(approvalsBeforeFailure)
     dataFixture.state.inspectionMode = 'ok'
 
+    // Custom metric-threshold is rejected by the real desktop snapshot bridge without refund fallback.
+    const requestsBeforeMetric = dataFixture.state.requests.length
+    const customSave = await hostBot('pengbao-biztask-definition-save', {
+      id: 'ticket-watch', title: '工单监控', description: 'custom metric watch',
+      evaluator: 'metric-threshold', trigger: { event: 'data.ready' },
+      metrics: [{ key: 'm1', label: 'M1', unit: 'pp', direction: 'up', threshold: 1 }]
+    })
+    expect(customSave).toMatchObject({ ok: true })
+    await hostBot('pengbao-biztask-binding', { taskId: 'ticket-watch' })
+    const metricRun = await hostBot('pengbao-biztask-run', { taskId: 'ticket-watch', trigger: 'manual' })
+    expect(metricRun).toMatchObject({ ok: true })
+    const metricRunValue = object(object(metricRun.value).run)
+    expect(metricRunValue).toMatchObject({ status: 'failed' })
+    expect(object(metricRunValue.result)).toMatchObject({ reason: 'unsupported_evaluator', contractError: true })
+    expect(dataFixture.state.requests).toHaveLength(requestsBeforeMetric)
+
     // Another account's run in the same store is invisible through the relay.
     const storeCandidates = [
       join(home, 'bot', 'pengbao', 'biztasks.json'),

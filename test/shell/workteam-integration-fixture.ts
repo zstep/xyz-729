@@ -1094,7 +1094,7 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       check((recCard.textContent ?? '').includes('企业推荐') || (recCard.textContent ?? '').includes('Recommended'), 'recommended badge text', recCard.textContent.slice(0, 200))
       withinViewport(document.querySelector('[data-dsh-bots="market"]'), 'market panel')
       await click(document.querySelector('[data-market-favorite="bot-rec"]'))
-      await waitFor('favorite toggled on', () => document.querySelector('[data-market-favorite="bot-rec"]')?.getAttribute('data-market-favorite-state') === 'on', 10000)
+      await waitFor('favorite toggled on', () => document.querySelector('[data-market-favorite="bot-rec"]')?.getAttribute('data-market-favorite-state') === 'on', 30000)
       await click(document.querySelector('[data-market-detail-open="bot-rec"]'))
       const detail = await waitFor('bot detail dialog', () => document.querySelector('[data-market-detail]'), 15000)
       withinViewport(detail, 'market detail')

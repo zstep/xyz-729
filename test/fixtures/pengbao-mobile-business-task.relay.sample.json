@@ -1,17 +1,17 @@
 {
   "works": [
     {
-      "id": "biztask:run_f0fb950bcde3",
+      "id": "biztask:run_fdd14e439605",
       "kind": "biztask",
       "status": "awaiting_approval",
       "state": "active",
       "title": "退款巡检",
       "summary": "退款巡检异常（数智口径）：发货前退款订单退款率 20%（上期 0%，较上周同日 +20pp）；发货后退款金额退款率 25%（上期 0%，较上周同日 +25pp）。",
-      "createdAt": 1798816669804,
-      "updatedAt": 1798816669804,
+      "createdAt": 1798819388169,
+      "updatedAt": 1798819388169,
       "businessTask": {
         "taskId": "refund-inspection",
-        "runId": "run_f0fb950bcde3",
+        "runId": "run_fdd14e439605",
         "status": "awaiting_approval",
         "title": "退款巡检",
         "message": "退款巡检异常（数智口径）：发货前退款订单退款率 20%（上期 0%，较上周同日 +20pp）；发货后退款金额退款率 25%（上期 0%，较上周同日 +25pp）。",
@@ -160,7 +160,7 @@
             "latest_business_date": "2027-01-01",
             "availability": "available",
             "lag_days": 0,
-            "updated_at": "2027-01-01T15:17:49.858Z"
+            "updated_at": "2027-01-01T16:03:08.178Z"
           },
           "calibre_definition": {
             "definition_version": "refund-rate.v1",
@@ -174,7 +174,7 @@
           "id": "appr_real_1",
           "approvalId": "appr_real_1",
           "taskId": "refund-inspection",
-          "runId": "run_f0fb950bcde3",
+          "runId": "run_fdd14e439605",
           "pageId": "page-1",
           "draftId": "draft_real_1",
           "action": "update_webpage",
@@ -184,12 +184,12 @@
           "requiresApproval": true,
           "external": true,
           "interactiveOnly": true,
-          "expiresAt": "2027-01-01T16:17:49.943Z",
-          "createdAt": 1798816669804,
+          "expiresAt": "2027-01-01T17:03:08.186Z",
+          "createdAt": 1798819388169,
           "proposed": {
             "title": "经营退款巡检报告",
             "summary": "退款巡检异常（数智口径）：发货前退款订单退款率 20%（上期 0%，较上周同日 +20pp）；发货后退款金额退款率 25%（上期 0%，较上周同日 +25pp）。",
-            "asOf": "2027-01-01T15:17:49.858Z",
+            "asOf": "2027-01-01T16:03:08.178Z",
             "thresholdPp": 3
           },
           "url": "https://data.ecombus.net/report-approvals?approval_id=appr_real_1&draft_id=draft_real_1"
