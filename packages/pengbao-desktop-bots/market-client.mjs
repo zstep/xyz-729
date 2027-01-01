@@ -238,6 +238,57 @@ export function createBotMarketClient({
         `${encodeURIComponent(requireSegment(id, 'Bot id'))}/versions/${encodeURIComponent(requireSegment(version, 'Bot version'))}`,
         { method: 'DELETE', headers: { accept: 'application/json' } }
       )
+    },
+    async favorites() {
+      return requestJson('favorites')
+    },
+    async favorite(id) {
+      return requestJson(
+        `${encodeURIComponent(requireSegment(id, 'Bot id'))}/favorite`,
+        { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: '{}' }
+      )
+    },
+    async unfavorite(id) {
+      return requestJson(
+        `${encodeURIComponent(requireSegment(id, 'Bot id'))}/favorite`,
+        { method: 'DELETE', headers: { accept: 'application/json' } }
+      )
+    },
+    async reviews(id) {
+      return requestJson(`${encodeURIComponent(requireSegment(id, 'Bot id'))}/reviews`)
+    },
+    async submitReview(id, body) {
+      return requestJson(
+        `${encodeURIComponent(requireSegment(id, 'Bot id'))}/reviews`,
+        jsonRequest('POST', body)
+      )
+    },
+    async setRecommendation(id, body) {
+      return requestJson(
+        `${encodeURIComponent(requireSegment(id, 'Bot id'))}/recommendation`,
+        jsonRequest('PUT', body)
+      )
+    },
+    async removeRecommendation(id) {
+      return requestJson(
+        `${encodeURIComponent(requireSegment(id, 'Bot id'))}/recommendation`,
+        { method: 'DELETE', headers: { accept: 'application/json' } }
+      )
+    },
+    async useBot(id, body) {
+      return requestJson(
+        `${encodeURIComponent(requireSegment(id, 'Bot id'))}/use`,
+        jsonRequest('POST', body)
+      )
+    },
+    async marketTemplates() {
+      return requestJson('templates')
+    },
+    async useMarketTemplate(templateId, body) {
+      return requestJson(
+        `templates/${encodeURIComponent(requireSegment(templateId, 'Template id'))}/use`,
+        jsonRequest('POST', body)
+      )
     }
   }
 }

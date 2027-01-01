@@ -7,9 +7,9 @@ const MAX_LEASES = 16
 const DEFAULT_MAX_BODY_BYTES = 16 * 1024 * 1024
 const DEFAULT_TIMEOUT_MS = 120_000
 const FORWARDED_HEADERS = ['content-type', 'accept'] as const
-export type PengbaoWorkbenchMarketMethod = 'GET' | 'POST' | 'DELETE'
+export type PengbaoWorkbenchMarketMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
-const VALID_METHODS: ReadonlySet<string> = new Set<PengbaoWorkbenchMarketMethod>(['GET', 'POST', 'DELETE'])
+const VALID_METHODS: ReadonlySet<string> = new Set<PengbaoWorkbenchMarketMethod>(['GET', 'POST', 'PATCH', 'PUT', 'DELETE'])
 const DEFAULT_ALLOWED_METHODS: readonly PengbaoWorkbenchMarketMethod[] = ['GET', 'POST']
 const LOOPBACK_HOST = /^(127\.0\.0\.1|\[::1\]):\d{1,5}$/
 const DEFAULT_ROUTE_PREFIX = '/desktop-workbenches'

@@ -17,6 +17,7 @@ import { attachBotSessionFilter, createBotSessionScope } from './bot-session-sco
 import { ModeSwitcher } from './mode-switcher.jsx'
 import { ModeContent } from './bot-mode-content.jsx'
 import { BotRuntimeConfigSection } from './bot-runtime-config.jsx'
+import { SaveAsBotSelectionLayer } from './save-as-bot.jsx'
 
 export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout']
 
@@ -192,7 +193,7 @@ export function apply(ctx) {
             target = ''
           }
         }
-        if (target !== '') modeService.openBotSession(target)
+        if (target !== '') modeService.enterBot({ sessionId: target })
         else modeService.enterBot()
       } catch {
         // Opening the conversation from a notification is best-effort.
@@ -256,13 +257,13 @@ export function apply(ctx) {
       try {
         if (target.kind === 'room' && typeof target.roomId === 'string' && target.roomId !== '') {
           const sessionId = sessionForRoomId(botsStore?.getSnapshot?.(), target.roomId)
-          if (sessionId !== '') modeService.openBotSession(sessionId)
+          if (sessionId !== '') modeService.enterBot({ sessionId })
           else modeService.enterBot()
           return
         }
         if (target.kind !== 'bot' || typeof target.botId !== 'string' || target.botId === '') return
         const sessionId = sessionForBotId(botsStore?.getSnapshot?.(), target.botId)
-        if (sessionId !== '') modeService.openBotSession(sessionId)
+        if (sessionId !== '') modeService.enterBot({ sessionId })
         else modeService.enterBot()
       } catch {
         // Opening a target from a notification must never throw.
@@ -414,6 +415,21 @@ export function apply(ctx) {
       name: 'desktop.mode.content',
       locale: LOCALE_NS
     }, ModeContent)
+    return () => {
+      if (typeof off === 'function') off()
+    }
+  })
+
+  // Normal-conversation selection entry: "保存为 Bot" hands an explicit,
+  // reviewed excerpt to the same create studio without copying the session.
+  ctx.slots.inject('shell.overlay', () => {
+    const off = ctx.slots.register({
+      name: 'shell.overlay',
+      id: 'pengbao-save-as-bot',
+      order: 75,
+      locale: LOCALE_NS,
+      inject: () => ({ service: modeService, translate })
+    }, SaveAsBotSelectionLayer)
     return () => {
       if (typeof off === 'function') off()
     }

@@ -102,6 +102,96 @@ export function createDesktopBotsApi({ fetchImpl = globalThis.fetch } = {}) {
     templates() {
       return request('/templates')
     },
+    favorites() {
+      return request('/favorites')
+    },
+    favorite(id, favorite) {
+      return request('/favorite', { method: 'POST', body: { id, favorite } })
+    },
+    reviews(id) {
+      return request('/reviews', { query: { id } })
+    },
+    submitReview({ id, rating, content } = {}) {
+      return request('/review', { method: 'POST', body: { id, rating, content } })
+    },
+    setRecommendation({ id, recommended, rank, note } = {}) {
+      return request('/recommendation', {
+        method: 'POST',
+        body: { id, recommended, ...(rank === undefined ? {} : { rank }), ...(note === undefined ? {} : { note }) }
+      })
+    },
+    useBot(payload = {}) {
+      return request('/use', { method: 'POST', body: payload })
+    },
+    cloudTemplates() {
+      return request('/cloud-templates')
+    },
+    useTemplate(payload = {}) {
+      return request('/use-template', { method: 'POST', body: payload })
+    },
+    workspaceInstalls(scope = 'all') {
+      return request('/workspace/installs', { query: { scope } })
+    },
+    workspaceInstall(id) {
+      return request('/workspace/install', { query: { id } })
+    },
+    updateWorkspaceInstall(id, patch) {
+      return request('/workspace/install-update', { method: 'POST', body: { id, patch } })
+    },
+    workspaceUpdateCheck(id) {
+      return request('/workspace/update-check', { query: { id } })
+    },
+    workspaceUpgrade({ id, acceptNewPermissions = false, fields } = {}) {
+      return request('/workspace/upgrade', {
+        method: 'POST',
+        body: { id, acceptNewPermissions, ...(fields === undefined ? {} : { fields }) }
+      })
+    },
+    workspaceDismissUpdate({ id, version } = {}) {
+      return request('/workspace/dismiss-update', { method: 'POST', body: { id, version } })
+    },
+    workspaceStatus({ id, status, reason } = {}) {
+      return request('/workspace/status', {
+        method: 'POST',
+        body: { id, status, ...(reason === undefined ? {} : { reason }) }
+      })
+    },
+    workspaceGrants(id) {
+      return request('/workspace/grants', { query: { id } })
+    },
+    workspaceGrant({ id, principalType, principalId, permission } = {}) {
+      return request('/workspace/grant', { method: 'POST', body: { id, principalType, principalId, permission } })
+    },
+    workspaceGrantRemove({ id, grantId } = {}) {
+      return request('/workspace/grant-remove', { method: 'POST', body: { id, grantId } })
+    },
+    workspaceTasks(id) {
+      return request('/workspace/tasks', { query: { id } })
+    },
+    workspaceTaskRun({ taskId, input, idempotencyKey } = {}) {
+      return request('/workspace/task-run', {
+        method: 'POST',
+        body: { taskId, ...(input === undefined ? {} : { input }), ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }
+      })
+    },
+    workspaceApprovals(status = 'pending') {
+      return request('/workspace/approvals', { query: { status } })
+    },
+    workspaceApprovalDecision({ approvalId, decision, note } = {}) {
+      return request('/workspace/approval-decision', {
+        method: 'POST',
+        body: { approvalId, decision, ...(note === undefined ? {} : { note }) }
+      })
+    },
+    workspaceNotifications() {
+      return request('/workspace/notifications')
+    },
+    workspaceMarkNotificationsRead(body = {}) {
+      return request('/workspace/notification-read', { method: 'POST', body })
+    },
+    workspaceAdapters() {
+      return request('/workspace/adapters')
+    },
     rollback(botId) {
       return request('/rollback', { method: 'POST', body: { botId } })
     },

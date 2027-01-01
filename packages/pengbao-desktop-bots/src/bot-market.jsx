@@ -111,6 +111,70 @@ function sourceLabel(entry, tr) {
   return tr('market.sourceEnterprise')
 }
 
+function detailsOf(entry) {
+  return isObject(entry?.details) ? entry.details : {}
+}
+
+function requiredPermissionsOf(entry) {
+  const details = detailsOf(entry)
+  const direct = Array.isArray(entry?.requiredPermissions) ? entry.requiredPermissions : null
+  const fromDetails = Array.isArray(details.requiredPermissions) ? details.requiredPermissions : null
+  return (fromDetails ?? direct ?? []).filter(item => isObject(item) && firstString(item.id, item.label) !== '')
+}
+
+function requiresPermissionConfirmation(entry) {
+  return requiredPermissionsOf(entry).some(item => item.required === true)
+}
+
+function maintainerOf(entry) {
+  const source = detailsOf(entry).maintainer ?? entry?.maintainer
+  if (!isObject(source)) return null
+  const name = firstString(source.name)
+  if (name === '') return null
+  return { name, contact: firstString(source.contact) }
+}
+
+function isUnsupportedCloudError(error) {
+  const status = typeof error?.status === 'number' ? error.status : 0
+  const code = typeof error?.code === 'string' ? error.code : ''
+  return status === 404 || status === 405 || status === 503 || code === 'workspace_unavailable' || code === 'bot/not-found'
+}
+
+function cloudCatalogSupported(entries) {
+  return Array.isArray(entries) && entries.some(entry => isObject(entry) && (
+    Object.hasOwn(entry, 'recommended')
+    || Object.hasOwn(entry, 'favorited')
+    || Object.hasOwn(entry, 'reviewSummary')
+    || isObject(entry.details)
+  ))
+}
+
+function installTitle(install) {
+  return firstString(install?.title, install?.name, install?.source?.packageId, install?.id)
+}
+
+function installSourceLabel(install, tr) {
+  const source = isObject(install?.source) ? install.source : {}
+  if (firstString(install?.sourceKind) === 'template' || firstString(source.templateId) !== '') {
+    return tr('market.installSourceTemplate', { id: firstString(source.templateId, source.packageId, source.botId, install?.id) })
+  }
+  if (firstString(install?.sourceKind) === 'distilled' || firstString(source.chatId) !== '') {
+    return tr('market.installSourceDistilled')
+  }
+  return tr('market.installSourceMarket', { id: firstString(source.botId, source.packageId, install?.id) })
+}
+
+function installStatusLabel(status, tr) {
+  if (status === 'paused') return tr('market.installStatusPaused')
+  if (status === 'withdrawn') return tr('market.installStatusWithdrawn')
+  if (status === 'revoked') return tr('market.installStatusRevoked')
+  return tr('market.installStatusActive')
+}
+
+function permissionBadge(value) {
+  return value === true ? '✓' : '—'
+}
+
 function categoryIdOf(category) {
   if (typeof category === 'string') return category
   if (isObject(category) && typeof category.id === 'string') return category.id
@@ -409,6 +473,348 @@ export function BotMarketPage({
   const detailDialogRef = React.useRef(null)
   const detailKey = detailEntry !== null ? entryKeyOf(detailEntry) : ''
 
+  const [favoriteOverrides, setFavoriteOverrides] = React.useState({})
+  const [favorites, setFavorites] = React.useState({ status: 'idle', entries: [], error: null })
+  const [workspace, setWorkspace] = React.useState({
+    status: 'idle',
+    unsupported: false,
+    error: null,
+    installs: [],
+    tasks: {},
+    grants: {},
+    updateChecks: {},
+    approvals: [],
+    notifications: [],
+    templates: [],
+    templatesUnsupported: false
+  })
+  const [grantForm, setGrantForm] = React.useState(null)
+  const [installPanels, setInstallPanels] = React.useState({})
+  const [useDialog, setUseDialog] = React.useState(null)
+  const [workspaceError, setWorkspaceError] = React.useState(null)
+  const [workspaceNotice, setWorkspaceNotice] = React.useState('')
+
+  const loadWorkspace = React.useCallback(async () => {
+    if (!api || typeof api.workspaceInstalls !== 'function') {
+      setWorkspace(prev => ({ ...prev, status: 'unsupported', unsupported: true, error: null }))
+      return
+    }
+    setWorkspace(prev => ({ ...prev, status: prev.status === 'idle' ? 'loading' : prev.status }))
+    let installsResult
+    try {
+      installsResult = await api.workspaceInstalls('all')
+    } catch (error) {
+      if (isUnsupportedCloudError(error)) {
+        setWorkspace(prev => ({ ...prev, status: 'unsupported', unsupported: true, error: null }))
+        return
+      }
+      setWorkspace(prev => ({ ...prev, status: 'error', error }))
+      return
+    }
+    const installs = Array.isArray(installsResult?.installs) ? installsResult.installs.filter(isObject) : []
+    const [approvalsResult, notificationsResult, templatesResult] = await Promise.allSettled([
+      typeof api.workspaceApprovals === 'function' ? api.workspaceApprovals('pending') : Promise.resolve(null),
+      typeof api.workspaceNotifications === 'function' ? api.workspaceNotifications() : Promise.resolve(null),
+      typeof api.cloudTemplates === 'function' ? api.cloudTemplates() : Promise.resolve(null)
+    ])
+    const approvals = approvalsResult.status === 'fulfilled' && Array.isArray(approvalsResult.value?.approvals)
+      ? approvalsResult.value.approvals.filter(isObject)
+      : []
+    const notifications = notificationsResult.status === 'fulfilled' && Array.isArray(notificationsResult.value?.items)
+      ? notificationsResult.value.items.filter(isObject)
+      : []
+    const templatesUnsupported = templatesResult.status === 'rejected' && isUnsupportedCloudError(templatesResult.reason)
+    const templates = templatesResult.status === 'fulfilled' && Array.isArray(templatesResult.value?.templates)
+      ? templatesResult.value.templates.filter(isObject)
+      : []
+    setWorkspace(prev => ({
+      ...prev,
+      status: 'ready',
+      unsupported: false,
+      error: null,
+      installs,
+      approvals,
+      notifications,
+      templates,
+      templatesUnsupported
+    }))
+  }, [api])
+
+  React.useEffect(() => {
+    void loadWorkspace()
+  }, [loadWorkspace])
+
+  const loadFavorites = React.useCallback(async () => {
+    if (!api || typeof api.favorites !== 'function') {
+      setFavorites({ status: 'unsupported', entries: [], error: null })
+      return
+    }
+    setFavorites(prev => ({ ...prev, status: 'loading', error: null }))
+    try {
+      const result = await api.favorites()
+      setFavorites({ status: 'ready', entries: Array.isArray(result?.bots) ? result.bots.filter(isObject) : [], error: null })
+    } catch (error) {
+      if (isUnsupportedCloudError(error)) setFavorites({ status: 'unsupported', entries: [], error: null })
+      else setFavorites({ status: 'error', entries: [], error })
+    }
+  }, [api])
+
+  React.useEffect(() => {
+    if (activeTab !== 'favorites') return
+    if (favorites.status === 'idle') void loadFavorites()
+    else if (favorites.status === 'unsupported') setActiveTab('all')
+  }, [activeTab, favorites.status, loadFavorites])
+
+  const favoriteValue = entry => {
+    const id = firstString(entry?.id, entry?.packageId)
+    if (id !== '' && Object.hasOwn(favoriteOverrides, id)) return favoriteOverrides[id] === true
+    return entry?.favorited === true
+  }
+
+  async function toggleFavorite(entry) {
+    const id = firstString(entry?.id, entry?.packageId)
+    if (id === '' || !api || typeof api.favorite !== 'function') return
+    const next = !favoriteValue(entry)
+    setActionError(null)
+    setBusyKey(`favorite:${id}`)
+    try {
+      const result = await api.favorite(id, next)
+      setFavoriteOverrides(prev => ({ ...prev, [id]: result?.favorited === undefined ? next : result.favorited === true }))
+      if (activeTab === 'favorites') await loadFavorites()
+    } catch (error) {
+      setActionError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  function openUseDialog(entry, options = {}) {
+    const kind = options.kind === 'template' ? 'template' : 'bot'
+    const id = kind === 'template' ? firstString(entry?.id) : firstString(entry?.id, entry?.source?.botId)
+    if (id === '') return
+    setWorkspaceError(null)
+    setUseDialog({
+      kind,
+      id,
+      entry,
+      title: kind === 'template' ? firstString(entry?.name, entry?.title, id) : entryTitle(entry),
+      scope: options.scope === 'team' ? 'team' : 'personal',
+      teamId: options.teamId ?? '',
+      name: options.name ?? '',
+      maintainerId: '',
+      acceptPermissions: false,
+      requiresConfirmation: requiresPermissionConfirmation(entry),
+      busy: false,
+      error: ''
+    })
+  }
+
+  async function submitUseDialog() {
+    if (!useDialog || useDialog.busy) return
+    if (useDialog.scope === 'team' && useDialog.teamId.trim() === '') {
+      setUseDialog(current => current ? { ...current, error: tr('market.useNeedTeam') } : current)
+      return
+    }
+    if (useDialog.requiresConfirmation && !useDialog.acceptPermissions) {
+      setUseDialog(current => current ? { ...current, error: tr('market.useAcceptRequired') } : current)
+      return
+    }
+    setUseDialog(current => current ? { ...current, busy: true, error: '' } : current)
+    const body = {
+      scope: useDialog.scope,
+      acceptPermissions: useDialog.acceptPermissions === true,
+      ...(useDialog.name.trim() === '' ? {} : { name: useDialog.name.trim() }),
+      ...(useDialog.scope === 'team' ? { teamId: useDialog.teamId.trim() } : {}),
+      ...(useDialog.scope === 'team' && useDialog.maintainerId.trim() !== '' ? { maintainerId: useDialog.maintainerId.trim() } : {})
+    }
+    try {
+      const result = useDialog.kind === 'template'
+        ? await api.useTemplate({ templateId: useDialog.id, ...body })
+        : await api.useBot({ id: useDialog.id, ...body })
+      const install = isObject(result?.install) ? result.install : null
+      const title = install !== null ? installTitle(install) : useDialog.title
+      setWorkspaceNotice(tr(result?.created === false ? 'market.useExisting' : 'market.useCreated', { name: title }))
+      setUseDialog(null)
+      await loadWorkspace()
+    } catch (error) {
+      setUseDialog(current => current ? { ...current, busy: false, error: errorMessage(tr, error) } : current)
+    }
+  }
+
+  async function checkInstallUpdate(id) {
+    if (!api || typeof api.workspaceUpdateCheck !== 'function') return
+    setWorkspaceError(null)
+    setBusyKey(`update-check:${id}`)
+    setWorkspace(prev => ({ ...prev, updateChecks: { ...prev.updateChecks, [id]: { status: 'loading', data: null, error: null, acceptNewPermissions: false } } }))
+    try {
+      const data = await api.workspaceUpdateCheck(id)
+      setWorkspace(prev => ({
+        ...prev,
+        updateChecks: {
+          ...prev.updateChecks,
+          [id]: { status: 'ready', data, error: null, acceptNewPermissions: false }
+        }
+      }))
+    } catch (error) {
+      setWorkspace(prev => ({
+        ...prev,
+        updateChecks: { ...prev.updateChecks, [id]: { status: 'error', data: null, error, acceptNewPermissions: false } }
+      }))
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function upgradeInstall(install) {
+    const id = firstString(install?.id)
+    if (id === '' || !api || typeof api.workspaceUpgrade !== 'function') return
+    const check = workspace.updateChecks[id]?.data
+    setWorkspaceError(null)
+    setBusyKey(`upgrade:${id}`)
+    try {
+      const result = await api.workspaceUpgrade({
+        id,
+        acceptNewPermissions: workspace.updateChecks[id]?.acceptNewPermissions === true
+      })
+      const version = firstString(result?.update?.latestVersion, result?.install?.source?.version)
+      setWorkspaceNotice(tr('market.installUpgradeDone', { version: version === '' ? '—' : version }))
+      await loadWorkspace()
+      setWorkspace(prev => {
+        const next = { ...prev.updateChecks }
+        delete next[id]
+        return { ...prev, updateChecks: next }
+      })
+    } catch (error) {
+      setWorkspaceError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function loadGrants(id) {
+    if (!api || typeof api.workspaceGrants !== 'function') return
+    setWorkspace(prev => ({ ...prev, grants: { ...prev.grants, [id]: { status: 'loading', items: [], error: null } } }))
+    try {
+      const result = await api.workspaceGrants(id)
+      setWorkspace(prev => ({
+        ...prev,
+        grants: { ...prev.grants, [id]: { status: 'ready', items: Array.isArray(result?.grants) ? result.grants.filter(isObject) : [], error: null } }
+      }))
+      setGrantForm(prev => prev?.installId === id ? prev : { installId: id, principalType: 'user', principalId: '', permission: 'use' })
+    } catch (error) {
+      setWorkspace(prev => ({ ...prev, grants: { ...prev.grants, [id]: { status: 'error', items: [], error } } }))
+    }
+  }
+
+  async function addGrant(id) {
+    if (!grantForm || grantForm.installId !== id || !api || typeof api.workspaceGrant !== 'function') return
+    if (grantForm.principalId.trim() === '') return
+    setWorkspaceError(null)
+    setBusyKey(`grant:${id}`)
+    try {
+      await api.workspaceGrant({
+        id,
+        principalType: grantForm.principalType,
+        principalId: grantForm.principalId.trim(),
+        permission: grantForm.permission
+      })
+      setGrantForm(prev => prev && prev.installId === id ? { ...prev, principalId: '' } : prev)
+      await loadGrants(id)
+    } catch (error) {
+      setWorkspaceError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function removeGrant(id, grantId) {
+    if (!api || typeof api.workspaceGrantRemove !== 'function') return
+    setWorkspaceError(null)
+    setBusyKey(`grant-remove:${grantId}`)
+    try {
+      await api.workspaceGrantRemove({ id, grantId })
+      await loadGrants(id)
+    } catch (error) {
+      setWorkspaceError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function setInstallStatus(install, status) {
+    const id = firstString(install?.id)
+    if (id === '' || !api || typeof api.workspaceStatus !== 'function') return
+    setWorkspaceError(null)
+    setBusyKey(`install-status:${id}`)
+    try {
+      await api.workspaceStatus({ id, status })
+      await loadWorkspace()
+    } catch (error) {
+      setWorkspaceError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function loadTasks(installId) {
+    if (!api || typeof api.workspaceTasks !== 'function') return
+    setWorkspace(prev => ({ ...prev, tasks: { ...prev.tasks, [installId]: { status: 'loading', items: [], error: null } } }))
+    try {
+      const result = await api.workspaceTasks(installId)
+      setWorkspace(prev => ({
+        ...prev,
+        tasks: { ...prev.tasks, [installId]: { status: 'ready', items: Array.isArray(result?.tasks) ? result.tasks.filter(isObject) : [], error: null } }
+      }))
+    } catch (error) {
+      setWorkspace(prev => ({ ...prev, tasks: { ...prev.tasks, [installId]: { status: 'error', items: [], error } } }))
+    }
+  }
+
+  async function runCloudTask(task) {
+    const id = firstString(task?.id)
+    if (id === '' || !api || typeof api.workspaceTaskRun !== 'function') return
+    setWorkspaceError(null)
+    setBusyKey(`task-run:${id}`)
+    try {
+      const result = await api.workspaceTaskRun({ taskId: id, idempotencyKey: `desktop-${Date.now()}-${Math.random().toString(16).slice(2, 10)}` })
+      setWorkspaceNotice(tr('market.installTaskRunning', { id: firstString(result?.run?.id, id) }))
+      await loadWorkspace()
+    } catch (error) {
+      setWorkspaceError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function decideCloudApproval(approval, decision) {
+    const id = firstString(approval?.id)
+    if (id === '' || !api || typeof api.workspaceApprovalDecision !== 'function') return
+    setWorkspaceError(null)
+    setBusyKey(`approval:${id}`)
+    try {
+      await api.workspaceApprovalDecision({ approvalId: id, decision })
+      await loadWorkspace()
+    } catch (error) {
+      setWorkspaceError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function markCloudNotificationsRead() {
+    if (!api || typeof api.workspaceMarkNotificationsRead !== 'function') return
+    setWorkspaceError(null)
+    setBusyKey('notifications-read')
+    try {
+      await api.workspaceMarkNotificationsRead({})
+      await loadWorkspace()
+    } catch (error) {
+      setWorkspaceError(error)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
   React.useEffect(() => {
     let alive = true
     if (!api || typeof api.audience !== 'function') return () => { alive = false }
@@ -649,12 +1055,19 @@ export function BotMarketPage({
 
   function handleHeaderRefresh() {
     const onCatalogTab = activeTab === 'all' || activeTab === 'enterprise' || activeTab === 'team'
+      || activeTab === 'recommended' || activeTab === 'favorites'
     invokeAsyncAction(() => {
       let refreshPromise
       try {
         refreshPromise = Promise.resolve(refreshFromStore())
       } catch {
         refreshPromise = Promise.resolve()
+      }
+      if (activeTab === 'favorites') {
+        return Promise.allSettled([refreshPromise, loadFavorites()])
+      }
+      if (activeTab === 'installs') {
+        return Promise.allSettled([loadWorkspace()])
       }
       if (!onCatalogTab && manageScope !== null) {
         return Promise.allSettled([refreshPromise, loadManage(manageScope)])
@@ -673,9 +1086,16 @@ export function BotMarketPage({
   const isAdmin = audience?.user?.role === 'admin'
 
   const query = search.trim().toLowerCase()
-  const filteredEntries = entries.filter(entry => {
+  const supportsCloudCatalog = cloudCatalogSupported(entries) || favorites.status === 'ready'
+  const cloudTabEntries = activeTab === 'favorites'
+    ? (favorites.status === 'ready' ? favorites.entries : entries.filter(entry => favoriteValue(entry)))
+    : activeTab === 'recommended'
+      ? entries.filter(entry => entry.recommended === true)
+      : entries
+  const filteredEntries = cloudTabEntries.filter(entry => {
     if (activeTab === 'enterprise' && entry.sourceType !== 'enterprise') return false
     if (activeTab === 'team' && entry.sourceType !== 'team') return false
+    if (activeTab === 'recommended' && entry.recommended !== true) return false
     if (categoryId !== 'all' && firstString(entry.category) !== categoryId) return false
     if (query === '') return true
     const haystack = [
@@ -688,16 +1108,27 @@ export function BotMarketPage({
       firstString(entry.category)
     ].join(' ').toLowerCase()
     return haystack.includes(query)
+  }).slice().sort((left, right) => {
+    if (activeTab !== 'recommended') return 0
+    const leftRank = typeof left.recommendedRank === 'number' ? left.recommendedRank : Number.MAX_SAFE_INTEGER
+    const rightRank = typeof right.recommendedRank === 'number' ? right.recommendedRank : Number.MAX_SAFE_INTEGER
+    return leftRank - rightRank
   })
 
-  const tabs = [
-    ['all', tr('market.tabAll')],
-    ['enterprise', tr('market.tabEnterprise')],
-    ['team', tr('market.tabTeam')],
-    ['mine', tr('market.tabMine')]
-  ]
+  const tabs = [['all', tr('market.tabAll')]]
+  if (supportsCloudCatalog) {
+    tabs.push(['recommended', tr('market.tabRecommended')])
+    tabs.push(['favorites', tr('market.tabFavorites')])
+  }
+  tabs.push(['enterprise', tr('market.tabEnterprise')])
+  tabs.push(['team', tr('market.tabTeam')])
+  if (!workspace.unsupported && api && typeof api.workspaceInstalls === 'function') {
+    tabs.push(['installs', tr('market.tabInstalls')])
+  }
+  tabs.push(['mine', tr('market.tabMine')])
   if (isAdmin) tabs.push(['admin', tr('market.tabAdmin')])
   const catalogTab = activeTab === 'all' || activeTab === 'enterprise' || activeTab === 'team'
+    || activeTab === 'recommended' || activeTab === 'favorites'
 
   function renderCatalogCard(entry) {
     const id = firstString(entry.id, entry.packageId)
@@ -712,19 +1143,37 @@ export function BotMarketPage({
     const created = hasCreatedFor(entry, bindings)
     const published = entry.mine === true
     const icon = iconUrlFor(entry, api)
+    const favored = favoriteValue(entry)
+    const recommended = entry.recommended === true
+    const recommendedNote = firstString(entry.recommendedNote)
+    const review = isObject(entry.reviewSummary) ? entry.reviewSummary : null
+    const reviewCount = review && Number.isFinite(Number(review.count)) ? Number(review.count) : 0
+    const reviewAverage = review && Number.isFinite(Number(review.average)) ? Number(review.average) : 0
+    const usageCount = isObject(entry.stats) && Number.isFinite(Number(entry.stats.installs)) ? Number(entry.stats.installs) : 0
+    const maintainer = maintainerOf(entry)
     const meta = [
       owner !== '' ? tr('market.publisher', { owner }) : '',
       version !== '' ? tr('market.version', { version }) : '',
       updated !== '' ? tr('market.updatedAt', { time: updated }) : ''
     ].filter(Boolean).join(' · ')
     return (
-      <div key={id} className="dshBotsCard" data-market-card={id}>
+      <div key={id} className="dshBotsCard" data-market-card={id} data-market-recommended={recommended ? 'true' : undefined}>
         <div className="dshBotsRow">
           <MarketIcon src={icon} />
           <h4 className="dshBotsCardTitle">{title}</h4>
           <span className="dshBotsBadge dshBotsBadgeSource" data-market-source={firstString(entry.sourceType)}>
             {sourceLabel(entry, tr)}
           </span>
+          {recommended ? (
+            <span className="dshBotsBadge dshBotsBadgeMain" data-market-recommended-badge>
+              {tr('market.recommended')}
+            </span>
+          ) : null}
+          {favored ? (
+            <span className="dshBotsBadge" data-market-favorited-badge>
+              {tr('market.favorited')}
+            </span>
+          ) : null}
           {created ? (
             <span className="dshBotsBadge" data-market-created>
               {tr('market.created')}
@@ -742,10 +1191,25 @@ export function BotMarketPage({
           ) : null}
         </div>
         {description !== '' ? <p className="dshBotsCardDesc">{description}</p> : null}
+        {recommendedNote !== '' ? (
+          <p className="dshBotsCardMeta" data-market-recommended-note>{tr('market.recommendedNote', { note: recommendedNote })}</p>
+        ) : null}
+        {maintainer !== null ? (
+          <p className="dshBotsCardMeta" data-market-template-source>
+            {tr('market.templateSource', { name: maintainer.name })}
+          </p>
+        ) : null}
         {meta !== '' ? <p className="dshBotsCardMeta">{meta}</p> : null}
         <p className="dshBotsCardMeta" data-market-counts>
           {tr('market.skills', { count: skills })}{' · '}{tr('market.connectors', { count: connectors })}
         </p>
+        {reviewCount > 0 || usageCount > 0 ? (
+          <p className="dshBotsCardMeta" data-market-reviews>
+            {reviewCount > 0 ? tr('market.reviewSummary', { average: reviewAverage.toFixed(2), count: reviewCount }) : ''}
+            {reviewCount > 0 && usageCount > 0 ? ' · ' : ''}
+            {usageCount > 0 ? tr('market.statsInstalls', { count: usageCount }) : ''}
+          </p>
+        ) : null}
         <div className="dshBotsCardActions">
           <button
             type="button"
@@ -755,6 +1219,28 @@ export function BotMarketPage({
           >
             {tr('market.detail')}
           </button>
+          {api && typeof api.favorite === 'function' && supportsCloudCatalog ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-favorite={id}
+              data-market-favorite-state={favored ? 'on' : 'off'}
+              disabled={busyKey === `favorite:${id}`}
+              onClick={() => { void toggleFavorite(entry) }}
+            >
+              {favored ? tr('market.unfavorite') : tr('market.favorite')}
+            </button>
+          ) : null}
+          {api && typeof api.useBot === 'function' && supportsCloudCatalog ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-use={id}
+              onClick={() => openUseDialog(entry)}
+            >
+              {tr('market.use')}
+            </button>
+          ) : null}
           <button
             type="button"
             className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
@@ -770,8 +1256,25 @@ export function BotMarketPage({
 
   function renderCatalog() {
     const hasEntries = entries.length > 0
+    const favoritesMode = activeTab === 'favorites'
     let body
-    if (catalogStatus === 'error' || (catalogError && !hasEntries)) {
+    if (favoritesMode && (favorites.status === 'loading' || favorites.status === 'idle')) {
+      body = <div className="dshBotsLoading" data-market-favorites-loading>{tr('common.loading')}</div>
+    } else if (favoritesMode && favorites.status === 'error') {
+      body = (
+        <div className="dshBotsEmpty" data-market-favorites-error>
+          <p className="dshBotsError" role="alert">{errorMessage(tr, favorites.error)}</p>
+          <button
+            type="button"
+            className="dshBotsBtn dshBotsBtnSmall"
+            data-market-favorites-retry
+            onClick={() => { void loadFavorites() }}
+          >
+            {tr('common.retry')}
+          </button>
+        </div>
+      )
+    } else if (catalogStatus === 'error' || (catalogError && !hasEntries)) {
       body = (
         <div className="dshBotsEmpty" data-market-catalog-error>
           <p className="dshBotsError" role="alert">{catalogErrorLabel}</p>
@@ -789,6 +1292,8 @@ export function BotMarketPage({
       body = catalogStatus === 'loading' || catalogStatus === 'idle'
         ? <div className="dshBotsLoading">{tr('common.loading')}</div>
         : <div className="dshBotsEmpty" data-market-empty>{tr('market.empty')}</div>
+    } else if (filteredEntries.length === 0 && favoritesMode) {
+      body = <div className="dshBotsEmpty" data-market-favorites-empty>{tr('market.emptySearch')}</div>
     } else if (filteredEntries.length === 0) {
       body = <div className="dshBotsEmpty" data-market-empty>{tr('market.emptySearch')}</div>
     } else {
@@ -1097,12 +1602,40 @@ export function BotMarketPage({
     const tasksCount = lists.tasks.length > 0 ? lists.tasks.length : summaryCount(entry, 'tasks')
     const workdirCount = lists.workdirInit.length > 0 ? lists.workdirInit.length : summaryCount(entry, 'workdirInit')
     const placeholder = manifestLoading ? tr('common.loading') : tr('create.detailAfterCreate')
+    const details = detailsOf(entry)
+    const requiredPermissions = requiredPermissionsOf(entry)
+    const maintainer = maintainerOf(entry)
+    const detailsScenario = firstString(details.scenario)
+    const detailsResponsibilities = firstArray(details.responsibilities).map(item => firstString(item)).filter(Boolean)
+    const detailsUseCases = firstArray(details.useCases).map(item => firstString(item)).filter(Boolean)
+    const detailsExamples = firstArray(details.examples).filter(isObject).map(item => ({
+      title: firstString(item.title),
+      prompt: firstString(item.prompt),
+      output: firstString(item.output)
+    })).filter(item => item.title !== '' || item.prompt !== '')
+    const detailsMaterials = firstArray(details.materials).filter(isObject).map(item => ({
+      name: firstString(item.name, item.kind),
+      description: firstString(item.description),
+      required: item.required === true
+    })).filter(item => item.name !== '')
+    const recommended = entry.recommended === true
+    const recommendedNote = firstString(entry.recommendedNote)
+    const review = isObject(entry.reviewSummary) ? entry.reviewSummary : null
+    const reviewCount = review && Number.isFinite(Number(review.count)) ? Number(review.count) : 0
+    const reviewAverage = review && Number.isFinite(Number(review.average)) ? Number(review.average) : 0
     const infoRows = [
       owner !== '' ? tr('market.publisher', { owner }) : '',
       updated !== '' ? tr('market.updatedAt', { time: updated }) : '',
       categoryText !== '' ? tr('market.category', { category: categoryText }) : '',
       license !== '' ? tr('market.license', { license }) : '',
-      minDesktop !== '' ? tr('market.minDesktopVersion', { version: minDesktop }) : ''
+      minDesktop !== '' ? tr('market.minDesktopVersion', { version: minDesktop }) : '',
+      recommended ? tr('market.recommended') : '',
+      recommendedNote !== '' ? tr('market.recommendedNote', { note: recommendedNote }) : '',
+      maintainer !== null ? (maintainer.contact !== ''
+        ? tr('market.templateContact', { name: maintainer.name, contact: maintainer.contact })
+        : tr('market.templateSource', { name: maintainer.name })) : '',
+      detailsScenario !== '' ? detailsScenario : '',
+      reviewCount > 0 ? tr('market.reviewSummary', { average: reviewAverage.toFixed(2), count: reviewCount }) : ''
     ].filter(Boolean)
 
     let skillsBody
@@ -1285,6 +1818,66 @@ export function BotMarketPage({
                 </ul>
               </div>
             ) : null}
+            {detailsResponsibilities.length > 0 || detailsUseCases.length > 0 || detailsExamples.length > 0 || detailsMaterials.length > 0 ? (
+              <div className="dshBotsGroup" data-market-detail-cloud>
+                <div className="dshBotsGroupTitle">{tr('market.summary')}</div>
+                {detailsScenario !== '' ? <p className="dshBotsCardMeta" data-market-scenario>{detailsScenario}</p> : null}
+                {detailsResponsibilities.length > 0 ? (
+                  <ul className="dshBotsList" data-market-responsibilities>
+                    {detailsResponsibilities.map((item, index) => (
+                      <li key={`resp-${index}`} className="dshBotsListItem">{item}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                {detailsUseCases.length > 0 ? (
+                  <ul className="dshBotsList" data-market-use-cases>
+                    {detailsUseCases.map((item, index) => (
+                      <li key={`use-${index}`} className="dshBotsListItem">{item}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                {detailsMaterials.length > 0 ? (
+                  <ul className="dshBotsList" data-market-materials>
+                    {detailsMaterials.map((item, index) => (
+                      <li key={`mat-${index}`} className="dshBotsListItem">
+                        <span>{item.name}</span>
+                        {item.description !== '' ? <span className="dshBotsCardMeta">{item.description}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {detailsExamples.length > 0 ? (
+                  <ul className="dshBotsList" data-market-examples>
+                    {detailsExamples.map((item, index) => (
+                      <li key={`ex-${index}`} className="dshBotsListItem" data-market-example={item.title || index}>
+                        <span>{item.title || `#${index + 1}`}</span>
+                        {item.prompt !== '' ? <span className="dshBotsCardMeta">{item.prompt}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+            {requiredPermissions.length > 0 ? (
+              <div className="dshBotsGroup" data-market-detail-permissions>
+                <div className="dshBotsGroupTitle">{tr('market.requiredPermissions')}</div>
+                <ul className="dshBotsList">
+                  {requiredPermissions.map((permission, index) => {
+                    const label = firstString(permission.label, permission.id)
+                    const reason = firstString(permission.reason)
+                    return (
+                      <li key={`${label}-${index}`} className="dshBotsListItem" data-market-permission={firstString(permission.id, label)}>
+                        <span>{label}</span>
+                        <span className="dshBotsBadge" data-market-permission-required={permission.required === true ? 'true' : 'false'}>
+                          {permission.required === true ? tr('market.requiredPermissionRequired') : tr('market.requiredPermissionOptional')}
+                        </span>
+                        {reason !== '' ? <span className="dshBotsCardMeta">{reason}</span> : null}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ) : null}
             <div className="dshBotsGroup" data-market-detail-skills>
               <div className="dshBotsGroupTitle">
                 {tr('create.skills')}{' · '}{tr('market.skills', { count: skillsCount })}
@@ -1319,6 +1912,30 @@ export function BotMarketPage({
             >
               {tr('common.close')}
             </button>
+            {api && typeof api.favorite === 'function' && supportsCloudCatalog ? (
+              <button
+                type="button"
+                className="dshBotsBtn"
+                data-market-detail-favorite={firstString(entry.id)}
+                onClick={() => { void toggleFavorite(entry) }}
+              >
+                {favoriteValue(entry) ? tr('market.unfavorite') : tr('market.favorite')}
+              </button>
+            ) : null}
+            {api && typeof api.useBot === 'function' && supportsCloudCatalog ? (
+              <button
+                type="button"
+                className="dshBotsBtn"
+                data-market-detail-use={firstString(entry.id)}
+                onClick={() => {
+                  const entryToUse = detailEntry
+                  setDetailEntry(null)
+                  openUseDialog(entryToUse)
+                }}
+              >
+                {tr('market.use')}
+              </button>
+            ) : null}
             <button
               type="button"
               className="dshBotsBtn dshBotsBtnPrimary"
@@ -1330,6 +1947,627 @@ export function BotMarketPage({
               }}
             >
               {tr('market.create')}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  function renderCloudTemplates() {
+    const templates = Array.isArray(workspace.templates) ? workspace.templates : []
+    if (templates.length === 0) return null
+    return (
+      <div className="dshBotsGroup" data-market-cloud-templates>
+        <div className="dshBotsGroupTitle">{tr('market.templatesTitle')}</div>
+        <div className="dshBotsList">
+          {templates.map(template => {
+            const id = firstString(template.id)
+            if (id === '') return null
+            const name = firstString(template.name, template.title, id)
+            const role = firstString(template.role)
+            const description = firstString(template.description)
+            const maintainer = maintainerOf(template)
+            const permissions = requiredPermissionsOf(template)
+            const required = permissions.filter(item => item.required === true)
+            return (
+              <div key={id} className="dshBotsCard" data-market-cloud-template={id}>
+                <div className="dshBotsRow">
+                  <h4 className="dshBotsCardTitle">{name}</h4>
+                  {role !== '' ? <span className="dshBotsBadge">{role}</span> : null}
+                  <span className="dshBotsBadge dshBotsBadgeSource">{firstString(template.category, 'other')}</span>
+                </div>
+                {description !== '' ? <p className="dshBotsCardDesc">{description}</p> : null}
+                {maintainer !== null ? (
+                  <p className="dshBotsCardMeta" data-market-template-maintainer>
+                    {tr('market.templateMaintainer', { name: maintainer.name })}
+                  </p>
+                ) : null}
+                {required.length > 0 ? (
+                  <p className="dshBotsCardMeta" data-market-template-permissions>
+                    {tr('market.requiredPermissions')}{'：'}{required.map(item => firstString(item.label, item.id)).join(', ')}
+                  </p>
+                ) : null}
+                <div className="dshBotsCardActions">
+                  {api && typeof api.useTemplate === 'function' ? (
+                    <button
+                      type="button"
+                      className="dshBotsBtn dshBotsBtnSmall dshBotsBtnPrimary"
+                      data-market-template-use={id}
+                      onClick={() => openUseDialog(template, { kind: 'template' })}
+                    >
+                      {tr('market.templateUse')}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
+  function renderInstallCard(install) {
+    const id = firstString(install.id)
+    if (id === '') return null
+    const title = installTitle(install)
+    const scope = firstString(install.scope, 'personal')
+    const status = firstString(install.status, 'active')
+    const source = isObject(install.source) ? install.source : {}
+    const sourceStatus = firstString(source.status)
+    const permissions = isObject(install.permissions) ? install.permissions : {}
+    const panels = installPanels[id] ?? {}
+    const updateCheck = workspace.updateChecks[id]
+    const tasksState = workspace.tasks[id]
+    const grantsState = workspace.grants[id]
+    const canManage = permissions.canManage === true
+    const canRun = permissions.canRun === true
+    const busy = prefix => busyKey.startsWith(`${prefix}:${id}`)
+    const active = status === 'active'
+    const paused = status === 'paused'
+    return (
+      <div key={id} className="dshBotsCard" data-market-install={id} data-install-scope={scope} data-install-status={status}>
+        <div className="dshBotsRow">
+          <h4 className="dshBotsCardTitle">{title}</h4>
+          <span className="dshBotsBadge dshBotsBadgeSource" data-market-install-scope>
+            {scope === 'team' ? tr('market.installScopeTeam') : tr('market.installScopePersonal')}
+          </span>
+          <span className="dshBotsBadge" data-market-install-status-badge>{installStatusLabel(status, tr)}</span>
+        </div>
+        <p className="dshBotsCardMeta" data-market-install-source>
+          {installSourceLabel(install, tr)}
+          {sourceStatus !== '' ? ` · ${tr('market.installSourceStatus', { status: sourceStatus })}` : ''}
+        </p>
+        <p className="dshBotsCardMeta" data-market-install-permissions>
+          {tr('market.installPermissions', {
+            use: permissionBadge(permissions.canUse === true),
+            run: permissionBadge(permissions.canRun === true),
+            manage: permissionBadge(permissions.canManage === true)
+          })}
+        </p>
+        {permissions.canManage !== true ? (
+          <p className="dshBotsCardMeta" data-market-install-denied>
+            {tr('market.installPermissionsDenied', { action: tr('market.installPermissions') })}
+          </p>
+        ) : null}
+        <div className="dshBotsCardActions">
+          {canManage ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-install-update-check={id}
+              disabled={busyKey === `update-check:${id}`}
+              onClick={() => { void checkInstallUpdate(id) }}
+            >
+              {tr('market.installCheckUpdate')}
+            </button>
+          ) : null}
+          {canManage && active ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-install-pause={id}
+              disabled={busyKey === `install-status:${id}`}
+              onClick={() => { void setInstallStatus(install, 'paused') }}
+            >
+              {tr('market.installPause')}
+            </button>
+          ) : null}
+          {canManage && paused ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-install-resume={id}
+              disabled={busyKey === `install-status:${id}`}
+              onClick={() => { void setInstallStatus(install, 'active') }}
+            >
+              {tr('market.installResume')}
+            </button>
+          ) : null}
+          {canManage && (active || paused) ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall dshBotsBtnDanger"
+              data-market-install-withdraw={id}
+              disabled={busyKey === `install-status:${id}`}
+              onClick={() => { void setInstallStatus(install, 'withdrawn') }}
+            >
+              {tr('market.installWithdrawCopy')}
+            </button>
+          ) : null}
+          {canManage && scope === 'personal' && firstString(source.botId) !== '' && api && typeof api.useBot === 'function' ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-install-share={id}
+              onClick={() => openUseDialog({
+                id: source.botId,
+                title,
+                name: install.name,
+                details: isObject(install.requirements) ? { requiredPermissions: install.requirements.requiredPermissions } : {}
+              }, { scope: 'team', name: install.name })}
+            >
+              {tr('market.installShareCopy')}
+            </button>
+          ) : null}
+          {scope === 'team' && canManage ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-install-grants-toggle={id}
+              onClick={() => {
+                const next = !panels.grants
+                setInstallPanels(prev => ({ ...prev, [id]: { ...(prev[id] ?? {}), grants: next } }))
+                if (next) void loadGrants(id)
+              }}
+            >
+              {tr('market.installGrants')}
+            </button>
+          ) : null}
+          {api && typeof api.workspaceTasks === 'function' ? (
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnSmall"
+              data-market-install-tasks-toggle={id}
+              onClick={() => {
+                const next = !panels.tasks
+                setInstallPanels(prev => ({ ...prev, [id]: { ...(prev[id] ?? {}), tasks: next } }))
+                if (next) void loadTasks(id)
+              }}
+            >
+              {tr('market.installTasks')}
+            </button>
+          ) : null}
+        </div>
+        {updateCheck && (updateCheck.status === 'loading' || updateCheck.status === 'ready' || updateCheck.status === 'error') ? (
+          <div className="dshBotsGroup" data-market-update-check={id}>
+            <div className="dshBotsGroupTitle">{tr('market.installCheckUpdate')}</div>
+            {updateCheck.status === 'loading' ? <p className="dshBotsHint">{tr('common.loading')}</p> : null}
+            {updateCheck.status === 'error' ? (
+              <p className="dshBotsError" role="alert">{errorMessage(tr, updateCheck.error)}</p>
+            ) : null}
+            {updateCheck.status === 'ready' && isObject(updateCheck.data) ? (
+              (() => {
+                const check = updateCheck.data
+                const available = check.available === true
+                const newPermissions = Array.isArray(check.newPermissions) ? check.newPermissions.filter(isObject) : []
+                const changes = Array.isArray(check.changes) ? check.changes.filter(isObject) : []
+                const fields = changes.map(item => firstString(item.label, item.field)).filter(Boolean)
+                return (
+                  <React.Fragment>
+                    <p className="dshBotsCardMeta">
+                      {tr('market.version', { version: firstString(check.currentVersion, '—') })}
+                      {' → '}
+                      {tr('market.version', { version: firstString(check.latestVersion, '—') })}
+                    </p>
+                    {!available ? <p className="dshBotsHint" data-market-up-to-date>{tr('market.installUpToDate')}</p> : null}
+                    {available && fields.length > 0 ? (
+                      <p className="dshBotsCardMeta" data-market-update-changes>
+                        {tr('market.installChanges', { fields: fields.join(', ') })}
+                      </p>
+                    ) : null}
+                    {available && newPermissions.length > 0 ? (
+                      <div data-market-update-new-permissions>
+                        <p className="dshBotsHint">{tr('market.installUpgradeNewPermissions')}</p>
+                        <ul className="dshBotsList">
+                          {newPermissions.map((permission, index) => (
+                            <li key={`${firstString(permission.id, index)}-${index}`} className="dshBotsListItem">
+                              {tr('market.installUpgradeNewPermission', {
+                                label: firstString(permission.label, permission.id),
+                                reason: firstString(permission.reason, '—')
+                              })}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {available ? (
+                      <div className="dshBotsRow">
+                        {check.requiresReauthorization === true ? (
+                          <label className="dshBotsRow">
+                            <input
+                              type="checkbox"
+                              data-market-update-accept={id}
+                              checked={updateCheck.acceptNewPermissions === true}
+                              onChange={event => {
+                                const checked = event.target.checked
+                                setWorkspace(prev => ({
+                                  ...prev,
+                                  updateChecks: {
+                                    ...prev.updateChecks,
+                                    [id]: { ...prev.updateChecks[id], acceptNewPermissions: checked }
+                                  }
+                                }))
+                              }}
+                            />
+                            <span className="dshBotsHint">{tr('market.useAcceptPermissions')}</span>
+                          </label>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="dshBotsBtn dshBotsBtnPrimary dshBotsBtnSmall"
+                          data-market-install-upgrade={id}
+                          disabled={busyKey === `upgrade:${id}` || (check.requiresReauthorization === true && updateCheck.acceptNewPermissions !== true)}
+                          onClick={() => { void upgradeInstall(install) }}
+                        >
+                          {tr('market.installUpgrade')}
+                        </button>
+                      </div>
+                    ) : null}
+                  </React.Fragment>
+                )
+              })()
+            ) : null}
+          </div>
+        ) : null}
+        {panels.grants && scope === 'team' ? (
+          <div className="dshBotsGroup" data-market-grants={id}>
+            <div className="dshBotsGroupTitle">{tr('market.installGrants')}</div>
+            {grantsState?.status === 'loading' ? <p className="dshBotsHint">{tr('common.loading')}</p> : null}
+            {grantsState?.status === 'error' ? <p className="dshBotsError" role="alert">{errorMessage(tr, grantsState.error)}</p> : null}
+            {grantsState?.status === 'ready' && grantsState.items.length === 0 ? (
+              <p className="dshBotsHint">{tr('market.installGrantEmpty')}</p>
+            ) : null}
+            {grantsState?.status === 'ready' && grantsState.items.length > 0 ? (
+              <ul className="dshBotsList">
+                {grantsState.items.map(grant => {
+                  const grantId = firstString(grant.id)
+                  return (
+                    <li key={grantId} className="dshBotsListItem" data-market-grant={grantId}>
+                      <span>{firstString(grant.principalType)}:{firstString(grant.principalId)} · {firstString(grant.permission)}</span>
+                      <button
+                        type="button"
+                        className="dshBotsBtn dshBotsBtnSmall dshBotsBtnDanger"
+                        data-market-grant-remove={`${id}:${grantId}`}
+                        disabled={busyKey === `grant-remove:${grantId}`}
+                        onClick={() => { void removeGrant(id, grantId) }}
+                      >
+                        {tr('market.installGrantRemove')}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+            {grantForm && grantForm.installId === id ? (
+              <div className="dshBotsRow" data-market-grant-form={id}>
+                <select
+                  className="dshBotsInput"
+                  data-market-grant-type
+                  value={grantForm.principalType}
+                  onChange={event => setGrantForm(prev => prev ? { ...prev, principalType: event.target.value } : prev)}
+                >
+                  <option value="user">{tr('market.installGrantTypeUser')}</option>
+                  <option value="group">{tr('market.installGrantTypeGroup')}</option>
+                  <option value="team">{tr('market.installGrantTypeTeam')}</option>
+                </select>
+                <input
+                  className="dshBotsInput"
+                  data-market-grant-principal
+                  value={grantForm.principalId}
+                  placeholder={tr('market.installGrantPrincipalId')}
+                  onChange={event => setGrantForm(prev => prev ? { ...prev, principalId: event.target.value } : prev)}
+                />
+                <select
+                  className="dshBotsInput"
+                  data-market-grant-permission
+                  value={grantForm.permission}
+                  onChange={event => setGrantForm(prev => prev ? { ...prev, permission: event.target.value } : prev)}
+                >
+                  <option value="use">{tr('market.installGrantPermUse')}</option>
+                  <option value="run">{tr('market.installGrantPermRun')}</option>
+                </select>
+                <button
+                  type="button"
+                  className="dshBotsBtn dshBotsBtnSmall dshBotsBtnPrimary"
+                  data-market-grant-add={id}
+                  disabled={busyKey === `grant:${id}` || grantForm.principalId.trim() === ''}
+                  onClick={() => { void addGrant(id) }}
+                >
+                  {tr('market.installGrantAdd')}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {panels.tasks ? (
+          <div className="dshBotsGroup" data-market-cloud-tasks={id}>
+            <div className="dshBotsGroupTitle">{tr('market.installTasks')}</div>
+            <p className="dshBotsHint">{tr('market.cloudTaskOfflineNote')}</p>
+            {tasksState?.status === 'loading' ? <p className="dshBotsHint">{tr('common.loading')}</p> : null}
+            {tasksState?.status === 'error' ? <p className="dshBotsError" role="alert">{errorMessage(tr, tasksState.error)}</p> : null}
+            {tasksState?.status === 'ready' && tasksState.items.length === 0 ? (
+              <p className="dshBotsHint">{tr('market.installTasksEmpty')}</p>
+            ) : null}
+            {tasksState?.status === 'ready' ? (
+              <ul className="dshBotsList">
+                {tasksState.items.map(task => {
+                  const taskId = firstString(task.id)
+                  const taskStatus = firstString(task.status, 'active')
+                  const taskPermissions = isObject(task.permissions) ? task.permissions : {}
+                  const canRunTask = canRun || taskPermissions.canRun === true
+                  return (
+                    <li key={taskId} className="dshBotsListItem" data-market-cloud-task={taskId} data-task-status={taskStatus}>
+                      <span>{firstString(task.name, taskId)}</span>
+                      <span className="dshBotsBadge">{taskStatus}</span>
+                      {firstString(task.nextRunAt) !== '' ? <span className="dshBotsCardMeta">{firstString(task.nextRunAt)}</span> : null}
+                      <button
+                        type="button"
+                        className="dshBotsBtn dshBotsBtnSmall"
+                        data-market-cloud-task-run={taskId}
+                        disabled={busyKey === `task-run:${taskId}` || !canRunTask || taskStatus !== 'active'}
+                        onClick={() => { void runCloudTask(task) }}
+                      >
+                        {tr('market.installTaskRun')}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+
+  function renderInstalls() {
+    const installs = Array.isArray(workspace.installs) ? workspace.installs : []
+    const approvals = Array.isArray(workspace.approvals) ? workspace.approvals : []
+    const notifications = Array.isArray(workspace.notifications) ? workspace.notifications : []
+    return (
+      <div data-market-installs>
+        <div className="dshBotsGroup" data-market-device-vs-cloud>
+          <div className="dshBotsGroupTitle">{tr('market.deviceVsCloudTitle')}</div>
+          <p className="dshBotsHint">{tr('market.deviceVsCloudHint')}</p>
+          <p className="dshBotsHint">{tr('market.cloudTaskOfflineNote')}</p>
+        </div>
+        {workspaceError !== null && workspaceError !== undefined ? (
+          <p className="dshBotsError" role="alert" data-market-workspace-error>{errorMessage(tr, workspaceError)}</p>
+        ) : null}
+        {workspaceNotice !== '' ? (
+          <p className="dshBotsHint" role="status" data-market-workspace-notice>{workspaceNotice}</p>
+        ) : null}
+        {workspace.unsupported ? (
+          <div className="dshBotsEmpty" data-market-workspace-unsupported>{tr('market.installUnsupported')}</div>
+        ) : (
+          <React.Fragment>
+            {renderCloudTemplates()}
+            {workspace.status === 'loading' || workspace.status === 'idle' ? (
+              <div className="dshBotsLoading">{tr('common.loading')}</div>
+            ) : null}
+            {workspace.status === 'error' ? (
+              <div className="dshBotsEmpty" data-market-installs-error>
+                <p className="dshBotsError" role="alert">{errorMessage(tr, workspace.error)}</p>
+                <button type="button" className="dshBotsBtn dshBotsBtnSmall" data-market-installs-retry onClick={() => { void loadWorkspace() }}>
+                  {tr('common.retry')}
+                </button>
+              </div>
+            ) : null}
+            {workspace.status === 'ready' && installs.length === 0 ? (
+              <div className="dshBotsEmpty" data-market-installs-empty>{tr('market.installEmpty')}</div>
+            ) : null}
+            {installs.length > 0 ? (
+              <div className="dshBotsList" data-market-installs-list>
+                {installs.map(install => renderInstallCard(install))}
+              </div>
+            ) : null}
+            <div className="dshBotsGroup" data-market-cloud-approvals>
+              <div className="dshBotsGroupTitle">{tr('market.cloudApprovals')}</div>
+              {approvals.length === 0 ? <p className="dshBotsHint">{tr('market.cloudApprovalNone')}</p> : (
+                <ul className="dshBotsList">
+                  {approvals.map(approval => {
+                    const approvalId = firstString(approval.id)
+                    const canDecide = approval.canDecide !== false
+                    return (
+                      <li key={approvalId} className="dshBotsListItem" data-market-cloud-approval={approvalId}>
+                        <span>{firstString(approval.taskName, approval.taskId, approvalId)}</span>
+                        <span className="dshBotsBadge">{firstString(approval.status, 'pending')}</span>
+                        <button
+                          type="button"
+                          className="dshBotsBtn dshBotsBtnSmall dshBotsBtnPrimary"
+                          data-market-cloud-approval-approve={approvalId}
+                          disabled={!canDecide || busyKey === `approval:${approvalId}`}
+                          onClick={() => { void decideCloudApproval(approval, 'approve') }}
+                        >
+                          {tr('market.cloudApprovalApprove')}
+                        </button>
+                        <button
+                          type="button"
+                          className="dshBotsBtn dshBotsBtnSmall dshBotsBtnDanger"
+                          data-market-cloud-approval-reject={approvalId}
+                          disabled={!canDecide || busyKey === `approval:${approvalId}`}
+                          onClick={() => { void decideCloudApproval(approval, 'reject') }}
+                        >
+                          {tr('market.cloudApprovalReject')}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+            <div className="dshBotsGroup" data-market-cloud-notifications>
+              <div className="dshBotsGroupTitle">{tr('market.cloudNotifications')}</div>
+              {notifications.length === 0 ? <p className="dshBotsHint">{tr('market.cloudNotificationsEmpty')}</p> : (
+                <React.Fragment>
+                  <ul className="dshBotsList">
+                    {notifications.map(item => (
+                      <li key={firstString(item.id)} className="dshBotsListItem" data-market-cloud-notification={firstString(item.id)}>
+                        <span>{firstString(item.title, '')}</span>
+                        <span className="dshBotsCardMeta">{firstString(item.body, '')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    className="dshBotsBtn dshBotsBtnSmall"
+                    data-market-cloud-notifications-read
+                    disabled={busyKey === 'notifications-read'}
+                    onClick={() => { void markCloudNotificationsRead() }}
+                  >
+                    {tr('market.cloudNotificationsRead')}
+                  </button>
+                </React.Fragment>
+              )}
+            </div>
+          </React.Fragment>
+        )}
+      </div>
+    )
+  }
+
+  function renderUseDialog() {
+    if (!isObject(useDialog)) return null
+    const teams = Array.isArray(audience?.teams) ? audience.teams.filter(isObject) : []
+    const permissions = requiredPermissionsOf(useDialog.entry)
+    return (
+      <div
+        className="dshBotsModalBackdrop"
+        role="presentation"
+        data-market-use-backdrop
+        onClick={event => { if (event.target === event.currentTarget && !useDialog.busy) setUseDialog(null) }}
+      >
+        <div
+          className="dshBotsModal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tr('market.useTitle', { title: useDialog.title })}
+          data-market-use-dialog
+          data-use-kind={useDialog.kind}
+        >
+          <div className="dshBotsModalHead">
+            <h3 className="dshBotsModalTitle">{tr('market.useTitle', { title: useDialog.title })}</h3>
+            <button type="button" className="dshBotsBtn dshBotsBtnSmall" data-market-use-cancel onClick={() => setUseDialog(null)} disabled={useDialog.busy}>
+              {tr('common.close')}
+            </button>
+          </div>
+          <div className="dshBotsModalBody">
+            <p className="dshBotsHint">{tr('market.useHint')}</p>
+            {permissions.length > 0 ? (
+              <div className="dshBotsGroup" data-market-use-permissions>
+                <div className="dshBotsGroupTitle">{tr('market.requiredPermissions')}</div>
+                <ul className="dshBotsList">
+                  {permissions.map((permission, index) => (
+                    <li key={`${firstString(permission.id, index)}-${index}`} className="dshBotsListItem">
+                      <span>{firstString(permission.label, permission.id)}</span>
+                      <span className="dshBotsBadge">
+                        {permission.required === true ? tr('market.requiredPermissionRequired') : tr('market.requiredPermissionOptional')}
+                      </span>
+                      {firstString(permission.reason) !== '' ? <span className="dshBotsCardMeta">{firstString(permission.reason)}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="dshBotsRow" role="group">
+              <button
+                type="button"
+                className={`dshBotsChip${useDialog.scope === 'personal' ? ' dshBotsChipActive' : ''}`}
+                data-market-use-scope="personal"
+                disabled={useDialog.busy}
+                onClick={() => setUseDialog(current => current ? { ...current, scope: 'personal', error: '' } : current)}
+              >
+                {tr('market.useScopePersonal')}
+              </button>
+              <button
+                type="button"
+                className={`dshBotsChip${useDialog.scope === 'team' ? ' dshBotsChipActive' : ''}`}
+                data-market-use-scope="team"
+                disabled={useDialog.busy}
+                onClick={() => setUseDialog(current => current ? { ...current, scope: 'team', error: '' } : current)}
+              >
+                {tr('market.useScopeTeam')}
+              </button>
+            </div>
+            {useDialog.scope === 'team' ? (
+              <React.Fragment>
+                <label className="dshBotsField">
+                  <span className="dshBotsHint">{tr('market.useTeam')}</span>
+                  <select
+                    className="dshBotsInput"
+                    data-market-use-team
+                    value={useDialog.teamId}
+                    disabled={useDialog.busy}
+                    onChange={event => setUseDialog(current => current ? { ...current, teamId: event.target.value, error: '' } : current)}
+                  >
+                    <option value="">{tr('market.useTeamPlaceholder')}</option>
+                    {teams.map(team => {
+                      const teamId = firstString(team.id)
+                      if (teamId === '') return null
+                      return <option key={teamId} value={teamId}>{firstString(team.name, teamId)}</option>
+                    })}
+                  </select>
+                </label>
+                <label className="dshBotsField">
+                  <span className="dshBotsHint">{tr('market.useMaintainer')}</span>
+                  <input
+                    className="dshBotsInput"
+                    data-market-use-maintainer
+                    value={useDialog.maintainerId}
+                    disabled={useDialog.busy}
+                    onChange={event => setUseDialog(current => current ? { ...current, maintainerId: event.target.value } : current)}
+                  />
+                </label>
+              </React.Fragment>
+            ) : null}
+            <label className="dshBotsField">
+              <span className="dshBotsHint">{tr('market.useName')}</span>
+              <input
+                className="dshBotsInput"
+                data-market-use-name
+                value={useDialog.name}
+                disabled={useDialog.busy}
+                onChange={event => setUseDialog(current => current ? { ...current, name: event.target.value } : current)}
+              />
+            </label>
+            {useDialog.requiresConfirmation ? (
+              <label className="dshBotsRow">
+                <input
+                  type="checkbox"
+                  data-market-use-accept
+                  checked={useDialog.acceptPermissions === true}
+                  disabled={useDialog.busy}
+                  onChange={event => setUseDialog(current => current ? { ...current, acceptPermissions: event.target.checked, error: '' } : current)}
+                />
+                <span className="dshBotsHint">{tr('market.useAcceptPermissions')}</span>
+              </label>
+            ) : null}
+            {useDialog.error !== '' ? <p className="dshBotsError" role="alert" data-market-use-error>{useDialog.error}</p> : null}
+          </div>
+          <div className="dshBotsModalFooter">
+            <button type="button" className="dshBotsBtn" data-market-use-cancel onClick={() => setUseDialog(null)} disabled={useDialog.busy}>
+              {tr('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="dshBotsBtn dshBotsBtnPrimary"
+              data-market-use-submit
+              disabled={useDialog.busy || (useDialog.scope === 'team' && useDialog.teamId.trim() === '') || (useDialog.requiresConfirmation && !useDialog.acceptPermissions)}
+              onClick={() => { void submitUseDialog() }}
+            >
+              {useDialog.busy ? tr('market.useBusy') : tr('market.useSubmit')}
             </button>
           </div>
         </div>
@@ -1398,8 +2636,9 @@ export function BotMarketPage({
           </button>
         ))}
       </div>
-      {catalogTab ? renderCatalog() : renderManage()}
+      {activeTab === 'installs' ? renderInstalls() : catalogTab ? renderCatalog() : renderManage()}
       {detailEntry !== null ? renderDetail() : null}
+      {renderUseDialog()}
     </div>
   )
 }

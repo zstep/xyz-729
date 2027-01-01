@@ -9,6 +9,7 @@ import {
   openImagegenView
 } from './imagegen-bridge.js'
 import { createBotSessionScope, normalizeBotSessionIds } from './bot-session-scope.js'
+import { cloneCreateSeed, normalizeCreateSeed } from './create-seed.js'
 
 export const SHELL_MODES = Object.freeze(['session', 'imagegen', 'bot'])
 export const MODE_STORAGE_KEY = 'pengbao:shell:mode'
@@ -279,6 +280,8 @@ export function createBotModeService(ctx = {}, options = {}) {
   const publishRequestListeners = new Set()
   let uiHandlers = null
   let pendingDetails = null
+  let createSeed = null
+  let botLandingBlockedUntil = 0
   let capabilitiesOpen = false
   let publishRequest = null
   let publishToken = 0
@@ -610,8 +613,16 @@ export function createBotModeService(ctx = {}, options = {}) {
         rememberBotSession(previousCurrent)
       }
       clearPendingOpen()
+      // The DS-Bot sidebar arms a short landing timer when the main view is
+      // cleared; ignore that stale landing while another mode is active.
+      botLandingBlockedUntil = Date.now() + 2000
       setMode(next)
-      reconcileConversation()
+      // Let plugins unmount Bot-only surfaces (including the DS-Bot sidebar
+      // whose landing timer would otherwise reopen the Main Bot) before the
+      // centre conversation is reconciled for the next mode.
+      scheduleTimer(() => {
+        if (!disposed && mode === next) reconcileConversation()
+      }, 0)
       return true
     }
     setMode(next)
@@ -673,6 +684,7 @@ export function createBotModeService(ctx = {}, options = {}) {
   const enterBot = opts => {
     const input = opts !== null && typeof opts === 'object' ? opts : {}
     const currentBefore = currentSessionId()
+    createSeed = null
     return withInternalSwitch(() => {
       closeImagegenFor('bot')
       selectPanel(null)
@@ -687,6 +699,7 @@ export function createBotModeService(ctx = {}, options = {}) {
 
   const enterSession = () => {
     const currentBefore = currentSessionId()
+    createSeed = null
     return withInternalSwitch(() => {
       clearPendingOpen()
       closeImagegenFor('session')
@@ -698,6 +711,7 @@ export function createBotModeService(ctx = {}, options = {}) {
 
   const enterImagegen = () => {
     const currentBefore = currentSessionId()
+    createSeed = null
     return withInternalSwitch(() => {
       let active = false
       let available = false
@@ -727,6 +741,7 @@ export function createBotModeService(ctx = {}, options = {}) {
   const openBotSession = (target, opts) => {
     const id = nonEmptyString(target)
     if (id === undefined) return false
+    if (mode !== 'bot' && Date.now() < botLandingBlockedUntil) return false
     const input = opts !== null && typeof opts === 'object' ? opts : {}
     enterBot({ sessionId: id })
     if (input.details === true) {
@@ -737,6 +752,7 @@ export function createBotModeService(ctx = {}, options = {}) {
 
   const openMarket = () => {
     const currentBefore = currentSessionId()
+    createSeed = null
     return withInternalSwitch(() => {
       closeImagegenFor('bot')
       switchMode('bot', { currentBefore })
@@ -761,6 +777,7 @@ export function createBotModeService(ctx = {}, options = {}) {
   const openPublish = target => {
     const botId = nonEmptyString(target)
     const currentBefore = currentSessionId()
+    createSeed = null
     let selected = false
     withInternalSwitch(() => {
       closeImagegenFor('bot')
@@ -801,7 +818,9 @@ export function createBotModeService(ctx = {}, options = {}) {
     const source = handlers !== null && typeof handlers === 'object' ? handlers : {}
     const normalized = {
       showDetails: typeof source.showDetails === 'function' ? source.showDetails : undefined,
-      closeDetails: typeof source.closeDetails === 'function' ? source.closeDetails : undefined
+      closeDetails: typeof source.closeDetails === 'function' ? source.closeDetails : undefined,
+      openCreateStudio: typeof source.openCreateStudio === 'function' ? source.openCreateStudio : undefined,
+      openWorkPanel: typeof source.openWorkPanel === 'function' ? source.openWorkPanel : undefined
     }
     uiHandlers = normalized
     if (pendingDetails !== null && normalized.showDetails) {
@@ -816,6 +835,64 @@ export function createBotModeService(ctx = {}, options = {}) {
     return () => {
       if (uiHandlers === normalized) uiHandlers = null
     }
+  }
+
+  // Open the work-team create studio in Bot mode. `seed` is a one-time,
+  // explicitly selected excerpt draft from a normal conversation (or null for
+  // a blank start); it is validated here and never persisted. When the UI has
+  // registered `openCreateStudio` it receives the seed directly; otherwise the
+  // seed remains in memory for the create studio's `getCreateSeed` fallback.
+  const openCreateStudio = seed => {
+    const normalized = seed === null || seed === undefined ? null : normalizeCreateSeed(seed)
+    if (seed !== null && seed !== undefined && normalized === null) return false
+    createSeed = null
+    const currentBefore = currentSessionId()
+    let opened = false
+    withInternalSwitch(() => {
+      closeImagegenFor('bot')
+      selectPanel(null)
+      switchMode('bot', { currentBefore })
+      if (uiHandlers && typeof uiHandlers.openCreateStudio === 'function') {
+        try {
+          uiHandlers.openCreateStudio(normalized)
+          opened = true
+        } catch {
+          opened = false
+        }
+      }
+      if (!opened) {
+        createSeed = normalized
+        dispatchPanelActivate(doc, 'pengbao-bot')
+      }
+    })
+    return opened
+  }
+
+  const openWorkPanel = () => {
+    const currentBefore = currentSessionId()
+    createSeed = null
+    let opened = false
+    withInternalSwitch(() => {
+      closeImagegenFor('bot')
+      selectPanel(null)
+      switchMode('bot', { currentBefore })
+      dispatchPanelActivate(doc, 'pengbao-bot')
+      if (uiHandlers && typeof uiHandlers.openWorkPanel === 'function') {
+        try {
+          uiHandlers.openWorkPanel()
+          opened = true
+        } catch {
+          opened = false
+        }
+      }
+    })
+    return opened
+  }
+
+  const getCreateSeed = () => cloneCreateSeed(createSeed)
+
+  const clearCreateSeed = () => {
+    createSeed = null
   }
 
   const openSettings = sectionId => openDshSettings({ documentRef: doc, shortcuts, slots, sectionId })
@@ -903,6 +980,10 @@ export function createBotModeService(ctx = {}, options = {}) {
     },
     enterBot,
     registerUi,
+    openCreateStudio,
+    openWorkPanel,
+    getCreateSeed,
+    clearCreateSeed,
     enterSession,
     enterImagegen,
     openBotSession,
@@ -1025,6 +1106,7 @@ export function createBotModeService(ctx = {}, options = {}) {
       publishRequest = null
       uiHandlers = null
       pendingDetails = null
+      createSeed = null
       if (ownsScope) scope.dispose()
     },
     // Exposed for tests and the shell wiring.

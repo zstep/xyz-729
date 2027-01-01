@@ -1391,7 +1391,7 @@ describe('bot market registration', () => {
         expect(forbidden).not.toContain(config.name)
       }
       for (const name of injections) {
-        expect(['sidebar.session.action', 'desktop.mode.content', 'settings.section', 'main']).toContain(name)
+        expect(['sidebar.session.action', 'desktop.mode.content', 'settings.section', 'main', 'shell.overlay']).toContain(name)
       }
       expect(layout.selectPanel).not.toHaveBeenCalled()
     } finally {

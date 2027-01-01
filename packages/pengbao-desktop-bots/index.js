@@ -17,6 +17,7 @@ import { BotMarketError, createBotMarketClient } from './market-client.mjs'
 import { buildPublishBody, sanitizeTemplatePackage } from './publish-pack.mjs'
 import { DesktopBotsError, createDesktopBotsStore } from './bot-bindings.mjs'
 import { createTemplateStore } from './template-store.mjs'
+import { createBotWorkspaceClient } from './workspace-client.mjs'
 
 export const name = 'pengbao-desktop-bots'
 export const inject = ['connection']
@@ -25,7 +26,9 @@ export const Config = Schema.object({
   botRoot: Schema.string().required(),
   catalogUrl: Schema.string(),
   marketBaseUrl: Schema.string(),
-  marketToken: Schema.string()
+  marketToken: Schema.string(),
+  workspaceBaseUrl: Schema.string(),
+  workspaceToken: Schema.string()
 })
 
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
@@ -195,6 +198,11 @@ export function createBotsHost(config, deps = {}) {
   const marketClient = deps.marketClient ?? createBotMarketClient({
     marketBaseUrl: config.marketBaseUrl,
     marketToken: config.marketToken,
+    fetchImpl: deps.fetch
+  })
+  const workspaceClient = deps.workspaceClient ?? createBotWorkspaceClient({
+    baseUrl: config.workspaceBaseUrl,
+    token: config.workspaceToken,
     fetchImpl: deps.fetch
   })
   // The Phase 1A catalog endpoint is the market base path itself; strip legacy
@@ -561,6 +569,324 @@ export function createBotsHost(config, deps = {}) {
         return failure(error, 'Could not delete the Bot version.')
       }
     },
+    async favorites() {
+      try {
+        return respond(await marketClient.favorites())
+      } catch (error) {
+        return failure(error, 'Could not read favorite Bot entries.')
+      }
+    },
+    async favorite(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Favorite request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        if (typeof payload.favorite !== 'boolean') throw new DesktopBotsError('favorite must be a boolean.', 400, 'bot/invalid')
+        const result = payload.favorite ? await marketClient.favorite(id) : await marketClient.unfavorite(id)
+        return respond(result)
+      } catch (error) {
+        return failure(error, 'Could not update the Bot favorite.')
+      }
+    },
+    async reviews(request) {
+      try {
+        const id = requireBotEntryId(new URL(request.url).searchParams.get('id') ?? '')
+        return respond(await marketClient.reviews(id))
+      } catch (error) {
+        return failure(error, 'Could not read Bot reviews.')
+      }
+    },
+    async submitReview(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Review request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const rating = payload.rating
+        if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+          throw new DesktopBotsError('rating must be an integer from 1 to 5.', 400, 'bot/invalid')
+        }
+        const content = payload.content === undefined ? '' : payload.content
+        if (typeof content !== 'string' || content.length > 2000) {
+          throw new DesktopBotsError('content must be at most 2000 characters.', 400, 'bot/invalid')
+        }
+        return respond(await marketClient.submitReview(id, { rating, content }))
+      } catch (error) {
+        return failure(error, 'Could not submit the Bot review.')
+      }
+    },
+    async recommendation(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Recommendation request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        if (payload.recommended === false) {
+          return respond(await marketClient.removeRecommendation(id))
+        }
+        if (payload.recommended !== true) throw new DesktopBotsError('recommended must be a boolean.', 400, 'bot/invalid')
+        const rank = payload.rank === undefined ? 0 : payload.rank
+        if (typeof rank !== 'number' || !Number.isInteger(rank) || rank < -10000 || rank > 10000) {
+          throw new DesktopBotsError('rank is invalid.', 400, 'bot/invalid')
+        }
+        const note = payload.note === undefined || payload.note === null ? '' : payload.note
+        if (typeof note !== 'string' || note.length > 200) {
+          throw new DesktopBotsError('note must be at most 200 characters.', 400, 'bot/invalid')
+        }
+        return respond(await marketClient.setRecommendation(id, { rank, ...(note.trim() === '' ? {} : { note: note.trim() }) }))
+      } catch (error) {
+        return failure(error, 'Could not update the Bot recommendation.')
+      }
+    },
+    async useBot(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Use Bot request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const scope = payload.scope === 'team' ? 'team' : payload.scope === 'personal' ? 'personal' : null
+        if (scope === null) throw new DesktopBotsError('scope must be personal or team.', 400, 'bot/invalid')
+        const body = { scope, acceptPermissions: payload.acceptPermissions === true }
+        if (typeof payload.name === 'string' && payload.name.trim() !== '') {
+          if (payload.name.trim().length > 80) throw new DesktopBotsError('name must be at most 80 characters.', 400, 'bot/invalid')
+          body.name = payload.name.trim()
+        }
+        if (scope === 'team') {
+          const teamId = typeof payload.teamId === 'string' ? payload.teamId.trim() : ''
+          if (teamId === '' || teamId.length > 128) throw new DesktopBotsError('teamId is required for a team copy.', 400, 'bot/invalid')
+          body.teamId = teamId
+          if (typeof payload.maintainerId === 'string' && payload.maintainerId.trim() !== '') {
+            if (payload.maintainerId.trim().length > 128) throw new DesktopBotsError('maintainerId is invalid.', 400, 'bot/invalid')
+            body.maintainerId = payload.maintainerId.trim()
+          }
+        }
+        return respond(await marketClient.useBot(id, body))
+      } catch (error) {
+        return failure(error, 'Could not create a Bot copy.')
+      }
+    },
+    async cloudTemplates() {
+      try {
+        return respond(await marketClient.marketTemplates())
+      } catch (error) {
+        return failure(error, 'Could not read cloud Bot templates.')
+      }
+    },
+    async useTemplate(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Template use request is invalid.')
+        const templateId = requireBotEntryId(payload.templateId)
+        const scope = payload.scope === 'team' ? 'team' : payload.scope === 'personal' ? 'personal' : null
+        if (scope === null) throw new DesktopBotsError('scope must be personal or team.', 400, 'bot/invalid')
+        const body = { scope, acceptPermissions: payload.acceptPermissions === true }
+        if (typeof payload.name === 'string' && payload.name.trim() !== '') {
+          if (payload.name.trim().length > 80) throw new DesktopBotsError('name must be at most 80 characters.', 400, 'bot/invalid')
+          body.name = payload.name.trim()
+        }
+        if (scope === 'team') {
+          const teamId = typeof payload.teamId === 'string' ? payload.teamId.trim() : ''
+          if (teamId === '' || teamId.length > 128) throw new DesktopBotsError('teamId is required for a team copy.', 400, 'bot/invalid')
+          body.teamId = teamId
+          if (typeof payload.maintainerId === 'string' && payload.maintainerId.trim() !== '') body.maintainerId = payload.maintainerId.trim()
+        }
+        return respond(await marketClient.useMarketTemplate(templateId, body))
+      } catch (error) {
+        return failure(error, 'Could not create a copy from the template.')
+      }
+    },
+    async workspaceInstalls(request) {
+      try {
+        const scope = new URL(request.url).searchParams.get('scope') ?? 'all'
+        if (scope !== 'mine' && scope !== 'team' && scope !== 'all') {
+          throw new DesktopBotsError('scope must be mine, team or all.', 400, 'bot/invalid')
+        }
+        return respond(await workspaceClient.installs(scope))
+      } catch (error) {
+        return failure(error, 'Could not read cloud Bot copies.')
+      }
+    },
+    async workspaceInstall(request) {
+      try {
+        const id = requireBotEntryId(new URL(request.url).searchParams.get('id') ?? '')
+        return respond(await workspaceClient.install(id))
+      } catch (error) {
+        return failure(error, 'Could not read the cloud Bot copy.')
+      }
+    },
+    async workspaceInstallUpdate(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot copy update is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const patch = requireObject(payload.patch, 'patch must be an object.')
+        const allowed = new Set(['name', 'title', 'description', 'identityPrompt', 'role', 'config'])
+        for (const key of Object.keys(patch)) {
+          if (!allowed.has(key)) throw new DesktopBotsError(`Unsupported update field: ${key}`, 400, 'bot/invalid')
+        }
+        return respond(await workspaceClient.updateInstall(id, patch))
+      } catch (error) {
+        return failure(error, 'Could not update the cloud Bot copy.')
+      }
+    },
+    async workspaceUpdateCheck(request) {
+      try {
+        const id = requireBotEntryId(new URL(request.url).searchParams.get('id') ?? '')
+        return respond(await workspaceClient.updateCheck(id))
+      } catch (error) {
+        return failure(error, 'Could not check for Bot copy updates.')
+      }
+    },
+    async workspaceUpgrade(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot copy upgrade is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const body = { acceptNewPermissions: payload.acceptNewPermissions === true }
+        if (payload.fields !== undefined) {
+          if (!Array.isArray(payload.fields) || payload.fields.some(item => typeof item !== 'string' || item.length > 100)) {
+            throw new DesktopBotsError('fields must be an array of field names.', 400, 'bot/invalid')
+          }
+          body.fields = payload.fields
+        }
+        return respond(await workspaceClient.upgrade(id, body))
+      } catch (error) {
+        return failure(error, 'Could not upgrade the cloud Bot copy.')
+      }
+    },
+    async workspaceDismissUpdate(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Dismiss update request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        if (typeof payload.version !== 'string' || !SEMVER_PATTERN.test(payload.version)) {
+          throw new DesktopBotsError('A valid version is required.', 400, 'bot/invalid')
+        }
+        return respond(await workspaceClient.dismissUpdate(id, payload.version))
+      } catch (error) {
+        return failure(error, 'Could not dismiss the Bot copy update.')
+      }
+    },
+    async workspaceStatus(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Bot copy status request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const status = payload.status
+        if (!['active', 'paused', 'withdrawn', 'revoked'].includes(status)) {
+          throw new DesktopBotsError('status is invalid.', 400, 'bot/invalid')
+        }
+        return respond(await workspaceClient.setStatus(id, status, normalizeReason(payload.reason)))
+      } catch (error) {
+        return failure(error, 'Could not update the cloud Bot copy status.')
+      }
+    },
+    async workspaceGrants(request) {
+      try {
+        const id = requireBotEntryId(new URL(request.url).searchParams.get('id') ?? '')
+        return respond(await workspaceClient.grants(id))
+      } catch (error) {
+        return failure(error, 'Could not read cloud Bot copy grants.')
+      }
+    },
+    async workspaceGrant(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Grant request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        if (!['user', 'group', 'team'].includes(payload.principalType)) {
+          throw new DesktopBotsError('principalType is invalid.', 400, 'bot/invalid')
+        }
+        const principalId = typeof payload.principalId === 'string' ? payload.principalId.trim() : ''
+        if (principalId === '' || principalId.length > 200) throw new DesktopBotsError('principalId is required.', 400, 'bot/invalid')
+        if (!['use', 'run'].includes(payload.permission)) throw new DesktopBotsError('permission is invalid.', 400, 'bot/invalid')
+        return respond(await workspaceClient.addGrant(id, {
+          principalType: payload.principalType,
+          principalId,
+          permission: payload.permission
+        }))
+      } catch (error) {
+        return failure(error, 'Could not add the cloud Bot copy grant.')
+      }
+    },
+    async workspaceGrantRemove(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Grant removal request is invalid.')
+        const id = requireBotEntryId(payload.id)
+        const grantId = requireBotEntryId(payload.grantId)
+        return respond(await workspaceClient.removeGrant(id, grantId))
+      } catch (error) {
+        return failure(error, 'Could not remove the cloud Bot copy grant.')
+      }
+    },
+    async workspaceTasks(request) {
+      try {
+        const id = requireBotEntryId(new URL(request.url).searchParams.get('id') ?? '')
+        return respond(await workspaceClient.tasks(id))
+      } catch (error) {
+        return failure(error, 'Could not read cloud Bot tasks.')
+      }
+    },
+    async workspaceTaskRun(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Task run request is invalid.')
+        const taskId = requireBotEntryId(payload.taskId)
+        const body = {}
+        if (payload.input !== undefined) {
+          if (payload.input === null || typeof payload.input !== 'object' || Array.isArray(payload.input)) {
+            throw new DesktopBotsError('input must be an object.', 400, 'bot/invalid')
+          }
+          body.input = payload.input
+        }
+        if (typeof payload.idempotencyKey === 'string' && payload.idempotencyKey.trim() !== '') {
+          if (payload.idempotencyKey.trim().length > 200) throw new DesktopBotsError('idempotencyKey is too long.', 400, 'bot/invalid')
+          body.idempotencyKey = payload.idempotencyKey.trim()
+        }
+        return respond(await workspaceClient.runTask(taskId, body))
+      } catch (error) {
+        return failure(error, 'Could not trigger the cloud Bot task.')
+      }
+    },
+    async workspaceApprovals(request) {
+      try {
+        const status = new URL(request.url).searchParams.get('status') ?? 'pending'
+        if (!['all', 'pending', 'approved', 'rejected', 'cancelled'].includes(status)) {
+          throw new DesktopBotsError('status is invalid.', 400, 'bot/invalid')
+        }
+        return respond(await workspaceClient.approvals(status))
+      } catch (error) {
+        return failure(error, 'Could not read cloud Bot approvals.')
+      }
+    },
+    async workspaceApprovalDecision(request) {
+      try {
+        const payload = requireObject(await readPayload(request), 'Approval decision request is invalid.')
+        const approvalId = requireBotEntryId(payload.approvalId)
+        if (payload.decision !== 'approve' && payload.decision !== 'reject') {
+          throw new DesktopBotsError('decision must be approve or reject.', 400, 'bot/invalid')
+        }
+        const note = typeof payload.note === 'string' ? payload.note.trim().slice(0, 500) : ''
+        return respond(await workspaceClient.decideApproval(approvalId, {
+          decision: payload.decision,
+          ...(note === '' ? {} : { note })
+        }))
+      } catch (error) {
+        return failure(error, 'Could not decide the cloud Bot approval.')
+      }
+    },
+    async workspaceNotifications() {
+      try {
+        return respond(await workspaceClient.notifications())
+      } catch (error) {
+        return failure(error, 'Could not read cloud Bot notifications.')
+      }
+    },
+    async workspaceNotificationRead(request) {
+      try {
+        const payload = request.body === null ? {} : await readPayload(request)
+        const body = payload === null || typeof payload !== 'object' || Array.isArray(payload) ? {} : payload
+        if (body.id !== undefined && (typeof body.id !== 'string' || body.id.length > 200)) {
+          throw new DesktopBotsError('id is invalid.', 400, 'bot/invalid')
+        }
+        return respond(await workspaceClient.markNotificationsRead(body.id === undefined ? {} : { id: body.id }))
+      } catch (error) {
+        return failure(error, 'Could not update cloud Bot notifications.')
+      }
+    },
+    async workspaceAdapters() {
+      try {
+        return respond(await workspaceClient.adapters())
+      } catch (error) {
+        return failure(error, 'Could not read cloud Bot data adapters.')
+      }
+    },
     async runtimeConfig() {
       try {
         return respond(await readRuntimeSettings(config.root))
@@ -647,6 +973,31 @@ export function apply(ctx, config) {
   register('/api/desktop-bots/withdraw', ['POST'], 'withdraw')
   register('/api/desktop-bots/status', ['POST'], 'setStatus')
   register('/api/desktop-bots/delete-version', ['POST'], 'deleteVersion')
+  register('/api/desktop-bots/favorites', ['GET'], 'favorites')
+  register('/api/desktop-bots/favorite', ['POST'], 'favorite')
+  register('/api/desktop-bots/reviews', ['GET'], 'reviews')
+  register('/api/desktop-bots/review', ['POST'], 'submitReview')
+  register('/api/desktop-bots/recommendation', ['POST'], 'recommendation')
+  register('/api/desktop-bots/use', ['POST'], 'useBot')
+  register('/api/desktop-bots/cloud-templates', ['GET'], 'cloudTemplates')
+  register('/api/desktop-bots/use-template', ['POST'], 'useTemplate')
+  register('/api/desktop-bots/workspace/installs', ['GET'], 'workspaceInstalls')
+  register('/api/desktop-bots/workspace/install', ['GET'], 'workspaceInstall')
+  register('/api/desktop-bots/workspace/install-update', ['POST'], 'workspaceInstallUpdate')
+  register('/api/desktop-bots/workspace/update-check', ['GET'], 'workspaceUpdateCheck')
+  register('/api/desktop-bots/workspace/upgrade', ['POST'], 'workspaceUpgrade')
+  register('/api/desktop-bots/workspace/dismiss-update', ['POST'], 'workspaceDismissUpdate')
+  register('/api/desktop-bots/workspace/status', ['POST'], 'workspaceStatus')
+  register('/api/desktop-bots/workspace/grants', ['GET'], 'workspaceGrants')
+  register('/api/desktop-bots/workspace/grant', ['POST'], 'workspaceGrant')
+  register('/api/desktop-bots/workspace/grant-remove', ['POST'], 'workspaceGrantRemove')
+  register('/api/desktop-bots/workspace/tasks', ['GET'], 'workspaceTasks')
+  register('/api/desktop-bots/workspace/task-run', ['POST'], 'workspaceTaskRun')
+  register('/api/desktop-bots/workspace/approvals', ['GET'], 'workspaceApprovals')
+  register('/api/desktop-bots/workspace/approval-decision', ['POST'], 'workspaceApprovalDecision')
+  register('/api/desktop-bots/workspace/notifications', ['GET'], 'workspaceNotifications')
+  register('/api/desktop-bots/workspace/notification-read', ['POST'], 'workspaceNotificationRead')
+  register('/api/desktop-bots/workspace/adapters', ['GET'], 'workspaceAdapters')
   register('/api/desktop-bots/runtime-config', ['GET', 'POST'], request => (
     request.method === 'GET' ? host.handlers.runtimeConfig(request) : host.handlers.setRuntimeConfig(request)
   ))

@@ -65,6 +65,23 @@ describe('Pengbao bot market overlay', () => {
     })
   })
 
+  it('carries the loopback cloud workspace lease alongside the bot market lease', () => {
+    const workspace = { baseUrl: 'http://127.0.0.1:43129/bot-workspace', capabilityToken: 'w'.repeat(43) }
+    const text = pengbaoBotMarketOverlayText(lease, workspace)
+    const patches = parse(text, { logLevel: 'silent' }) as any[]
+    expect(patches[0].config).toMatchObject({
+      catalogUrl: lease.baseUrl,
+      marketBaseUrl: `${lease.baseUrl}/`,
+      marketToken: lease.capabilityToken,
+      workspaceBaseUrl: workspace.baseUrl,
+      workspaceToken: workspace.capabilityToken
+    })
+    expect(text).not.toContain('jwt')
+    expect(() => pengbaoBotMarketOverlayText(lease, { baseUrl: 'https://evil.example/bot-workspace', capabilityToken: workspace.capabilityToken })).toThrow()
+    expect(() => pengbaoBotMarketOverlayText(lease, { baseUrl: 'http://127.0.0.1:43129/desktop-bots', capabilityToken: workspace.capabilityToken })).toThrow()
+    expect(() => pengbaoBotMarketOverlayText(lease, { baseUrl: workspace.baseUrl, capabilityToken: 'short' })).toThrow()
+  })
+
   it('writes a mode 0600 overlay and is idempotent', async () => {
     const home = await mkdtemp(join(tmpdir(), 'pengbao-bot-overlay-'))
     dirs.push(home)

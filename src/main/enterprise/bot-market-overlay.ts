@@ -6,9 +6,15 @@ import { Scalar, stringify } from 'yaml'
 export const BOT_MARKET_OVERLAY_NAME = 'pengbao-bot-market.patch.yml'
 const ROW_ID = 'pengbao-desktop-bots'
 const LOOPBACK_BASE = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/desktop-bots$/u
+const LOOPBACK_WORKSPACE_BASE = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/bot-workspace$/u
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{32,512}$/u
 
 export interface PengbaoBotMarketOverlayLease {
+  baseUrl: string
+  capabilityToken: string
+}
+
+export interface PengbaoBotWorkspaceOverlayLease {
   baseUrl: string
   capabilityToken: string
 }
@@ -23,6 +29,16 @@ function validLease(lease: PengbaoBotMarketOverlayLease): void {
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error('Invalid Pengbao bot market lease')
 }
 
+function validWorkspaceLease(lease: PengbaoBotWorkspaceOverlayLease): void {
+  if (!lease || typeof lease.baseUrl !== 'string' || typeof lease.capabilityToken !== 'string' ||
+    !SAFE_TOKEN.test(lease.capabilityToken)) {
+    throw new Error('Invalid Pengbao bot workspace lease')
+  }
+  const match = LOOPBACK_WORKSPACE_BASE.exec(lease.baseUrl)
+  const port = match ? Number(match[1]) : 0
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new Error('Invalid Pengbao bot workspace lease')
+}
+
 function jsExpr(expression: string): Scalar<string> {
   const node = new Scalar(expression)
   node.tag = '!!js'
@@ -35,8 +51,12 @@ function jsExpr(expression: string): Scalar<string> {
  * never leaves the main process. It replaces the bot row config, so the
  * desktop-owned bot root expressions are preserved here as well.
  */
-export function pengbaoBotMarketOverlayText(lease: PengbaoBotMarketOverlayLease): string {
+export function pengbaoBotMarketOverlayText(
+  lease: PengbaoBotMarketOverlayLease,
+  workspaceLease?: PengbaoBotWorkspaceOverlayLease
+): string {
   validLease(lease)
+  if (workspaceLease !== undefined) validWorkspaceLease(workspaceLease)
   const patches = [{
     id: ROW_ID,
     config: {
@@ -44,7 +64,11 @@ export function pengbaoBotMarketOverlayText(lease: PengbaoBotMarketOverlayLease)
       botRoot: jsExpr("dshHomePath('bot')"),
       catalogUrl: lease.baseUrl,
       marketBaseUrl: `${lease.baseUrl}/`,
-      marketToken: lease.capabilityToken
+      marketToken: lease.capabilityToken,
+      ...(workspaceLease === undefined ? {} : {
+        workspaceBaseUrl: workspaceLease.baseUrl,
+        workspaceToken: workspaceLease.capabilityToken
+      })
     }
   }]
   const body = stringify(patches, { lineWidth: 0 })
@@ -64,10 +88,11 @@ async function readIfPresent(path: string): Promise<string | undefined> {
 /** Atomically write the managed bot market overlay and return its path. */
 export async function preparePengbaoBotMarketOverlay(
   dshHome: string,
-  lease: PengbaoBotMarketOverlayLease
+  lease: PengbaoBotMarketOverlayLease,
+  workspaceLease?: PengbaoBotWorkspaceOverlayLease
 ): Promise<string> {
   const overlayPath = join(dshHome, BOT_MARKET_OVERLAY_NAME)
-  const text = pengbaoBotMarketOverlayText(lease)
+  const text = pengbaoBotMarketOverlayText(lease, workspaceLease)
   if (await readIfPresent(overlayPath) === text) return overlayPath
   const temporary = `${overlayPath}.${randomUUID()}.tmp`
   try {
