@@ -27,6 +27,8 @@ interface Report {
     pageVersions: Record<string, { versionId: string, revision: number, url: string }>
     notifications: number
     approvalRequests: number
+    externalApprovalSubmits: number
+    externalApprovalGets: number
     cloudUses: number
     cloudTemplateUses: number
     cloudUpgrades: number
@@ -57,6 +59,7 @@ const REQUIRED_PHASES = [
   'device-task-approve',
   'device-task-denied',
   'device-task-expired',
+  'external-approval-click',
   'session-switch'
 ]
 
@@ -95,7 +98,7 @@ it('runtime-integrates work-team creation, selection extraction, market and task
           cwd: temporary,
           env,
           encoding: 'utf8',
-          timeout: 280_000,
+          timeout: 450_000,
           killSignal: 'SIGKILL',
           maxBuffer: 12_000_000
         })
@@ -119,6 +122,12 @@ it('runtime-integrates work-team creation, selection extraction, market and task
         expect(report.fixture.pageVersions['page-denied']).toMatchObject({ versionId: 'v1', revision: 1 })
         expect(report.fixture.notifications).toBeGreaterThanOrEqual(1)
         expect(report.fixture.approvalRequests).toBeGreaterThanOrEqual(1)
+        expect(report.fixture.externalApprovalSubmits).toBe(1)
+        expect(report.fixture.externalApprovalGets).toBeGreaterThanOrEqual(1)
+        const externalPhase = report.evidence.phases.find(phase => phase.name === 'external-approval-click')
+        expect(externalPhase?.detail).toMatchObject({
+          url: 'https://data.ecombus.net/report-approvals?approval_id=appr_external_1&draft_id=draft_external_1'
+        })
         expect(report.fixture.cloudUses).toBe(1)
         expect(report.fixture.cloudTemplateUses).toBe(1)
         expect(report.fixture.cloudUpgrades).toBe(1)

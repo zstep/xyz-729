@@ -1,0 +1,234 @@
+{
+  "works": [
+    {
+      "id": "biztask:run_202ced665ef0",
+      "kind": "biztask",
+      "status": "awaiting_approval",
+      "title": "退款巡检",
+      "summary": "退款巡检异常（数智口径）：发货前退款订单退款率 20%（上期 0%，较上周同日 +20pp）；发货后退款金额退款率 25%（上期 0%，较上周同日 +25pp）。",
+      "createdAt": 1798813105350,
+      "updatedAt": 1798813105350,
+      "businessTask": {
+        "taskId": "refund-inspection",
+        "runId": "run_202ced665ef0",
+        "status": "awaiting_approval",
+        "title": "退款巡检",
+        "message": "退款巡检异常（数智口径）：发货前退款订单退款率 20%（上期 0%，较上周同日 +20pp）；发货后退款金额退款率 25%（上期 0%，较上周同日 +25pp）。",
+        "evidence": {
+          "status": "anomaly",
+          "dataStatus": "anomaly",
+          "contract_version": "2027-01-01",
+          "timezone": "Asia/Shanghai",
+          "has_anomalies": true,
+          "message": "退款巡检异常（数智口径）：发货前退款订单退款率 20%（上期 0%，较上周同日 +20pp）；发货后退款金额退款率 25%（上期 0%，较上周同日 +25pp）。",
+          "business_date": "2027-01-01",
+          "compare_date": "2026-12-25",
+          "reportDraftId": "draft_real_1",
+          "report_draft": {
+            "id": "draft_real_1"
+          },
+          "calibres": {
+            "pre_shipment": {
+              "label": "发货前退款",
+              "status": "anomaly",
+              "rates_percent": {
+                "order_refund_rate": 20,
+                "amount_refund_rate": 20
+              },
+              "pp_change": {
+                "order_refund_rate": 20,
+                "amount_refund_rate": 20
+              },
+              "previous": {
+                "available": true,
+                "rates_percent": {
+                  "order_refund_rate": 0,
+                  "amount_refund_rate": 0
+                }
+              },
+              "numerator": {
+                "orders": 2,
+                "amount": 200
+              },
+              "denominator": {
+                "orders": 10,
+                "amount": 1000
+              }
+            },
+            "post_shipment": {
+              "label": "发货后退款",
+              "status": "anomaly",
+              "rates_percent": {
+                "order_refund_rate": 25,
+                "amount_refund_rate": 25
+              },
+              "pp_change": {
+                "order_refund_rate": 25,
+                "amount_refund_rate": 25
+              },
+              "previous": {
+                "available": true,
+                "rates_percent": {
+                  "order_refund_rate": 0,
+                  "amount_refund_rate": 0
+                }
+              },
+              "numerator": {
+                "orders": 1,
+                "amount": 100
+              },
+              "denominator": {
+                "orders": 4,
+                "amount": 400
+              }
+            },
+            "total": {
+              "label": "全部退款",
+              "status": "anomaly",
+              "rates_percent": {
+                "order_refund_rate": 20,
+                "amount_refund_rate": 20
+              },
+              "pp_change": {
+                "order_refund_rate": 20,
+                "amount_refund_rate": 20
+              },
+              "previous": {
+                "available": true,
+                "rates_percent": {
+                  "order_refund_rate": 0,
+                  "amount_refund_rate": 0
+                }
+              },
+              "numerator": {
+                "orders": 3,
+                "amount": 300
+              },
+              "denominator": {
+                "orders": 10,
+                "amount": 1000
+              }
+            }
+          },
+          "anomalies": [
+            {
+              "code": "refund_rate_spike",
+              "calibre": "pre_shipment",
+              "metric": "order_refund_rate",
+              "current_rate_percent": 20,
+              "previous_rate_percent": 0,
+              "pp_change": 20,
+              "threshold": {
+                "kind": "pp_change_abs",
+                "value": 3,
+                "unit": "percentage_points"
+              },
+              "suggestions": [
+                "核对退款单"
+              ],
+              "factors_to_verify": [
+                "活动叠加"
+              ],
+              "causality_note": "不推测原因，请人工核查。"
+            },
+            {
+              "code": "amount_refund_rate_spike",
+              "calibre": "post_shipment",
+              "metric": "amount_refund_rate",
+              "current_rate_percent": 25,
+              "previous_rate_percent": 0,
+              "pp_change": 25,
+              "threshold": {
+                "kind": "pp_change_abs",
+                "value": 3,
+                "unit": "percentage_points"
+              },
+              "suggestions": [
+                "核对发货后退款"
+              ],
+              "factors_to_verify": [
+                "物流延迟"
+              ],
+              "causality_note": "不构成因果结论"
+            }
+          ],
+          "source": {
+            "project_slug": "ecombus",
+            "type": "semantic_model",
+            "mdl_version": 3,
+            "latest_business_date": "2027-01-01",
+            "availability": "available",
+            "lag_days": 0,
+            "updated_at": "2027-01-01T14:18:25.476Z"
+          },
+          "calibre_definition": {
+            "definition_version": "refund-rate.v1",
+            "effective_refund_statuses": [
+              "APPROVED",
+              "FINISHED"
+            ]
+          }
+        },
+        "approval": {
+          "id": "appr_real_1",
+          "approvalId": "appr_real_1",
+          "taskId": "refund-inspection",
+          "runId": "run_202ced665ef0",
+          "pageId": "page-1",
+          "draftId": "draft_real_1",
+          "action": "update_webpage",
+          "status": "pending",
+          "service": "pengbao-data",
+          "applyStatus": "none",
+          "requiresApproval": true,
+          "external": true,
+          "interactiveOnly": true,
+          "expiresAt": "2027-01-01T15:18:25.504Z",
+          "createdAt": 1798813105350,
+          "proposed": {
+            "title": "经营退款巡检报告",
+            "summary": "退款巡检异常（数智口径）：发货前退款订单退款率 20%（上期 0%，较上周同日 +20pp）；发货后退款金额退款率 25%（上期 0%，较上周同日 +25pp）。",
+            "asOf": "2027-01-01T14:18:25.476Z",
+            "thresholdPp": 3
+          },
+          "url": "https://data.ecombus.net/report-approvals?approval_id=appr_real_1&draft_id=draft_real_1"
+        },
+        "allowedActions": {
+          "view": {
+            "allowed": true
+          },
+          "openExternalApproval": {
+            "allowed": true,
+            "where": "pengbao-data",
+            "url": "https://data.ecombus.net/report-approvals?approval_id=appr_real_1&draft_id=draft_real_1"
+          },
+          "approve": {
+            "allowed": false,
+            "reason": "interactive_only",
+            "where": "pengbao-data",
+            "url": "https://data.ecombus.net/report-approvals?approval_id=appr_real_1&draft_id=draft_real_1"
+          },
+          "reject": {
+            "allowed": false,
+            "reason": "interactive_only",
+            "where": "pengbao-data",
+            "url": "https://data.ecombus.net/report-approvals?approval_id=appr_real_1&draft_id=draft_real_1"
+          },
+          "retry": {
+            "allowed": false,
+            "reason": "computer_only",
+            "where": "computer"
+          },
+          "cancel": {
+            "allowed": false,
+            "reason": "computer_only",
+            "where": "computer",
+            "availableOnComputer": true
+          }
+        }
+      }
+    }
+  ],
+  "calls": [],
+  "waits": []
+}

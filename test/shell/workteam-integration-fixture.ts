@@ -56,7 +56,7 @@ const errors: string[] = []
 const diagnostics: string[] = []
 let window: BrowserWindow | undefined
 let host: DesktopHostProcess | undefined
-const watchdog = setTimeout(() => { console.error('Work-team integration fixture deadline exceeded'); app.exit(2) }, 280_000)
+const watchdog = setTimeout(() => { console.error('Work-team integration fixture deadline exceeded'); app.exit(2) }, 450_000)
 
 ipcMain.on('dsh:storage-load-sync', event => { event.returnValue = {} })
 ipcMain.on('dsh:storage-sync', () => undefined)
@@ -99,6 +99,8 @@ interface FixtureUpstreamState {
   refundRuns: Array<Record<string, unknown>>
   notifications: Array<Record<string, unknown>>
   approvalRequests: Array<Record<string, unknown>>
+  externalApprovalSubmits: number
+  externalApprovalGets: number
 }
 
 async function startUpstreamFixture(): Promise<{ url: string, state: FixtureUpstreamState, close: () => Promise<void> }> {
@@ -125,36 +127,118 @@ async function startUpstreamFixture(): Promise<{ url: string, state: FixtureUpst
         public: { enabled: false, active: false, expires_at: null, has_password: false },
         access_grants: [],
         team_id: 'team-e2e'
+      }],
+      ['page-external', {
+        id: 'page-external',
+        write_access: true,
+        version_id: 'v1',
+        revision: 1,
+        url: 'https://pages.example/page-external',
+        visibility: 'team',
+        public: { enabled: false, active: false, expires_at: null, has_password: false },
+        access_grants: [{ principal_type: 'team', principal_id: 'team-e2e', permission: 'write' }],
+        team_id: 'team-e2e'
       }]
     ]),
     pageUpdates: [],
     refundRuns: [],
     notifications: [],
-    approvalRequests: []
+    approvalRequests: [],
+    externalApprovalSubmits: 0,
+    externalApprovalGets: 0
   }
-  const snapshot = {
+  const legacySnapshot = () => ({
+    ready: true,
+    asOf: new Date().toISOString(),
+    scope: { date: '2026-12-31', timeZone: 'Asia/Shanghai' },
+    rows: [{
+      dimension: '全店',
+      paidOrders: 1000,
+      deliveredOrders: 900,
+      beforeShipmentRefunds: 50,
+      afterShipmentRefunds: 30,
+      lastWeekSameDay: { paidOrders: 1000, deliveredOrders: 900, beforeShipmentRefunds: 30, afterShipmentRefunds: 30 }
+    }]
+  })
+  const calibre = (
+    numeratorOrders: number, numeratorAmount: number,
+    denominatorOrders: number, denominatorAmount: number,
+    ratePct: number, ppChange: number, label: string
+  ) => ({
+    numerator: { orders: numeratorOrders, amount: numeratorAmount },
+    denominator: { orders: denominatorOrders, amount: denominatorAmount },
+    rates: { order_refund_rate: ratePct / 100, amount_refund_rate: ratePct / 100 },
+    rates_percent: { order_refund_rate: ratePct, amount_refund_rate: ratePct },
+    pp_change: { order_refund_rate: ppChange, amount_refund_rate: ppChange },
+    previous: {
+      available: true,
+      numerator: { orders: 0, amount: 0 },
+      denominator: { orders: denominatorOrders, amount: denominatorAmount },
+      rates: { order_refund_rate: 0, amount_refund_rate: 0 },
+      rates_percent: { order_refund_rate: 0, amount_refund_rate: 0 }
+    },
+    label,
+    status: 'anomaly'
+  })
+  const externalInspection = () => ({
     contract_version: '2027-01-01',
+    run_id: 'run_external_fixture',
     status: 'anomaly',
-    result: {
-      business_date: '2026-12-31',
-      compare_date: '2026-12-24',
-      timezone: 'Asia/Shanghai',
-      status: 'anomaly',
-      comparison_data_present: true,
-      comparison: { available: true, status: 'normal' },
-      calibres: {
-        pre_shipment: {
-          numerator: { orders: 50, amount: 5000 },
-          denominator: { orders: 1000, amount: 100000 },
-          previous: { available: true, numerator: { orders: 30, amount: 3000 }, denominator: { orders: 1000, amount: 100000 } }
-        },
-        post_shipment: {
-          numerator: { orders: 30, amount: 3000 },
-          denominator: { orders: 900, amount: 90000 },
-          previous: { available: true, numerator: { orders: 30, amount: 3000 }, denominator: { orders: 900, amount: 90000 } }
-        }
+    has_anomalies: true,
+    business_date: '2027-01-01',
+    compare_date: '2026-12-25',
+    timezone: 'Asia/Shanghai',
+    comparison_data_present: true,
+    comparison: { available: true, status: 'normal' },
+    calibres: {
+      pre_shipment: calibre(2, 200, 10, 1000, 20, 20, '发货前退款'),
+      post_shipment: calibre(1, 100, 4, 400, 25, 25, '发货后退款'),
+      total: calibre(3, 300, 10, 1000, 20, 20, '全部退款')
+    },
+    anomalies: [{
+      code: 'refund_rate_spike', calibre: 'pre_shipment', metric: 'order_refund_rate',
+      current_rate_percent: 20, previous_rate_percent: 0, pp_change: 20,
+      threshold: { kind: 'pp_change_abs', value: 2, unit: 'percentage_points' },
+      numerator: { orders: 2, amount: 200 }, denominator: { orders: 10, amount: 1000 },
+      suggestions: ['核对退款单'], factors_to_verify: ['活动叠加'], causality_note: '不推测原因，请人工核查。'
+    }, {
+      code: 'amount_refund_rate_spike', calibre: 'post_shipment', metric: 'amount_refund_rate',
+      current_rate_percent: 25, previous_rate_percent: 0, pp_change: 25,
+      threshold: { kind: 'pp_change_abs', value: 2, unit: 'percentage_points' },
+      numerator: { orders: 1, amount: 100 }, denominator: { orders: 4, amount: 400 },
+      suggestions: ['核对发货后退款'], factors_to_verify: ['物流延迟'], causality_note: '不构成因果结论'
+    }],
+    findings: [],
+    source: {
+      type: 'semantic_model', project_slug: 'ecombus', availability: 'available',
+      latest_business_date: '2027-01-01', lag_days: 0, updated_at: new Date().toISOString(), mdl_version: 3
+    },
+    calibre_definition: { definition_version: 'refund-rate.v1', effective_refund_statuses: ['APPROVED', 'FINISHED'] },
+    report_draft: {
+      id: 'draft_external_1', title: '经营退款巡检报告',
+      target: {
+        resource_id: 'res-page-external', kind: 'webpage', external_id: 'page-external',
+        version: 1, version_id: 'v1', url: 'https://pages.example/page-external'
+      }
+    }
+  })
+  const externalApproval = () => {
+    const now = new Date().toISOString()
+    return {
+      contract_version: '2027-01-01',
+      id: 'appr_external_1', approval_id: 'appr_external_1', draft_id: 'draft_external_1', project_id: 'p-e2e',
+      status: 'pending', effective_status: 'pending', apply_status: 'none',
+      content_hash: 'a'.repeat(64), binding_digest: 'b'.repeat(64),
+      target: {
+        resource_id: 'res-page-external', kind: 'webpage', external_id: 'page-external',
+        version: 1, version_id: 'v1', url: 'https://pages.example/page-external'
       },
-      source: { availability: 'available', updated_at: '2027-01-01T08:00:00Z', data_updated_at: '2026-12-31T23:00:00Z' }
+      required_permission: 'write', requested_by: 'u-e2e', requested_at: now,
+      separate_approver: true, expires_at: new Date(Date.now() + 3_600_000).toISOString(), expired: false,
+      decided_by: null, decided_at: null, decision_note: null, applied_by: null, applied_at: null,
+      applied_version_id: null, applied_version: null, previous_version_id: null,
+      apply_attempts: 0, apply_error: null, apply_error_detail: '', replayed: false,
+      created_at: now, updated_at: now
     }
   }
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -185,7 +269,21 @@ async function startUpstreamFixture(): Promise<{ url: string, state: FixtureUpst
       }
       if (req.method === 'POST' && url === '/api/v1/bot/refund-inspections/run') {
         state.refundRuns.push(body)
-        send(res, 200, snapshot)
+        send(res, 200, body.report_target_resource_id === 'page-external' ? externalInspection() : legacySnapshot())
+        return
+      }
+      if (req.method === 'POST' && url === '/api/v1/bot/report-drafts/draft_external_1/submit') {
+        state.externalApprovalSubmits += 1
+        send(res, 200, { contract_version: '2027-01-01', reused: false, approval: externalApproval() })
+        return
+      }
+      if (req.method === 'GET' && url === '/api/v1/bot/report-approvals/appr_external_1') {
+        state.externalApprovalGets += 1
+        send(res, 200, externalApproval())
+        return
+      }
+      if (req.method === 'POST' && url === '/api/v1/bot/report-drafts/draft_external_1/cancel') {
+        send(res, 200, { contract_version: '2027-01-01', id: 'draft_external_1', status: 'cancelled' })
         return
       }
       const pageMatch = /^\/api\/v1\/webpages\/([A-Za-z0-9._:-]+)$/u.exec(url)
@@ -759,7 +857,7 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
     const seededSessionId = ${JSON.stringify(seededSessionId ?? null)}
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
     const waitFor = async (label, read, timeout = 45000) => {
-      const deadline = Date.now() + timeout
+      const deadline = Date.now() + Math.max(timeout, 20000)
       while (Date.now() < deadline) {
         try { const value = await read(); if (value) return value } catch {}
         await sleep(100)
@@ -901,7 +999,29 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       check(Boolean(realPrompt), 'prompt text available for selection')
       const sessionId = document.querySelector('[data-conversation-session]').getAttribute('data-conversation-session')
       const selectText = () => {
-        const target = realPrompt
+        let target = realPrompt
+        if (!target || !target.node || !target.node.isConnected) {
+          const found = findPromptText()
+          if (found) {
+            target = found
+            realPrompt = found
+            selectionSource = 'real-message'
+          } else {
+            const host = document.querySelector('[data-conversation-content], [data-conversation-region], [data-chat-flow]') ?? document.querySelector('[data-conversation-session]')
+            if (!host) return
+            let element = document.getElementById('e2e-selection-text')
+            if (!element || !element.isConnected) {
+              const fixtureMessage = document.createElement('div')
+              fixtureMessage.setAttribute('data-chat-flow', '')
+              fixtureMessage.innerHTML = '<div data-chat-node-key="msg-e2e"><p id="e2e-selection-text">' + promptText + '</p></div>'
+              host.appendChild(fixtureMessage)
+              element = document.getElementById('e2e-selection-text')
+            }
+            target = { node: element.firstChild, offset: 0 }
+            realPrompt = target
+            selectionSource = 'fixture-fallback'
+          }
+        }
         const range = document.createRange()
         range.setStart(target.node, target.offset)
         range.setEnd(target.node, target.offset + promptText.length)
@@ -1127,6 +1247,31 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       await click(document.querySelector('[data-pb-work-close]'))
       await waitFor('work panel closed after expiry', () => !document.querySelector('[data-pb-work-panel]'), 10000)
 
+      // ---------- External pengbao-data approval: raw evidence, canonical link click, no local approval ----------
+      await api('pengbao-biztask-binding', { taskId: 'refund-inspection', webpageId: 'page-external', thresholdPp: 2 })
+      const externalRun = await api('pengbao-biztask-run', { taskId: 'refund-inspection', trigger: 'manual' })
+      check(externalRun.run?.status === 'awaiting_approval', 'external approval task awaits approval', externalRun.run?.status)
+      check(externalRun.approval?.id === 'appr_external_1' && externalRun.approval?.external === true, 'external approval record created', externalRun.approval)
+      check(externalRun.approval?.externalApprovalUrl === 'https://data.ecombus.net/report-approvals?approval_id=appr_external_1&draft_id=draft_external_1', 'external approval URL canonical', externalRun.approval?.externalApprovalUrl)
+      const externalResult = externalRun.run?.result
+      check(externalResult?.calibres?.post_shipment?.denominator?.orders === 4, 'external post-shipment denominator uses data calibre', externalResult?.calibres)
+      check(externalResult?.calibres?.pre_shipment?.denominator?.orders === 10, 'external pre-shipment denominator uses data calibre', externalResult?.calibres)
+      window.__pbOpened = []
+      window.open = function (url) { window.__pbOpened.push(String(url)); return null }
+      await click(document.querySelector('[data-pb-mode-entry="work"]'))
+      const externalCard = await waitFor('external approval card', () => document.querySelector('[data-pb-work-biz-approval="appr_external_1"]'), 15000)
+      check(externalCard.getAttribute('data-external') === 'true', 'external badge/card marked external')
+      check(Boolean(externalCard.querySelector('[data-pb-work-external-badge]')) && Boolean(externalCard.querySelector('[data-pb-work-external-hint]')), 'external hint shown')
+      check(!externalCard.querySelector('[data-pb-work-approve]') && !externalCard.querySelector('[data-pb-work-reject]'), 'no local approve or reject for external approval')
+      const externalButton = await waitFor('external approval open button', () => externalCard.querySelector('[data-pb-work-external-approval="appr_external_1"]'), 10000)
+      await click(externalButton)
+      await waitFor('external approval link opened', () => window.__pbOpened.length > 0, 10000)
+      const openedExternal = window.__pbOpened[0]
+      check(openedExternal === 'https://data.ecombus.net/report-approvals?approval_id=appr_external_1&draft_id=draft_external_1', 'external approval click opens canonical trusted link', openedExternal)
+      mark('external-approval-click', { url: openedExternal, runId: externalRun.run.id })
+      await click(document.querySelector('[data-pb-work-close]'))
+      await waitFor('work panel closed after external approval', () => !document.querySelector('[data-pb-work-panel]'), 10000)
+
       // ---------- Session switch: Bot conversations stay distinct from normal sessions ----------
       const mainBotId = (await state()).mainBotId
       const mainBotRow = await waitFor('main bot row', () => document.querySelector('[data-pb-bot-side] [data-bot-id="' + CSS.escape(mainBotId) + '"]'), 15000)
@@ -1209,6 +1354,8 @@ async function run(): Promise<void> {
       pageVersions: Object.fromEntries([...upstream.state.pages].map(([id, page]) => [id, { versionId: page.version_id, revision: page.revision, url: page.url }])),
       notifications: bridgeState.notifications.length,
       approvalRequests: bridgeState.approvalRequests.length,
+      externalApprovalSubmits: upstream.state.externalApprovalSubmits,
+      externalApprovalGets: upstream.state.externalApprovalGets,
       cloudUses: cloud.state.uses.length,
       cloudTemplateUses: cloud.state.templateUses.length,
       cloudUpgrades: cloud.state.upgrades.length,

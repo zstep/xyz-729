@@ -47,9 +47,10 @@ function freshnessSnapshot(overrides: Record<string, unknown> = {}): Record<stri
     rows: [{
       dimension: '全店',
       paidOrders: 1000,
+      deliveredOrders: 900,
       beforeShipmentRefunds: 50,
       afterShipmentRefunds: 30,
-      lastWeekSameDay: { paidOrders: 1000, beforeShipmentRefunds: 30, afterShipmentRefunds: 30 }
+      lastWeekSameDay: { paidOrders: 1000, deliveredOrders: 900, beforeShipmentRefunds: 30, afterShipmentRefunds: 30 }
     }],
     ...overrides
   }
@@ -89,7 +90,7 @@ async function startFixtureBridge(token: string): Promise<{ url: string, state: 
         send(res, { ok: true, value: { identity: state.identity } })
         return
       }
-      if (url === '/bot-bridge/data-snapshot') {
+      if (url === '/bot-bridge/data-snapshot' || url === '/bot-bridge/data-inspect') {
         send(res, { ok: true, value: state.snapshot })
         return
       }
