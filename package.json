@@ -1,6 +1,6 @@
 {
   "name": "pengbao-desktop",
-  "version": "0.16.0+pengbao.24",
+  "version": "0.16.0+pengbao.25",
   "description": "Pengbao AI desktop assistant.",
   "private": true,
   "type": "module",
