@@ -1,4 +1,5 @@
 import WebSocket from 'ws'
+import { sanitizeBusinessTask, sanitizeNoticesValue, sanitizeWorkDetailValue, sanitizeWorkListValue } from './bot-workteam'
 
 type Message = Record<string, unknown>
 export interface HostTarget { origin: string, cookie: string }
@@ -29,8 +30,9 @@ const BOT_ENDPOINTS = new Set([
   'goal-draft', 'group-relay-replies', 'group-rows', 'group-search', 'hello',
   'image', 'markdown-image', 'memory-add', 'memory-ask', 'memory-edit',
   'memory-forget', 'memory-history', 'memory-layer', 'memory-pin',
-  'memory-view', 'models', 'notices', 'presets', 'providers', 'push-register',
-  'push-unregister', 'resume', 'resume-room-pause', 'resume-work',
+  'memory-view', 'models', 'notices', 'pengbao-work-detail', 'pengbao-works',
+  'presets', 'providers', 'push-register', 'push-unregister', 'resume',
+  'resume-room-pause', 'resume-work',
   'room-chat', 'room-continue', 'room-progress', 'room-todo', 'run-stats',
   'schedule-create', 'schedule-delete', 'schedule-pause', 'schedule-run',
   'schedules', 'send', 'set-main', 'stage-file', 'stage-image',
@@ -48,6 +50,10 @@ const BOT_COMPUTER_ONLY_PREFIXES = [
 ]
 const BOT_COMPUTER_PREFIX_EXCEPTIONS = new Set(['computer-stop', 'computer-app-answer'])
 
+export function isMobileBotEndpointAllowed(endpoint: string): boolean {
+  return botEndpointAllowed(endpoint)
+}
+
 function botEndpointAllowed(endpoint: string): boolean {
   if (!BOT_ENDPOINTS.has(endpoint)) return false
   if (BOT_COMPUTER_PREFIX_EXCEPTIONS.has(endpoint)) return true
@@ -60,9 +66,38 @@ function botRefusal(message = 'Operation unavailable on this link'): Message {
 
 /** Same one-shot refusals the Host enforces for remote clients; repeated so a
  * phone can never reach a desktop-only grant even if the Host policy changes. */
+function isSafeIdText(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value === value.trim() &&
+    value.length <= max && !/[\u0000-\u001f\u007f]/u.test(value)
+}
+
 function botGuardRefusal(endpoint: string, payload: Message): string | undefined {
-  if (endpoint === 'approval-answer' && payload.choice === 'always') {
-    return 'Always allow is available on the computer'
+  if (endpoint === 'approval-answer') {
+    if (payload.choice === 'always') return 'Always allow is available on the computer'
+    if (!Object.keys(payload).every(key => key === 'id' || key === 'choice')) {
+      return 'This approval request is not supported on this link'
+    }
+    if (!isSafeIdText(payload.id, 200)) return 'This approval request is not valid'
+    if (payload.choice !== 'allow' && payload.choice !== 'reject') return 'Choose allow or reject'
+    return undefined
+  }
+  if (endpoint === 'pengbao-works') {
+    if (!Object.keys(payload).every(key => ['limit', 'activeOnly', 'roomId', 'botId'].includes(key))) {
+      return 'This work query is not supported on this link'
+    }
+    if (payload.limit !== undefined && (typeof payload.limit !== 'number' || !Number.isInteger(payload.limit) ||
+      payload.limit < 1 || payload.limit > 200)) return 'This work query is not valid'
+    if (payload.activeOnly !== undefined && typeof payload.activeOnly !== 'boolean') return 'This work query is not valid'
+    if (payload.roomId !== undefined && !isSafeIdText(payload.roomId, 160)) return 'This work query is not valid'
+    if (payload.botId !== undefined && !isSafeIdText(payload.botId, 160)) return 'This work query is not valid'
+    return undefined
+  }
+  if (endpoint === 'pengbao-work-detail') {
+    const keys = Object.keys(payload)
+    if (keys.length !== 1 || keys[0] !== 'id' || !isSafeIdText(payload.id, 160)) {
+      return 'A work id is required'
+    }
+    return undefined
   }
   if (endpoint === 'computer-app-answer' && payload.answer === 'full') {
     return 'Full access is available on the computer'
@@ -105,13 +140,37 @@ const BOT_LOCAL_PATH_KEYS = /^(?:home|cwd|workingDirectory|workDir|workdir)$/u
 function botValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(botValue)
   if (!isObject(value)) return value
-  return Object.fromEntries(Object.entries(value)
-    .filter(([key, item]) => {
-      if (BOT_LOCAL_PATH_KEYS.test(key)) return false
-      if (!BOT_CREDENTIAL_KEYS.test(key)) return true
-      return typeof item === 'boolean'
-    })
-    .map(([key, item]) => [key, botValue(item)]))
+  const entries: [string, unknown][] = []
+  for (const [key, item] of Object.entries(value)) {
+    if (BOT_LOCAL_PATH_KEYS.test(key)) continue
+    if (BOT_CREDENTIAL_KEYS.test(key) && typeof item !== 'boolean') continue
+    if (key === 'businessTask' || key === 'business_task') {
+      const task = sanitizeBusinessTask(item, { endpointAllowed: botEndpointAllowed })
+      if (task !== undefined) entries.push(['businessTask', task])
+      continue
+    }
+    entries.push([key, botValue(item)])
+  }
+  return Object.fromEntries(entries)
+}
+
+function sanitizeBotResult(endpoint: string, value: Message): unknown {
+  const clean = botValue(value)
+  if (!isObject(clean)) return clean
+  if (clean.ok !== true) return clean
+  if (endpoint === 'pengbao-works') {
+    const works = sanitizeWorkListValue(clean.value, { endpointAllowed: botEndpointAllowed })
+    return { ...clean, value: works ?? { works: [], calls: [], waits: [] } }
+  }
+  if (endpoint === 'pengbao-work-detail') {
+    const detail = sanitizeWorkDetailValue(clean.value, { endpointAllowed: botEndpointAllowed })
+    return { ...clean, value: detail ?? {} }
+  }
+  if (endpoint === 'notices') {
+    const notices = sanitizeNoticesValue(clean.value, { endpointAllowed: botEndpointAllowed })
+    return { ...clean, value: notices ?? { boot: '', seq: 0, reset: false, notices: [] } }
+  }
+  return clean
 }
 
 /** Each same-account mobile socket owns one authenticated Host mux and bounded RPCs. */
@@ -120,6 +179,7 @@ export class MobileConversation {
   private readonly streams = new Map<string, string>()
   private readonly pendingOpens = new Map<string, string>()
   private readonly active = new Set<string>()
+  private readonly answeringApprovals = new Set<string>()
   private socket?: WebSocket
   private eventsId?: string
   private ready = false
@@ -134,6 +194,7 @@ export class MobileConversation {
     this.abort.abort()
     this.streams.clear()
     this.pendingOpens.clear()
+    this.answeringApprovals.clear()
     this.eventsId = undefined
     this.ready = false
     const socket = this.socket
@@ -226,53 +287,66 @@ export class MobileConversation {
     const args = isObject(payload) ? payload.args : undefined
     if (typeof method !== 'string' || !isObject(args) || !this.allowed(method, args)) return { ok: false, error: denied }
     const botCall = method === 'dsBot/call'
+    let approvalKey: string | undefined
     if (botCall) {
       const endpoint = args.endpoint as string
       if (!botEndpointAllowed(endpoint)) return { ok: true, value: botRefusal() }
       const botPayload = isObject(args.payload) ? args.payload : {}
       const refusal = botGuardRefusal(endpoint, botPayload)
       if (refusal !== undefined) return { ok: true, value: botRefusal(refusal) }
-    }
-    const input = method === 'session/list' ? { _request: {} } : method === 'models/catalog' ? {} : args
-    const response = await fetch(new URL('/api/' + method, this.host.origin), {
-      method: 'POST', redirect: 'error',
-      headers: { 'content-type': 'application/json', cookie: this.host.cookie },
-      body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: input } }),
-      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)])
-    })
-    if (!response.ok) {
-      await response.body?.cancel()
-      // A Host without the ds-bot remote methods answers 404; report it in the
-      // same shape the Remote carrier uses so the phone treats DS Bot as missing.
-      if (botCall && response.status === 404) return { ok: false, error: botUnavailable }
-      return { ok: false, error: failed }
-    }
-    const body: unknown = await response.json()
-    if (!isObject(body) || body.type !== 'server-response' || body.rpcId !== rpcId || !isObject(body.result)) {
-      return { ok: false, error: failed }
-    }
-    if (body.result.ok !== true) {
-      if (botCall && isObject(body.result.error) && body.result.error.code === botUnavailable.code) {
-        return { ok: false, error: botUnavailable }
+      if (endpoint === 'approval-answer') {
+        const id = String(botPayload.id ?? '')
+        if (this.answeringApprovals.has(id)) {
+          return { ok: true, value: { ok: false, error: { code: 'bot/stale', message: 'This approval is no longer open', details: {} } } }
+        }
+        this.answeringApprovals.add(id)
+        approvalKey = id
       }
-      return { ok: false, error: failed }
     }
-    const value = body.result.value
-    if (botCall) {
-      if (!isObject(value) || typeof value.ok !== 'boolean') return { ok: false, error: failed }
-      return { ok: true, value: botValue(value) }
+    try {
+      const input = method === 'session/list' ? { _request: {} } : method === 'models/catalog' ? {} : args
+      const response = await fetch(new URL('/api/' + method, this.host.origin), {
+        method: 'POST', redirect: 'error',
+        headers: { 'content-type': 'application/json', cookie: this.host.cookie },
+        body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: input } }),
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)])
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        // A Host without the ds-bot remote methods answers 404; report it in the
+        // same shape the Remote carrier uses so the phone treats DS Bot as missing.
+        if (botCall && response.status === 404) return { ok: false, error: botUnavailable }
+        return { ok: false, error: failed }
+      }
+      const body: unknown = await response.json()
+      if (!isObject(body) || body.type !== 'server-response' || body.rpcId !== rpcId || !isObject(body.result)) {
+        return { ok: false, error: failed }
+      }
+      if (body.result.ok !== true) {
+        if (botCall && isObject(body.result.error) && body.result.error.code === botUnavailable.code) {
+          return { ok: false, error: botUnavailable }
+        }
+        return { ok: false, error: failed }
+      }
+      const value = body.result.value
+      if (botCall) {
+        if (!isObject(value) || typeof value.ok !== 'boolean') return { ok: false, error: failed }
+        return { ok: true, value: sanitizeBotResult(args.endpoint as string, value) }
+      }
+      if (method === 'session/create') {
+        if (!isObject(value) || !identifier(value.sessionId)) return { ok: false, error: failed }
+      }
+      if (method === 'session/list') {
+        if (!isObject(value) || !Array.isArray(value.items)) return { ok: false, error: failed }
+        // The desktop's own conversations are visible to phones on the same
+        // account, except subagent internals. Host enforces account ownership.
+        const items = value.items.filter(row => isObject(row) && identifier(row.sessionId) && row.origin !== 'subagent')
+        return { ok: true, value: publicValue({ ...value, items }) }
+      }
+      return { ok: true, value: publicValue(value) }
+    } finally {
+      if (approvalKey !== undefined) this.answeringApprovals.delete(approvalKey)
     }
-    if (method === 'session/create') {
-      if (!isObject(value) || !identifier(value.sessionId)) return { ok: false, error: failed }
-    }
-    if (method === 'session/list') {
-      if (!isObject(value) || !Array.isArray(value.items)) return { ok: false, error: failed }
-      // The desktop's own conversations are visible to phones on the same
-      // account, except subagent internals. Host enforces account ownership.
-      const items = value.items.filter(row => isObject(row) && identifier(row.sessionId) && row.origin !== 'subagent')
-      return { ok: true, value: publicValue({ ...value, items }) }
-    }
-    return { ok: true, value: publicValue(value) }
   }
 
   private openOnMux(id: string, endpoint: string, args: Message): void {

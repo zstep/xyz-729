@@ -269,6 +269,16 @@ it.skipIf(process.platform === 'win32' || !existsSync(botGenerationManifest))('t
     expect(hello).toMatchObject({ ok: true, value: { plugin: { name: 'ds-bot' }, api: 1 } })
     expect(Array.isArray(object(hello.value).capabilities)).toBe(true)
 
+    // The phone can read the existing collaboration views through the real Host;
+    // the desktop relay guards their query shape and leaves computer-only work-team
+    // endpoints refused.
+    const works = await botValue('pengbao-works', { limit: 5 })
+    expect(works).toMatchObject({ ok: true, value: { works: [], calls: [], waits: [] } })
+    const missingWork = await botValue('pengbao-work-detail', { id: 'missing-work' })
+    expect(missingWork).toMatchObject({ ok: false, error: { code: 'bot/not-found' } })
+    const refusedWorkQuery = await botValue('pengbao-works', { unexpected: true })
+    expect(refusedWorkQuery).toMatchObject({ ok: false, error: { code: 'bot/refused' } })
+
     const state = await botValue('state', { avatars: 'ref' })
     const stateValue = object(state.value)
     expect(stateValue.mainBotId).toBeTypeOf('string')
