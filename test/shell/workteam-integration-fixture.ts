@@ -1071,22 +1071,31 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       setInput(document.querySelector('[data-pb-draft-name]'), 'E2E规则助手')
       await sleep(100)
       await click(document.querySelector('[data-pb-create-save]'))
-      await waitFor('saved extracted bot', async () => {
+      const extractedBot = await waitFor('saved extracted bot', async () => {
         const current = await state()
-        return current.bots.some(bot => bot.name === 'E2E规则助手')
+        return current.bots.find(bot => bot.name === 'E2E规则助手') ?? null
       }, 30000)
+      check(typeof extractedBot.sessionId === 'string' && extractedBot.sessionId !== '', 'extracted bot session id available', extractedBot)
       await waitFor('extract studio closed', () => !document.querySelector('[data-pb-create-studio]'), 15000)
       mark('selection-extract-save', { sessionId, redacted: true, created: 'E2E规则助手' })
 
       // Re-entry must not keep a pending seed/dialog.
       await click(document.querySelector('[data-pb-mode-tab="session"]'))
       await waitFor('session mode again', () => !document.documentElement.hasAttribute('data-dsh-bot-active'), 10000)
-      await sleep(200)
+      await waitFor('normal conversation restored', () => document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') === sessionId, 20000)
       check(!document.querySelector('[data-pb-save-bot-dialog]') && !document.querySelector('[data-pb-save-as-bot]'), 'no residual selection dialog after mode switch')
 
       // ---------- Team market: recommendation/favorites/use/team grants/update/templates ----------
       await click(document.querySelector('[data-pb-mode-tab="bot"]'))
       await waitFor('bot sidebar again', () => document.querySelector('[data-pb-bot-side] .bt-side-embedded'), 15000)
+      const extractedBotRow = await waitFor('extracted bot sidebar row', () => {
+        const rows = [...document.querySelectorAll('[data-pb-bot-side] [data-bot-id]')]
+        return rows.find(row => row.getAttribute('data-bot-id') === extractedBot.id)
+          ?? rows.find(row => (row.textContent ?? '').includes('E2E规则助手'))
+          ?? null
+      }, 20000)
+      await click(extractedBotRow)
+      await waitFor('extracted bot conversation settled before market', () => document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') === extractedBot.sessionId, 20000)
       await click(document.querySelector('[data-pb-mode-entry="market"]'))
       await waitFor('marker market panel', () => document.querySelector('[data-dsh-bots="market"]'), 20000)
       const recCard = await waitFor('recommended card', () => document.querySelector('[data-market-card="bot-rec"]'), 30000)
@@ -1107,18 +1116,23 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       const useDialog = await waitFor('use dialog', () => document.querySelector('[data-market-use-dialog]'), 10000)
       withinViewport(useDialog, 'use dialog')
       check((useDialog.textContent ?? '').includes('审批后更新授权网页'), 'use dialog shows permission hint')
-      check(document.querySelector('[data-market-use-submit]').disabled, 'submit disabled until permission confirmed')
+      await waitFor('submit disabled until permission confirmed', () => {
+        const button = document.querySelector('[data-market-use-submit]')
+        return button && button.disabled ? button : null
+      }, 10000)
       await click(document.querySelector('[data-market-use-scope="team"]'))
-      const teamSelect = document.querySelector('[data-market-use-team]')
-      check(Boolean(teamSelect), 'team select present')
+      const teamSelect = await waitFor('team select present', () => document.querySelector('[data-market-use-team]'), 10000)
       const teamOption = [...teamSelect.options].find(option => option.value === 'team-e2e')
       check(Boolean(teamOption), 'team option present', [...teamSelect.options].map(o => o.value))
       setInput(teamSelect, 'team-e2e')
-      await sleep(100)
-      await click(document.querySelector('[data-market-use-accept]'))
-      await sleep(100)
-      check(!document.querySelector('[data-market-use-submit]').disabled, 'submit enabled after confirmation')
-      await click(document.querySelector('[data-market-use-submit]'))
+      await waitFor('team selected', () => document.querySelector('[data-market-use-team]')?.value === 'team-e2e', 10000)
+      const acceptConfirmation = await waitFor('permission confirmation checkbox', () => document.querySelector('[data-market-use-accept]'), 10000)
+      await click(acceptConfirmation)
+      const enabledUseSubmit = await waitFor('submit enabled after confirmation', () => {
+        const button = document.querySelector('[data-market-use-submit]')
+        return button && !button.disabled ? button : null
+      }, 15000)
+      await click(enabledUseSubmit)
       await waitFor('use dialog closed', () => !document.querySelector('[data-market-use-dialog]'), 15000)
       await waitFor('installs tab available', () => document.querySelector('[data-market-tab="installs"]'), 15000)
       await click(document.querySelector('[data-market-tab="installs"]'))
@@ -1134,11 +1148,19 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       const templateCard = await waitFor('cloud template card', () => document.querySelector('[data-market-cloud-template="official.pengbao"]'), 15000)
       check((templateCard.textContent ?? '').includes('鹏宝官方模板团队'), 'template maintainer hint shown', templateCard.textContent.slice(0, 200))
       await click(document.querySelector('[data-market-template-use="official.pengbao"]'))
-      await waitFor('template use dialog', () => document.querySelector('[data-market-use-dialog]'), 10000)
-      check(document.querySelector('[data-market-use-submit]').disabled, 'template submit requires permission confirmation')
-      await click(document.querySelector('[data-market-use-accept]'))
-      await sleep(100)
-      await click(document.querySelector('[data-market-use-submit]'))
+      const templateUseDialog = await waitFor('template use dialog', () => document.querySelector('[data-market-use-dialog]'), 10000)
+      withinViewport(templateUseDialog, 'template use dialog')
+      await waitFor('template submit requires permission confirmation', () => {
+        const button = document.querySelector('[data-market-use-submit]')
+        return button && button.disabled ? button : null
+      }, 10000)
+      const templateAcceptConfirmation = await waitFor('template permission confirmation checkbox', () => document.querySelector('[data-market-use-accept]'), 10000)
+      await click(templateAcceptConfirmation)
+      const enabledTemplateSubmit = await waitFor('template submit enabled after confirmation', () => {
+        const button = document.querySelector('[data-market-use-submit]')
+        return button && !button.disabled ? button : null
+      }, 15000)
+      await click(enabledTemplateSubmit)
       await waitFor('template dialog closed', () => !document.querySelector('[data-market-use-dialog]'), 15000)
       await waitFor('template install card', () => [...document.querySelectorAll('[data-market-install]')].some(card => (card.textContent ?? '').includes('鹏宝')), 15000)
       mark('market-template-use', { templateId: 'official.pengbao' })
@@ -1147,11 +1169,17 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       const personalCard = await waitFor('personal install card', () => document.querySelector('[data-market-install="inst-personal"]'), 15000)
       await click(personalCard.querySelector('[data-market-install-update-check="inst-personal"]'))
       await waitFor('update check', () => document.querySelector('[data-market-update-check="inst-personal"] [data-market-update-new-permissions]'), 15000)
-      check(document.querySelector('[data-market-install-upgrade="inst-personal"]').disabled, 'upgrade disabled until new permissions accepted')
-      await click(document.querySelector('[data-market-update-accept="inst-personal"]'))
-      await sleep(100)
-      check(!document.querySelector('[data-market-install-upgrade="inst-personal"]').disabled, 'upgrade enabled after acceptance')
-      await click(document.querySelector('[data-market-install-upgrade="inst-personal"]'))
+      await waitFor('upgrade disabled until new permissions accepted', () => {
+        const button = document.querySelector('[data-market-install-upgrade="inst-personal"]')
+        return button && button.disabled ? button : null
+      }, 10000)
+      const updateAcceptConfirmation = await waitFor('update permission confirmation checkbox', () => document.querySelector('[data-market-update-accept="inst-personal"]'), 10000)
+      await click(updateAcceptConfirmation)
+      const enabledUpgrade = await waitFor('upgrade enabled after acceptance', () => {
+        const button = document.querySelector('[data-market-install-upgrade="inst-personal"]')
+        return button && !button.disabled ? button : null
+      }, 15000)
+      await click(enabledUpgrade)
       await waitFor('upgrade notice', () => (document.querySelector('[data-market-workspace-notice]')?.textContent ?? '').includes('2.0.0'), 15000)
       mark('market-personal-update', { updated: true })
 
