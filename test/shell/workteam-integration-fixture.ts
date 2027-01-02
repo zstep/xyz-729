@@ -844,6 +844,9 @@ async function mount(seededSessionId: string | undefined): Promise<Record<string
       sandbox: true
     }
   })
+  // macOS clamps the constructor bounds to small CI displays; resizing the
+  // content explicitly honors enableLargerThanScreen so both viewports run.
+  window.setContentSize(windowWidth, windowHeight)
   shortcuts.attach(window)
   window.webContents.on('preload-error', (_event, _path, error) => { errors.push(error.message) })
   window.webContents.on('console-message', event => {
