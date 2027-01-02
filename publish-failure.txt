@@ -1,0 +1,188 @@
+runId=53226744138 attempt=1 sha=84f44f70cc5d8f8a7c44c5520e363b869293da14 job=macos
+9m test/verify/patch-lock.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m test/development-environment.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/shell/desktop-platform.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/pairing-pin-store.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m test/shell/loopback-socket-headers.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/repair-preset.test.mjs [2m([22m[2m5 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m test/pengbao-identity-prompt.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m test/shell/repair-session.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/host/operation-diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m test/manual-endpoint-store.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+[90mstderr[2m | test/shell/preload-app-electron.test.ts[2m > [22m[2mchecks app navigation and guest keyboard focus in real Electron with isolated userData
+[22m[39mPreload Electron evidence retained at /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF
+
+ [31m❯[39m test/shell/preload-app-electron.test.ts [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 8777[2mms[22m[39m
+[31m   [31m×[31m checks app navigation and guest keyboard focus in real Electron with isolated userData[39m[33m 8776[2mms[22m[39m
+ [32m✓[39m test/download-artifact-ranges.test.mjs [2m([22m[2m5 tests[22m[2m)[22m[33m 481[2mms[22m[39m
+   [33m[2m✓[22m[39m assembles concurrently completed ranges in byte order and verifies the complete digest [33m 450[2mms[22m[39m
+[90mstderr[2m | test/mobile-product-revocation.test.mjs[2m > [22m[2mcloses remote streams after account revocation: authorization-error
+[22m[39m[mobile-product] Authorization check failed; remote access denied.
+
+[90mstderr[2m | test/mobile-product-revocation.test.mjs[2m > [22m[2mcloses remote streams after account revocation: authorization-error
+[22m[39m[mobile-product] Authorization check failed; remote access denied.
+
+ [32m✓[39m test/mobile-product-revocation.test.mjs [2m([22m[2m3 tests[22m[2m)[22m[33m 1088[2mms[22m[39m
+   [33m[2m✓[22m[39m closes remote streams after account revocation: idle [33m 1016[2mms[22m[39m
+ [32m✓[39m test/patch-layer.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m test/readme-parity.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m test/ppt-source-layout.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m test/update-skip.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+[90mstdout[2m | test/generate-app-icons.test.mjs[2m > [22m[2mnative Windows app icons[2m > [22m[2mgenerates a complete ICO without Apple CLI tools or changing the source
+[22m[39mGenerated app icons from ../../../../../var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/pengbao-icons-test-R2sgit/source.png (6275 bytes PNG).
+
+ [32m✓[39m test/generate-app-icons.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 105[2mms[22m[39m
+ [32m✓[39m test/launchctl-service-state.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m test/shell/mobile-window-electron.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 4480[2mms[22m[39m
+   [33m[2m✓[22m[39m runs real mobile pairing windows with local tunnel providers and isolated userData [33m 4477[2mms[22m[39m
+ [32m✓[39m test/linux-packaging.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1291[2mms[22m[39m
+     [33m[2m✓[22m[39m accepts both channels with the installed builder schema [33m 1285[2mms[22m[39m
+ [32m✓[39m test/ppt-package-projection.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m test/desktop-startup-install.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m test/normalize-release-version.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m test/sidebar-browser-preload.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/patch-hunk-counts.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 143[2mms[22m[39m
+ [32m✓[39m test/workbench-notice-priority.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 203[2mms[22m[39m
+ [32m✓[39m test/shell/parent-authentication.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m test/pengbao-public-version-updater.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 69[2mms[22m[39m
+ [32m✓[39m test/unresolved-identifiers.test.mjs [2m([22m[2m6 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m test/host/enabled-plugin-ids.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/composer-attachment-inset.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m test/model-settings-catalog-ux-patch.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/plugin-upgrade.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m test/conversation-input-css.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m test/repair-navigation.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/shell/startup-recovery-electron.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 3364[2mms[22m[39m
+   [33m[2m✓[22m[39m runs the recovery page in Electron against a temporary profile [33m 3363[2mms[22m[39m
+[90mstderr[2m | test/desktop-update-service-init-failure.test.ts[2m > [22m[2mdesktop update service initialization failure[2m > [22m[2mkeeps the constructor error instead of the generic unavailable message
+[22m[39m[desktop-service] update service initialization failed Invalid application version
+
+ [32m✓[39m test/desktop-update-service-init-failure.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m test/shell/office-launch.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m test/pengbao-account-contract.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m test/windows-standalone-titlebar.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 126[2mms[22m[39m
+ [32m✓[39m test/main-window-title.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/ppt-rich-text-layout.test.mjs [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/ppt-native-selection.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/pi-ai-streaming-arguments.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m test/pengbao-client-access.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m test/ppt-raster-preview-assets.test.mjs [2m([22m[2m1 test[22m[2m)[22m[33m 336[2mms[22m[39m
+   [33m[2m✓[22m[39m preserves alpha, contain/cover frames, and original bytes when one large image is reused [33m 333[2mms[22m[39m
+ [32m✓[39m test/security-policy.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/pengbao-relay-config.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/ppt-office-preview-batches.test.mjs [2m([22m[2m6 tests[22m[2m)[22m[32m 199[2mms[22m[39m
+ [32m✓[39m test/macos-window-theme.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m test/generation-windows-paths.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/plugin-recovery-choice.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m test/query-rail-patch.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/version-info.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m test/mobile-bot-allowlist.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+[90mstdout[2m | test/shell/private-auth-ui-electron.test.ts[2m > [22m[2mmounts the real custom-scheme client with main-only credentials across restart and Safe Mode
+[22m[39mPASS normal bootstrap-active bot-shell-visible cookie-main-only
+PASS stale-generation-rejected
+PASS credential-rotation
+PASS restart bootstrap-active bot-shell-visible cookie-main-only
+PASS safe bootstrap-active safe-composer-visible cookie-main-only
+
+ [32m✓[39m test/shell/private-auth-ui-electron.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 29258[2mms[22m[39m
+   [33m[2m✓[22m[39m mounts the real custom-scheme client with main-only credentials across restart and Safe Mode [33m 29256[2mms[22m[39m
+ [32m✓[39m test/ppt-master-table-export.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/pengbao-website-update.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+ [32m✓[39m test/computer-use-switch.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m test/finalize-windows-release.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 96[2mms[22m[39m
+ [32m✓[39m test/ppt-web-compatibility.test.mjs [2m([22m[2m6 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m test/client-access.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/macos-window-backdrop.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/windows-caption-no-drag.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+ [32m✓[39m test/shell/file-drag.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m test/harness-boot-failures.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/office-startup-recovery.test.mjs [2m([22m[2m1 test[22m[2m)[22m[33m 330[2mms[22m[39m
+   [33m[2m✓[22m[39m keeps the Office plugin import and built-ins usable when the personal-library module is missing [33m 329[2mms[22m[39m
+ [32m✓[39m test/workbench-locale-fallback.test.mjs [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/ppt-numeric-chart-export.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 299[2mms[22m[39m
+ [32m✓[39m test/shell/mobile-window-locales.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m test/ppt-policy-exports.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m test/desktop-host-plugin-settings.test.js [2m([22m[2m2 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m test/renderer-diagnostics.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m test/ptc-electron-helper.test.js [2m([22m[2m2 tests[22m[2m)[22m[32m 119[2mms[22m[39m
+ [32m✓[39m test/desktop-web-search-product-patch.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/upstream/workbench-source-provider.test.mjs [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+[90mstderr[2m | test/shell/desktop-log.test.ts[2m > [22m[2mmirrors console output into the account harness log and stops on uninstall
+[22m[39m[desktop] fixture stage (+12ms)
+
+[90mstderr[2m | test/shell/desktop-log.test.ts[2m > [22m[2mmirrors console output into the account harness log and stops on uninstall
+[22m[39mafter stop
+
+ [32m✓[39m test/shell/desktop-log.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 88[2mms[22m[39m
+ [32m✓[39m test/publish-html-assets.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m test/second-instance-intent.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/share-host-read.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/application-rollback-preload.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m test/desktop-browser-default.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/pengbao-secret-store.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/team-plugins-product-patch.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/pengbao-config.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m test/desktop-imagegen-model-service.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/repair-drafts.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/session-create-remote-event-patch.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m test/preload-host-paths.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/electron-node-executable.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/launch-root.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m test/prompt-admission-types.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m test/model-selection-icons.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+ [32m✓[39m test/shell/node-environment.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/launchd-guard.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/shell/quit-steps.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m test/client-modules-resolution-patch.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m test/mcp-client-decouple.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m test/node-pty-cleanup.test.mjs [2m([22m[2m1 test[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m test/rollback-description.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m test/shell/splash-page.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m test/close-to-tray.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m test/host/entry-url.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m test/update-transport.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 7844[2mms[22m[39m
+   [33m[2m✓[22m[39m qualifies transport through actual Electron and locked updater [33m 6673[2mms[22m[39m
+   [33m[2m✓[22m[39m qualifies integrity through actual Electron and locked updater [33m 1169[2mms[22m[39m
+ [32m✓[39m test/preload-bridge-uniqueness.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m test/shell/preload-app-electron.test.ts[2m > [22mchecks app navigation and guest keyboard focus in real Electron with isolated userData
+[31m[1mAssertionError[22m: PASS electron-44-navigation-api 44.7.0
+PASS about-navigation
+PASS guest-focus
+
+2027-01-02 01:12:44.905 Electron Helper[19585:55195] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2027-01-02 01:12:44.906 Electron Helper[19585:55191] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2027-01-02 01:12:44.916 Electron Helper[19585:55195] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+Error: Timed out: document.querySelector('#pengbao-desktop-safe-mode-frame iframe').contentWindow.location.href === 'about:blank#safe-mode' (SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin "dsh-app://app" from accessing a cross-origin frame.)
+    at waitFor (/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:113:9)
+    at async run (/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:204:3)
+: expected 1 to be +0 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 0[39m
+[31m+ 1[39m
+
+[90m [2m❯[22m waitFor ../../../../../private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:[2m113:9[22m[39m
+[90m [2m❯[22m run ../../../../../private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:[2m204:3[22m[39m
+[36m [2m❯[22m test/shell/preload-app-electron.test.ts:[2m43:37[22m[39m
+    [90m 41|[39m     cleanExit = result.status === 0 && result.error === undefined && r…
+    [90m 42|[39m     [34mexpect[39m(result[33m.[39merror[33m,[39m evidence)[33m.[39m[34mtoBeUndefined[39m()
+    [90m 43|[39m     [34mexpect[39m(result[33m.[39mstatus[33m,[39m evidence)[33m.[39m[34mtoBe[39m([34m0[39m)
+    [90m   |[39m                                     [31m^[39m
+    [90m 44|[39m     for (const name of ['electron-44-navigation-api', 'about-navigatio…
+    [90m 45|[39m       [34mexpect[39m(result[33m.[39mstdout[33m,[39m evidence)[33m.[39m[34mtoContain[39m([32m`PASS [39m[36m${[39mname[36m}[39m[32m`[39m)
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m581 passed[39m[22m[2m | [22m[33m4 skipped[39m[90m (586)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m5614 passed[39m[22m[2m | [22m[33m20 skipped[39m[90m (5635)[39m
+[2m   Start at [22m 01:05:13
+[2m   Duration [22m 499.15s[2m (transform 15.78s, setup 0ms, import 112.74s, tests 777.37s, environment 16.93s)[22m
+
+
+::error file=/Users/runner/work/xyz-729/xyz-729/test/shell/preload-app-electron.test.ts,title=test/shell/preload-app-electron.test.ts > checks app navigation and guest keyboard focus in real Electron with isolated userData,line=43,column=37::AssertionError: PASS electron-44-navigation-api 44.7.0%0APASS about-navigation%0APASS guest-focus%0A%0A2027-01-02 01:12:44.905 Electron Helper[19585:55195] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0A2027-01-02 01:12:44.906 Electron Helper[19585:55191] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0A2027-01-02 01:12:44.916 Electron Helper[19585:55195] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid%0AError: Timed out: document.querySelector('#pengbao-desktop-safe-mode-frame iframe').contentWindow.location.href === 'about:blank#safe-mode' (SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin "dsh-app://app" from accessing a cross-origin frame.)%0A    at waitFor (/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:113:9)%0A    at async run (/private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:204:3)%0A: expected 1 to be +0 // Object.is equality%0A%0A- Expected%0A+ Received%0A%0A- 0%0A+ 1%0A%0A ❯ waitFor ../../../../../private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:113:9%0A ❯ run ../../../../../private/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/dsh-preload-app-R9NWiF/fixture.cjs:204:3%0A ❯ test/shell/preload-app-electron.test.ts:43:37%0A%0A
