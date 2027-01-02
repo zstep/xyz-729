@@ -21,6 +21,8 @@ function translationKeysOf(source) {
   for (const match of source.matchAll(direct)) keys.push(match[1])
   const viaHelper = /translateFor\([^,]+,[^,]+,\s*'([^']+)'/g
   for (const match of source.matchAll(viaHelper)) keys.push(match[1])
+  const viaTextOf = /\btextOf\(\s*translate\s*,\s*'([^']+)'/g
+  for (const match of source.matchAll(viaTextOf)) keys.push(match[1])
   const labelKeys = /labelKey:\s*'([^']+)'/g
   for (const match of source.matchAll(labelKeys)) keys.push(match[1])
   return keys
@@ -33,7 +35,7 @@ describe('bots locale dictionaries and component copy', () => {
     const copyFiles = jsxFiles.filter(file => file !== 'bot-mode-content.jsx')
     for (const file of copyFiles) {
       const source = jsxSources[file]
-      expect(source, file).toMatch(/\b(?:t|tr)\(/)
+      expect(source, file).toMatch(/\b(?:t|tr)\(|\btextOf\(\s*translate\s*,/)
       const keys = translationKeysOf(source)
       for (const key of keys) {
         expect(Object.prototype.hasOwnProperty.call(dictionaries.zh, key), `${file}: zh ${key}`).toBe(true)

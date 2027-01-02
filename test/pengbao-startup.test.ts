@@ -26,10 +26,12 @@ function fixture({ stored, port = 1234 }: { stored?: { port: number; token: stri
   const context = {
     accountCleanupBlocked: false,
     activeAccount: undefined,
+    activeBotIdentity: undefined,
     accountGateway: undefined,
     accountModels: [],
     accountGateResolve: resolvedGate,
     accountClient: { models },
+    resolveBotIdentity: vi.fn(async () => ({ id: 'fixture-user', name: 'Fixture', teams: [], isAdmin: false })),
     app: { getPath: () => 'isolated-test-profile', relaunch: vi.fn(), quit: vi.fn() },
     skipQuitConfirmation: false,
     pengbaoAccountPaths: () => ({ home: 'isolated-test-home/account', partition: 'test' }),

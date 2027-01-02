@@ -48,6 +48,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:pengbao-desktop-openui',
   'include:pengbao-desktop-package-services',
   'include:pengbao-desktop-market-installer',
+  'include:pengbao-desktop-bot-host',
   'include:pengbao-desktop-bot-ui',
   'include:pengbao-desktop-bots',
   'include:pengbao-desktop-knowledge',
