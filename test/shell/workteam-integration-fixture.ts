@@ -62,8 +62,10 @@ ipcMain.on('dsh:storage-load-sync', event => { event.returnValue = {} })
 ipcMain.on('dsh:storage-sync', () => undefined)
 ipcMain.handle('updates:status', () => ({ phase: 'idle' }))
 ipcMain.handle(DESKTOP_IPC.localeBootstrap, async () => ({
-  languages: [...app.getPreferredSystemLanguages()],
-  preference: await savedDesktopLocaleValue(home, 'desktop') ?? null
+  // The fixture asserts the Chinese copy; pin the locale so CI runners with an
+  // English system language resolve zh deterministically.
+  languages: ['zh-CN'],
+  preference: await savedDesktopLocaleValue(home, 'desktop') ?? 'zh'
 }))
 ipcMain.handle(DESKTOP_IPC.nativeThemeSet, () => undefined)
 ipcMain.handle('desktop-titlebar:set-theme', () => undefined)
